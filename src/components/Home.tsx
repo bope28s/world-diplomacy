@@ -178,7 +178,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           >
             <span className="mode-ico">🧸</span>
             <b>지원 (초보·어린이)</b>
-            <span>시작 자금 130% · 투자비 80% · 매 라운드 자원 +1</span>
+            <span>시작 자금 130% · 투자비 80% · 매 라운드 식량 +1</span>
           </button>
         </div>
         <label className="toggle-line">
