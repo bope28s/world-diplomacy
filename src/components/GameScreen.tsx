@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Action, GameState } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
+import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound } from '../data/rules';
 import { goalDef } from '../data/goals';
 import {
   advisorTip,
@@ -9,18 +9,18 @@ import {
   bidOpen,
   devCost,
   economyWorth,
-  foodGap,
   myPlayer,
   playerOf,
   rankInfo,
   starRank,
+  upkeepGap,
   upcomingBidRound,
 } from '../engine/game';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
 import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
-import { AllianceSheet, BidSheet, DevSheet, TradeSheet } from './ActionSheets';
+import { AllianceSheet, BidSheet, DealSheet, DevSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
 
 interface Props {
@@ -124,12 +124,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const info = rankInfo(game, game.myId);
   const myTurn = game.activeId === game.myId && game.phase === 'play';
   const active = game.players.find((p) => p.id === game.activeId);
-  const gap = foodGap(game, me);
+  const up = upkeepGap(game, me);
+  const upkeepNeed = upkeepForRound(game.round);
   const incoming = game.proposals.filter((p) => p.toId === game.myId);
   const incomingTrade = incoming.filter((p) => p.kind === 'trade').length;
   const incomingAlly = incoming.filter((p) => p.kind === 'alliance').length;
   const actionNo = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
-  const latestNews = game.news[game.news.length - 1];
+  // 속보 1줄 — 배신·동맹·계약 수주·선두 변경 같은 중요 소식이 일반 소식에 덮이지 않는다
+  const importantNews = [...game.news].reverse().find((n) => (n.priority ?? 0) >= 2 && game.round - n.round <= 1);
+  const latestNews = importantNews ?? game.news[game.news.length - 1];
+  const newsImportant = (latestNews?.priority ?? 0) >= 2;
   const humans = game.players.filter((p) => !p.isAI);
   const isOnline = humans.length > 1;
   const event = game.event;
@@ -170,6 +174,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (a.type === 'dev' || a.type === 'bid' || a.type === 'market' || a.type === 'betray' || a.type === 'allianceOffer' || a.type === 'allianceRelease') {
       setSheet(null);
     }
+    // AI가 그 자리에서 역제안/제안하면 협상 창으로 바로 넘긴다
+    if (result.state.pendingDeal) setSheet(null);
     if (turnChanged && sheet === 'trade') setSheet(null);
   };
 
@@ -236,7 +242,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 </span>
               </span>
               {isActive && <i className="bc-turn">{isMe ? '내 차례' : '차례'}</i>}
-              {foodGap(game, p) > 0 && <i className="bc-warn">!</i>}
+              {upkeepGap(game, p).any && <i className="bc-warn">!</i>}
             </button>
           );
         })}
@@ -286,14 +292,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <button
             type="button"
             key={k}
-            className={`brs ${k === 'food' && gap > 0 ? 'is-short' : ''} ${k === 'money' ? 'is-money' : ''}`}
+            className={`brs ${k === 'food' && up.food > 0 ? 'is-short' : ''} ${k === 'money' && up.money > 0 ? 'is-short' : ''} ${k === 'money' ? 'is-money' : ''}`}
             onClick={() => openCountry(game.myId)}
             aria-label={`${RESOURCE_LABEL[k].name} ${me.res[k]} — 보유 내역 보기`}
           >
             <span>{RESOURCE_LABEL[k].icon}</span>
             <b>{me.res[k]}</b>
             {prod && <i className="lock">+{prod[k]}</i>}
-            {k === 'food' && gap > 0 && <em className="short">−{gap}</em>}
+            {k === 'food' && up.food > 0 && <em className="short">−{up.food}</em>}
+            {k === 'money' && up.money > 0 && <em className="short">−{up.money}</em>}
           </button>
         ))}
         <button type="button" className="brs-dev" onClick={() => setSheet('dev')} aria-label="국가 발전 시트 열기">
@@ -326,10 +333,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
 
         <button type="button" className="bd-news" onClick={() => setSheet('news')} aria-label="속보 전체 보기">
           <span className="bn-live">📡 속보</span>
-          <span className="bn-text">{latestNews ? latestNews.text : '아직 속보가 없습니다.'}</span>
+          <span className={`bn-text ${newsImportant ? 'is-important' : ''}`}>
+            {latestNews ? latestNews.text : '아직 속보가 없습니다.'}
+          </span>
           <span className="bn-more">전체 ›</span>
         </button>
-        {toast && !bidResult && <div className="toast">{toast}</div>}
+        {toast && !bidResult && !game.pendingDeal && <div className="toast">{toast}</div>}
       </div>
 
       <div className="v51-deck">
@@ -343,7 +352,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               다음 {nextLabel}
             </span>
           </div>
-          {gap > 0 && <div className="bt-food is-short">🌾 부족 ⭐−1</div>}
+          {up.any && (
+            <div className="bt-food is-short">
+              {up.food > 0 ? '🌾' : ''}
+              {up.money > 0 ? '💰' : ''} 부족 ⭐−1
+            </div>
+          )}
           {incoming.length > 0 && (
             <button type="button" className="bt-offer" onClick={() => openTrade(incoming[0].fromId)}>
               📨 {incoming.length}
@@ -394,8 +408,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                     ? '동맹 유지'
                     : incomingAlly
                       ? `제안 ${incomingAlly}건`
-                      : me.betrayUsed
-                        ? '배신 사용됨'
+                      : me.betrayCount > 0
+                        ? `배신 ${me.betrayCount}회`
                         : '영구 동맹'}
               </em>
             </span>
@@ -537,7 +551,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               { k: 'dev' as const, label: '국가 발전', hint: 'Lv.2~4 +2 · Lv.5 +3' },
               { k: 'trade' as const, label: '신규 교역', hint: '새 나라와 첫 거래 +2 (최대 3개국)' },
               { k: 'contract' as const, label: '특별 계약', hint: '수주 +3 (3·6·9R)' },
-              { k: 'upkeep' as const, label: '식량 유지', hint: '부족 −1' },
+              { k: 'alliance' as const, label: '첫 동맹', hint: `양국 +${RULES.alliance.firstStar} (게임당 1회)` },
+              { k: 'betray' as const, label: '배신 페널티', hint: `2번째 배신부터 ${RULES.betray.penalty}` },
+              { k: 'upkeep' as const, label: '유지비', hint: `식량 2 · R6부터 자금 2 · 부족 −1` },
               { k: 'economy' as const, label: '경제력', hint: `종료 시 환산 가치 1위 +${RULES.economy.bonus}` },
             ].map((r) => (
               <div key={r.k} className="sb-row">
@@ -564,6 +580,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 <em>💰1 🌾2 ⚡3 🔬4 환산 · 지금 {econRank}위</em>
               </span>
               <strong>{economyWorth(me.res)}</strong>
+            </div>
+            <div className="sb-row">
+              <span>
+                <b> 이번 라운드 유지비</b>
+                <em>R6부터 자금 2가 더해집니다</em>
+              </span>
+              <strong className={up.any ? 'minus' : ''}>
+                🌾{upkeepNeed.food}
+                {upkeepNeed.money ? ` 💰${upkeepNeed.money}` : ''}
+              </strong>
             </div>
             <div className="sb-row total">
               <span>
@@ -647,6 +673,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </div>
           )}
         </Modal>
+      )}
+
+      {game.pendingDeal && game.pendingDeal.toId === game.myId && (
+        <DealSheet key={`deal-${game.round}-${game.turnSerial}`} game={game} me={me} onAction={run} />
       )}
 
       {starFloat !== null && (

@@ -2,9 +2,10 @@ import type { CountryDef, CountryId } from '../types';
 
 /**
  * 참가 7개국 — 자원은 일부러 모자라게 설계했다.
- * v5.2 밸런스 표(1,750판 시뮬레이션으로 7개국 20~30% 맞춤):
+ * v5.3 밸런스 표(1,750판 시뮬레이션으로 7개국 20~30% 맞춤):
  * KR 3/1/0/4 · US 3/2/1/3 · CN 1/2/2/3 · DE 3/0/1/3 · BR 1/5/2/1 · SA 2/0/5/1 · ZA 2/1/3/2.
- * 국가마다 명확한 고유 능력 1개.
+ * 시작 자원은 6~10R 자금 유지비(💰2)를 반영해 조정: CN 자금 10→8, SA 15/7/6/5→17/7/7/5,
+ * ZA 8/6/4/3→12/6/5/3. 국가마다 명확한 고유 능력 1개.
  */
 export const COUNTRIES: Record<CountryId, CountryDef> = {
   KR: {
@@ -58,7 +59,7 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '자금',
     tagline: '산업으로 판을 키우는 제조 대국',
     produce: { money: 1, food: 2, energy: 2, tech: 3 },
-    start: { money: 10, food: 7, energy: 5, tech: 4 },
+    start: { money: 8, food: 7, energy: 5, tech: 4 },
     ability: '발전 자금 −1',
     abilityDetail: '국가 발전에 드는 자금이 1 줄어든다. 기술 3·에너지 2 생산으로 발전을 밀어붙이는 산업 대국.',
     labelDx: -8,
@@ -115,7 +116,7 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '에너지',
     tagline: '기름값을 흔드는 나라',
     produce: { money: 2, food: 0, energy: 5, tech: 1 },
-    start: { money: 15, food: 7, energy: 6, tech: 5 },
+    start: { money: 17, food: 7, energy: 7, tech: 5 },
     ability: '에너지 판매 +1',
     abilityDetail: '국제시장에서 에너지 1개를 팔 때마다 자금 +1. 식량은 없어 무역선이 목숨줄, 기술 1 생산이 발전을 받친다.',
     labelDx: 10,
@@ -134,7 +135,7 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '에너지·기술',
     tagline: '남반구의 자원·물류 거점',
     produce: { money: 2, food: 1, energy: 3, tech: 2 },
-    start: { money: 8, food: 6, energy: 4, tech: 3 },
+    start: { money: 12, food: 6, energy: 5, tech: 3 },
     ability: '발전 보너스 선택',
     abilityDetail: '발전할 때 에너지·기술 중 하나를 골라 생산 +1. 더 부족한 쪽을 고르면 된다.',
     labelDx: 18,

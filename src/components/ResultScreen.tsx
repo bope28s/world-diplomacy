@@ -14,7 +14,9 @@ const SOURCES: { key: keyof Player['starBreak']; label: string }[] = [
   { key: 'dev', label: '발전' },
   { key: 'trade', label: '교역' },
   { key: 'contract', label: '계약' },
-  { key: 'upkeep', label: '식량' },
+  { key: 'alliance', label: '동맹' },
+  { key: 'betray', label: '배신' },
+  { key: 'upkeep', label: '유지' },
   { key: 'goal', label: '목표' },
   { key: 'economy', label: '경제' },
 ];
@@ -57,7 +59,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
           <span className="title-chip">⭐ 목표 {game.targetStars}</span>
           <span className="title-chip">🏭 내 발전 Lv.{me?.dev ?? 1}</span>
           <span className="title-chip">🏆 계약 {me?.stats.contracts ?? 0}회</span>
-          <span className="title-chip">🗡️ 배신 {me?.stats.betrayals ?? 0}회</span>
+          <span className="title-chip">🌐 동맹 {me?.stats.alliances ?? 0}회 · 🗡️ 배신 {me?.stats.betrayals ?? 0}회</span>
         </div>
       </div>
 

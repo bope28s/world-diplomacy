@@ -1,6 +1,6 @@
 import type { ResourceKey } from '../types';
 
-/** 규칙·밸런스 상수 — v5: 4대 행동 · 결정 중심 턴 · 별 20 승리 */
+/** 규칙·밸런스 상수 — v5.3: 즉시 무역 협상 · 동맹 ⭐+1 · 반복 배신 누적 페널티 */
 export const RULES = {
   maxRounds: 10,
   matchSize: 4,
@@ -9,8 +9,12 @@ export const RULES = {
   /** 목표 점수 — 압도적 선두만 조기 종료, 대부분 10라운드까지 경쟁 */
   targetStars: 20,
 
-  /** 라운드 종료 국민 유지비 — 식량만, 부족하면 부족량과 무관하게 ⭐−1 */
-  upkeep: { food: 2, fail: -1 },
+  /**
+   * 라운드 종료 국민 유지비 —
+   * 1~5R: 🌾 식량 2 / 6~10R: 🌾 식량 2 + 💰 자금 2.
+   * 하나라도 부족하면 부족 자원은 0으로 차감되고 이번 라운드 ⭐−1 (부족 항목이 2개여도 −1).
+   */
+  upkeep: { food: 2, money: 0, lateFrom: 6, lateMoney: 2, fail: -1 },
 
   /**
    * 국가 발전 Lv.1→5 — 계단식 난이도.
@@ -64,20 +68,29 @@ export const RULES = {
     limitPerRound: 3,
   },
 
-  /** 동맹 — 동시에 1개국, 배신·해제 전까지 영구. 다음 라운드부터 상대 특화 +1 */
+  /** 동맹 — 동시에 1개국, 배신·해제 전까지 영구. 체결 즉시 상대 특화 +1, 다음 라운드부터 매 라운드 +1 */
   alliance: {
     productionBonus: 1,
+    /** 체결 즉시 서로 상대 특화 자원 +1 */
+    instantBonus: 1,
+    /** 게임 첫 동맹 체결 양국 ⭐+1 (게임당 1회) */
+    firstStar: 1,
     /** 배신 직후 두 나라 재동맹 금지 라운드 수 */
     noAllyRounds: 2,
   },
 
-  /** 배신 — 게임당 1회, 상대 특화 자원 최대 3개 탈취 */
+  /**
+   * 배신 — 게임 중 횟수 제한 없음(마지막 라운드만 불가), 상대 특화 자원 최대 4개 탈취.
+   * 1번째는 별 감점 없음, 2번째부터 배신마다 국제 신뢰도 ⭐−1.
+   */
   betray: {
-    plunder: 3,
+    plunder: 4,
     hostileScore: -6,
+    /** 2번째 배신부터 적용되는 별 페널티 */
+    penalty: -1,
   },
 
-  /** 보복 — 피해국이 자기 차례 1턴을 써서 단행, 배신국 특화 생산 −2(다음 라운드) */
+  /** 보복 — 피해국이 자기 차례 1턴을 써서 단행, 배신국 특화 생산 −2(다음 라운드) + 2라운드 전 세계 동맹 금지 */
   retaliation: { prodPenalty: 2 },
 
   /**
@@ -127,4 +140,15 @@ export function isEventRound(round: number): boolean {
 /** 발전 단계별 즉시 별 — 도달 단계(Lv.2~5) 기준 */
 export function devStarReward(level: number): number {
   return RULES.dev.stars[level] ?? 2;
+}
+
+export interface UpkeepCost {
+  food: number;
+  money: number;
+}
+
+/** 라운드별 유지비 — 1~5R 식량 2, 6~10R 식량 2 + 자금 2 */
+export function upkeepForRound(round: number): UpkeepCost {
+  const late = round >= RULES.upkeep.lateFrom;
+  return { food: RULES.upkeep.food, money: late ? RULES.upkeep.lateMoney : 0 };
 }

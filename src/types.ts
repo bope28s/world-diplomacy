@@ -42,7 +42,7 @@ export interface PlayerStats {
   bids: number;
 }
 
-/** 별 획득 내역 — 이 여섯 갈래가 전부다 */
+/** 별 획득 내역 — 발전·교역·계약·유지비·목표·경제 + v5.3 동맹·배신 */
 export interface StarBreak {
   dev: number;
   trade: number;
@@ -51,6 +51,10 @@ export interface StarBreak {
   goal: number;
   /** 종료 시 자원 환산 가치(경제력) 1위 +1 */
   economy: number;
+  /** 게임 첫 동맹 체결 +1 (게임당 1회) */
+  alliance: number;
+  /** 2번째 배신부터 국제 신뢰도 하락 (배신마다 −1) */
+  betray: number;
 }
 
 export interface Player {
@@ -84,8 +88,10 @@ export interface Player {
   allyId: string | null;
   /** 동맹을 맺은 라운드 — 다음 라운드 생산부터 특화 +1 */
   allySince: number;
-  /** 게임당 1회 배신 */
-  betrayUsed: boolean;
+  /** 게임 중 배신 횟수 — 2번째부터 ⭐−1 */
+  betrayCount: number;
+  /** 첫 동맹 ⭐+1을 이미 받았는지 (게임당 1회) */
+  firstAllianceDone: boolean;
   /** 이 라운드까지 재동맹 금지(배신 직후 2라운드) */
   noAllyUntil: number;
   /** 배신 피해국의 보복 결정 대기 — 보복 단행은 자기 차례 1턴을 쓴다 */
@@ -134,6 +140,8 @@ export interface NewsItem {
   icon: string;
   text: string;
   tone: 'good' | 'bad' | 'warn' | 'plain';
+  /** 속보 1줄 우선순위 — 2 이상(배신·동맹·계약 수주·선두 변경)은 일반 소식에 덮이지 않는다 */
+  priority?: number;
   /** 무역 체결 — 품목·수량은 당사자에게만 보여 준다(제3자에겐 비밀 협상) */
   trade?: { aId: string; bId: string; terms: string };
 }
@@ -192,6 +200,22 @@ export interface Proposal {
   note: string;
 }
 
+/** AI가 나에게 건 즉시 협상 — 응답(수락·역제안 1회·거절)은 턴을 쓰지 않는다 */
+export interface PendingDeal {
+  fromId: string;
+  toId: string;
+  kind: 'trade' | 'alliance';
+  /** 제안국이 주는 것 */
+  give: Partial<Resources>;
+  /** 제안국이 받는 것 */
+  want: Partial<Resources>;
+  /** 0=최초 제안, 1=역제안 */
+  chain: number;
+  note: string;
+  /** 응답자에게 남은 역제안 횟수 */
+  counterLeft: number;
+}
+
 export interface RoundReport {
   round: number;
   contractWinnerId: string | null;
@@ -225,6 +249,9 @@ export type Action =
   | { type: 'tradeCounter'; proposalId: string; give: Partial<Resources>; want: Partial<Resources> }
   | { type: 'allianceAccept'; proposalId: string }
   | { type: 'allianceReject'; proposalId: string }
+  | { type: 'dealAccept' }
+  | { type: 'dealReject' }
+  | { type: 'dealCounter'; give: Partial<Resources>; want: Partial<Resources> }
   | { type: 'pass' };
 
 export interface ActionResult {
@@ -242,6 +269,10 @@ export interface GameState {
   players: Player[];
   relations: Record<string, Relation>;
   proposals: Proposal[];
+  /** AI가 나에게 건 즉시 협상 — 응답 전에는 다른 행동을 할 수 없다 */
+  pendingDeal: PendingDeal | null;
+  /** 직전 선두 — 선두가 바뀌면 중요 속보 */
+  leaderId: string;
   /** 이번(또는 다음) 특별 계약 — bids는 비공개 */
   contract: ContractState;
   event: WorldEvent | null;

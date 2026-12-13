@@ -1,5 +1,5 @@
 import type { Action, GameState, Player, ResourceKey, Resources, Strategy } from '../types';
-import { RULES, RES_ORDER, devStarReward } from '../data/rules';
+import { RULES, RES_ORDER, devStarReward, upkeepForRound } from '../data/rules';
 import { country } from '../data/countries';
 import {
   bidOpen,
@@ -16,6 +16,7 @@ import {
   starRank,
   sumPartial,
   tradeDemand,
+  upkeepGap,
   valueOfRes,
   zaBonusPick,
 } from './game';
@@ -52,8 +53,9 @@ function chance(state: GameState, key: string, p: number): boolean {
 
 /** 다음 발전·유지비·입찰에 남겨 둘 자원 */
 function reserveOf(state: GameState, p: Player, k: ResourceKey): number {
-  if (k === 'money') return p.dev < RULES.dev.max ? devCost(state, p).money : 8;
-  if (k === 'food') return RULES.upkeep.food + 1;
+  const up = upkeepForRound(state.round);
+  if (k === 'money') return Math.max(up.money + 1, p.dev < RULES.dev.max ? devCost(state, p).money : 8);
+  if (k === 'food') return up.food + 1;
   const need = p.dev < RULES.dev.max ? (k === 'energy' ? devCost(state, p).energy : devCost(state, p).tech) : 0;
   return need + 1;
 }
@@ -117,7 +119,12 @@ function bidQty(state: GameState, ai: Player): number {
   if (stock < c.minBid) return 0;
   const hardReserve = c.resource === 'food' ? RULES.upkeep.food : 0;
   if (stock - hardReserve < c.minBid) return 0;
-  const reserve = c.resource === 'food' ? RULES.upkeep.food + 1 : c.resource === 'money' ? (ai.dev < RULES.dev.max ? devCost(state, ai).money : 4) : 1;
+  const reserve =
+    c.resource === 'food'
+      ? RULES.upkeep.food + 1
+      : c.resource === 'money'
+        ? (ai.dev < RULES.dev.max ? devCost(state, ai).money : 4) + upkeepForRound(state.round).money
+        : 1;
   const spare = Math.max(0, stock - reserve);
   const aggressive = ai.style === 'rival' ? 0.6 : ai.style === 'grow' ? 0.42 : ai.style === 'economy' ? 0.35 : 0.4;
   const swing = 0.55 + rand01(state, `bid-${ai.id}-${state.round}`) * 0.9;
@@ -131,6 +138,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
   const ai = playerOf(state, aiId);
   const style = w(ai.style);
   const gap = foodGap(state, ai);
+  const up = upkeepGap(state, ai);
   const cost = devCost(state, ai);
   const ranks = starRank(state);
   const leader = ranks[0];
@@ -174,8 +182,29 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
+  /* 1b) 6~10R 자금 유지비 — 남는 자원을 팔거나 무역으로 자금을 채운다 */
+  if (up.money > 0) {
+    const sellKey = RES_ORDER.filter((k) => k !== 'money' && surplusOf(state, ai, k) > 0).sort(
+      (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
+    )[0];
+    if (sellKey) {
+      const qty = Math.min(2, surplusOf(state, ai, sellKey));
+      if (qty > 0) {
+        cands.push({ score: 5.5 * style.market, action: { type: 'market', buys: {}, sells: { [sellKey]: qty } } });
+      }
+    }
+    for (const other of others(state, ai.id)) {
+      if (ai.tradedThisRound.includes(other.id)) continue;
+      const offer = makeOffer(state, ai, other);
+      if (!offer) continue;
+      if ((offer.want.money ?? 0) <= 0) continue;
+      if (wasRejected(state, ai, other.id, offer.give, offer.want)) continue;
+      cands.push({ score: 5.2 * style.trade, action: { type: 'tradeOffer', target: other.id, ...offer } });
+    }
+  }
+
   /* 2) 국가 발전 — 가장 확실한 별 +2 */
-  if (ai.dev < RULES.dev.max && canPay(ai, cost)) {
+  if (ai.dev < RULES.dev.max && canPay(ai, cost) && ai.res.money >= cost.money + up.money) {
     const leftRounds = state.maxRounds - state.round;
     const reward = devStarReward(ai.dev + 1);
     const score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
@@ -211,10 +240,10 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
         price += marketBuyPrice(state, ai, k) * qty;
       }
     }
-    if (sumPartial(buys) > 0 && ai.res.money - price >= 4) {
+    if (sumPartial(buys) > 0 && ai.res.money - price >= 4 + up.money) {
       cands.push({ score: 2.6 * style.market * style.dev, action: { type: 'market', buys, sells: {} } });
     }
-    if (ai.res.money < 6) {
+    if (ai.res.money < 6 + up.money) {
       const sellKey = RES_ORDER.filter((k) => k !== 'money' && surplusOf(state, ai, k) > 0).sort(
         (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
       )[0];
@@ -255,8 +284,9 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
-  /* 7) 동맹 — 배신·해제 전까지 영구, 다음 라운드부터 상대 특화 +1 */
-  if (!ai.allyId && ai.noAllyUntil < state.round && state.round >= 2 && state.round <= state.maxRounds - 3) {
+  /* 7) 동맹 — 영구, 체결 즉시 상대 특화 +1 · 다음 라운드부터 매 라운드 +1 · 첫 동맹 ⭐+1.
+        1라운드부터 남은 라운드 생산 이익을 계산해 적극적으로 맺는다 */
+  if (!ai.allyId && ai.noAllyUntil < state.round && state.round <= state.maxRounds - 1) {
     const partner = others(state, ai.id)
       .filter(
         (o) =>
@@ -269,15 +299,16 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
         const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
         return lead(a) - lead(b) || b.res[country(a.country).specialty] - a.res[country(b.country).specialty];
       })[0];
-    if (partner && aiAllianceVerdict(state, partner, ai)) {
-      const gapToLeader = (leader?.stars ?? 0) - ai.stars;
+    if (partner && (!partner.isAI || aiAllianceVerdict(state, partner, ai))) {
+      const leftRounds = Math.max(0, state.maxRounds - state.round);
+      const firstStar = ai.firstAllianceDone ? 0 : RULES.alliance.firstStar;
       const specNeed = ai.res[country(partner.country).specialty] < 3 ? 0.4 : 0;
-      if (gapToLeader >= 1 || specNeed > 0 || ai.style === 'diplomacy') {
-        cands.push({
-          score: (1.5 + Math.min(2, gapToLeader) * 0.15 + specNeed) * style.alliance,
-          action: { type: 'allianceOffer', target: partner.id },
-        });
-      }
+      cands.push({
+        score:
+          (1.48 + Math.min(5, leftRounds) * 0.21 + firstStar * 0.9 + specNeed) * style.alliance +
+          (state.round === 1 ? 0.25 : 0),
+        action: { type: 'allianceOffer', target: partner.id },
+      });
     }
   }
 
@@ -289,23 +320,27 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
-  /* 9) 배신 — 동맹국 특화 자원 탈취(게임당 1회) */
-  if (ai.allyId && !ai.betrayUsed) {
+  /* 9) 배신 — 동맹국 특화 최대 4개 탈취. 횟수 제한 없이 가능하지만 2번째부터 ⭐−1 */
+  if (ai.allyId) {
     const ally = playerOf(state, ai.allyId);
     const spec = country(ally.country).specialty;
     const loot = Math.min(RULES.betray.plunder, ally.res[spec]);
-    const allyAhead = ally.stars >= ai.stars + 2;
+    const allyAhead = ally.stars >= ai.stars + 1;
     const hungry = ai.res[spec] < 3;
-    const behind = ai.stars + 3 <= (leader?.stars ?? 0);
+    const behind = ai.stars + 2 <= (leader?.stars ?? 0);
+    const betrayNo = ai.betrayCount + 1;
+    const penalty = betrayNo >= 2 ? 1 : 0;
     if (
       loot >= 2 &&
-      state.round >= 5 &&
+      state.round >= 3 &&
       state.round < state.maxRounds &&
-      (allyAhead || behind) &&
-      (allyAhead || hungry) &&
-      chance(state, `betray-${ai.id}`, 0.55)
+      (allyAhead || behind || hungry) &&
+      chance(state, `betray-${ai.id}-${state.round}`, 0.45)
     ) {
-      cands.push({ score: (2.0 + loot * 0.2) * style.betray, action: { type: 'betray', target: ally.id } });
+      cands.push({
+        score: (2.5 + loot * 0.2 - penalty * 1.3) * style.betray,
+        action: { type: 'betray', target: ally.id },
+      });
     }
   }
 
@@ -385,6 +420,10 @@ export function aiTradeVerdict(
   // 굶게 되는 거래는 거절
   const foodAfter = ai.res.food - (want.food ?? 0);
   if (foodAfter < RULES.upkeep.food && (give.food ?? 0) === 0) return { verdict: 'reject' };
+  const upNeed = upkeepForRound(state.round);
+  if (upNeed.money > 0 && ai.res.money - (want.money ?? 0) < upNeed.money && (give.money ?? 0) === 0) {
+    return { verdict: 'reject' };
+  }
 
   const inValue = valueOfRes(state, ai, give);
   const outValue = valueOfRes(state, ai, want);
@@ -421,7 +460,7 @@ export function aiAllianceVerdict(state: GameState, ai: Player, proposer: Player
   const gap = (leader?.stars ?? 0) - ai.stars;
   if (proposer.id === leader?.id && gap >= 3 && (ai.style === 'rival' || ai.style === 'balance')) return false;
   // 외교형은 거의 수락, 나머지는 대체로 수락
-  const p = ai.style === 'diplomacy' ? 0.97 : ai.style === 'rival' ? 0.7 : 0.85;
+  const p = ai.style === 'diplomacy' ? 0.94 : ai.style === 'rival' ? 0.6 : 0.78;
   return chance(state, `ally-${ai.id}-${proposer.id}`, p);
 }
 

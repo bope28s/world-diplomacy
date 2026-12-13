@@ -1,10 +1,10 @@
 import type { GameState, ResourceKey, Strategy } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
+import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound } from '../data/rules';
 import {
   devCost,
   economyWorth,
-  foodGap,
+  upkeepGap,
   playerOf,
   productionOf,
   rankInfo,
@@ -52,7 +52,8 @@ export default function CountrySheet({
   const info = rankInfo(game, p.id);
   const prod = game.production[p.id] ?? productionOf(game, p);
   const demand = tradeDemand(game, p);
-  const gap = foodGap(game, p);
+  const up = upkeepGap(game, p);
+  const need = upkeepForRound(game.round);
   const rel = isMe ? null : relationship(game, game.myId, p.id);
   const score = isMe ? 0 : relationOf(game, game.myId, p.id).score;
   const ally = p.allyId ? playerOf(game, p.allyId) : null;
@@ -115,15 +116,19 @@ export default function CountrySheet({
         </div>
         <div className="cs-res">
           {ORDER.map((k) => (
-            <div key={k} className={`cs-res-i ${k === 'food' && gap > 0 ? 'is-short' : ''}`}>
+            <div key={k} className={`cs-res-i ${(k === 'food' && up.food > 0) || (k === 'money' && up.money > 0) ? 'is-short' : ''}`}>
               <span>{RESOURCE_LABEL[k].icon}</span>
               <b>{p.res[k]}</b>
               <i>({prod[k]})</i>
             </div>
           ))}
         </div>
-        <div className={`cs-note ${gap > 0 ? 'is-warn' : ''}`}>
-          🌾 식량 유지비 {RULES.upkeep.food} — 라운드 종료 때 차감{gap > 0 ? ` · ${gap}개 부족해 ⭐−1` : ` · 지금이면 ${Math.max(0, p.res.food - RULES.upkeep.food)}개 남음`}
+        <div className={`cs-note ${up.any ? 'is-warn' : ''}`}>
+          유지비 🌾{need.food}
+          {need.money ? ` + 💰${need.money}` : ''} — 라운드 종료 때 차감
+          {up.any
+            ? ` · ${[up.food ? `🌾${up.food}` : '', up.money ? `💰${up.money}` : ''].filter(Boolean).join(' ')} 부족해 ⭐−1`
+            : ' · 지금이면 충분'}
         </div>
       </div>
 
@@ -165,7 +170,11 @@ export default function CountrySheet({
                 ⚔️ {country(playerOf(game, p.retaliationChoice.betrayerId).country).short}에 대한 보복 기회가 남아 있습니다
               </span>
             )}
-            {gap > 0 && <span className="cs-rel-warn">🌾 식량 {gap}개 부족 — 라운드 종료 시 ⭐−1</span>}
+            {up.any && (
+              <span className="cs-rel-warn">
+                ⚠️ 유지비 부족 {[up.food ? `🌾${up.food}` : '', up.money ? `💰${up.money}` : ''].filter(Boolean).join(' ')} — 라운드 종료 시 ⭐−1
+              </span>
+            )}
           </div>
         ) : (
           <div className="cs-rel">
@@ -183,7 +192,11 @@ export default function CountrySheet({
             {p.retaliationPenalty && p.retaliationPenalty.round === game.round && (
               <span className="cs-rel-warn">⚔️ 보복으로 특화 생산 −{p.retaliationPenalty.amount} (이번 라운드)</span>
             )}
-            {gap > 0 && <span className="cs-rel-warn">🌾 식량 {gap}개 부족 — 라운드 종료 시 ⭐−1</span>}
+            {up.any && (
+              <span className="cs-rel-warn">
+                ⚠️ 유지비 부족 {[up.food ? `🌾${up.food}` : '', up.money ? `💰${up.money}` : ''].filter(Boolean).join(' ')} — 라운드 종료 시 ⭐−1
+              </span>
+            )}
             {p.dev < RULES.dev.max && (
               <span className="cs-rel-dim">
                 다음 발전 비용 💰{cost.money} ⚡{cost.energy} 🔬{cost.tech}

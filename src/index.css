@@ -5635,3 +5635,50 @@ button {
   color: #9fd0f5;
   font-weight: 800;
 }
+
+/* v5.3 — 속보 우선순위 강조 */
+.bn-text.is-important {
+  color: #b73a22;
+  font-weight: 900;
+}
+.bn-text.is-important::before {
+  content: '●';
+  color: #ff5b3a;
+  margin-right: 4px;
+  font-size: 8px;
+  vertical-align: 1px;
+}
+
+/* v5.3 — AI 즉시 협상(무역·동맹) 창 */
+.deal-terms {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+.deal-terms > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #fffdf6;
+  border: 1px solid var(--line-2);
+}
+.deal-terms > div span {
+  font-size: 10px;
+  color: var(--muted);
+}
+.deal-terms > div b {
+  font-size: 14px;
+  color: var(--ink);
+}
+.deal-terms > em {
+  font-style: normal;
+  font-size: 15px;
+  color: var(--muted);
+}
+.sheet-cta.is-row .btn {
+  flex: 1;
+}

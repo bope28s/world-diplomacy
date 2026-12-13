@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
-import { bidOpen, foodGap, isAllied, relationOf } from '../engine/game';
+import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
 
 export const MAP_BG_W = 1600;
 export const MAP_BG_H = 667;
@@ -254,7 +254,7 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
             const def = country(m.player.country);
             const isMe = m.player.id === state.myId;
             const isBid = bidding && state.contract.submitted.includes(m.player.id);
-            const short = foodGap(state, m.player) > 0;
+            const short = upkeepGap(state, m.player).any;
             const rel = m.player.id === state.myId ? null : relationOf(state, state.myId, m.player.id);
             return (
               <button
