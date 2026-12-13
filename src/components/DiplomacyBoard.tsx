@@ -65,7 +65,7 @@ export default function DiplomacyBoard({ state, onClose }: Props) {
 
   return (
     <div
-      className="overlay"
+      className="overlay center"
       role="dialog"
       aria-label="외교 관계도"
       onClick={(e) => e.target === e.currentTarget && onClose()}
