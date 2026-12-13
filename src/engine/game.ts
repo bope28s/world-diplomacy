@@ -884,6 +884,7 @@ export function aiTurn(state: GameState, aiId: string): GameState {
       target &&
       !isAllied(next, ai.id, target.id) &&
       !target.isAI &&
+      !next.proposals.some((pr) => pr.fromId === ai.id && pr.round === next.round) &&
       rand() < 0.35
     ) {
       next.proposals.push(makeProposal(next, ai, target, 'alliance'));
@@ -936,7 +937,7 @@ export function aiTurn(state: GameState, aiId: string): GameState {
           next = r.state;
           continue;
         }
-      } else {
+      } else if (!next.proposals.some((pr) => pr.fromId === ai.id && pr.round === next.round)) {
         next.proposals.push(makeProposal(next, ai, target, 'trade'));
         log(next, 'trade', `${ai.name}이(가) 무역을 제안했습니다.`);
         ai.ap = Math.max(0, ai.ap - 1);
