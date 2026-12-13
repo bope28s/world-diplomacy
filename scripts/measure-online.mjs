@@ -58,6 +58,11 @@ const goOnline = async (p, label) => {
   await p.waitForTimeout(1400);
   await p.locator('.rival', { hasText: label }).first().click();
   await p.waitForTimeout(300);
+  if (process.env.SUPPORT) {
+    const box = p.locator('.toggle-line input[type=checkbox]');
+    if (await box.count()) await box.check().catch(() => {});
+    await p.waitForTimeout(200);
+  }
 };
 
 const measure = (p) =>
