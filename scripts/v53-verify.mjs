@@ -320,7 +320,7 @@ if (finished) {
   const sources = await p.locator('.rank-row').first().innerText().catch(() => '');
   console.log('[결과 카드]', sources.replace(/\n/g, ' | ').slice(0, 220));
 }
-console.log('규칙 도움말에 새 유지비 포함 =', /6~10R/.test(rulesText), '· 반복 배신 포함 =', /2번째부터/.test(rulesText));
+console.log('규칙 도움말 — 유지비', /6~10R/.test(rulesText), '· 반복 배신', /2번째부터/.test(rulesText), '· 첫 동맹 별', /첫 동맹 \+1/.test(rulesText));
 console.log('콘솔 오류', errors.length, errors.slice(0, 6));
 
 await browser.close();
