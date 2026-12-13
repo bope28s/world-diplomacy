@@ -151,11 +151,32 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     (next: GameState) => {
       if (!room || !seat) return;
       setGame({ ...next, myId: seat.id });
-      updateRoom(room.code, (r) => ({
-        ...r,
-        status: next.phase === 'finished' ? 'finished' : r.status,
-        game: { ...next, myId: seat.id },
-      }))
+      updateRoom(room.code, (r) => {
+        let merged = next;
+        const remote = r.game;
+        if (remote) {
+          // 다른 기기가 더 앞선 라운드면 내 낡은 상태를 쓰지 않는다
+          if (remote.round > next.round) return r;
+          if (remote.round === next.round) {
+            // 목표 선택은 서로 덮어쓰지 않게 병합
+            merged = {
+              ...next,
+              players: next.players.map((p) => ({
+                ...p,
+                goal: p.goal ?? remote.players.find((x) => x.id === p.id)?.goal ?? null,
+              })),
+            };
+            if (merged.phase === 'goal' && merged.players.filter((p) => !p.isAI).every((p) => p.goal)) {
+              merged = { ...merged, phase: 'action' };
+            }
+          }
+        }
+        return {
+          ...r,
+          status: merged.phase === 'finished' ? 'finished' : r.status,
+          game: { ...merged, myId: seat.id },
+        };
+      })
         .then((r) => {
           setRoom(r);
           if (r.game) setGame({ ...r.game, myId: seat.id });
