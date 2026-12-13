@@ -331,6 +331,14 @@ function drawGoals(rand: () => number, c: CountryId, n: number): GoalId[] {
 
 /* ───────────── 로그 · 속보 ───────────── */
 
+/** 한 사람에게 쌓이는 제안은 최대 2건까지만 남긴다 */
+function capProposals(state: GameState, toId: string, keep = 2) {
+  const mine = state.proposals.filter((p) => p.toId === toId);
+  if (mine.length <= keep) return;
+  const drop = new Set(mine.slice(0, mine.length - keep).map((p) => p.id));
+  state.proposals = state.proposals.filter((p) => !drop.has(p.id));
+}
+
 function log(state: GameState, kind: LogEntry['kind'], text: string) {
   state.log.push({ round: state.round, kind, text });
   if (state.log.length > 200) state.log.splice(0, state.log.length - 200);
@@ -653,6 +661,7 @@ export function applyAction(state: GameState, action: Action, actorId?: string):
           feePaid: false,
           chain: 0,
         });
+        capProposals(next, target.id);
         log(next, 'trade', `${actor.name}이(가) ${target.name}에게 무역을 제안했습니다.`);
         return okResult(`${target.name}에게 무역을 제안했습니다. (성사 시 1AP)`);
       }
@@ -680,6 +689,7 @@ export function applyAction(state: GameState, action: Action, actorId?: string):
           chain: 1,
           counter: true,
         });
+        capProposals(next, actor.id);
         log(next, 'trade', `${target.name}이(가) ${actor.name}에게 역제안했습니다.`);
         return okResult(`${target.name}의 역제안: ${verdict.note ?? ''}`);
       }
