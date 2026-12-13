@@ -1206,7 +1206,8 @@ export function tradeHint(state: GameState, me: Player, give: Partial<Resources>
   const value = (r: Partial<Resources>) =>
     RES_KEYS.reduce((sum, k) => sum + (r[k] ?? 0) * Math.max(1, marketSellPrice(state, me, k)), 0);
   const diff = value(want) - value(give);
-  const parts: string[] = [diff >= 0 ? `시세로 +${diff}` : `시세로 ${diff}`];
+  const grade = diff >= 3 ? '유리' : diff <= -3 ? '불리' : '보통';
+  const parts: string[] = [`${grade} · 시세로 ${diff >= 0 ? '+' : ''}${diff}`];
   if ((want.food ?? 0) > 0 && foodGap(state, me) > 0) parts.push('식량 부족 해결');
   if (state.contract && (want[state.contract.resource] ?? 0) > 0) parts.push('계약 입찰 재료');
   if (isAllied(state, me.id, me.allyId ?? '')) parts.push('동맹: 이번 라운드 첫 무역 턴 무료');
