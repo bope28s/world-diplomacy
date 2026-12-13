@@ -1,0 +1,7 @@
+{
+  "US": { "produce": { "money": 3, "tech": 3 } },
+  "CN": { "produce": { "money": 1, "energy": 2, "tech": 3 } },
+  "BR": { "produce": { "money": 1, "energy": 2, "tech": 1 } },
+  "SA": { "produce": { "money": 2, "tech": 1 }, "start": { "money": 15, "tech": 5 } },
+  "ZA": { "start": { "money": 8 } }
+}

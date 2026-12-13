@@ -1,5 +1,5 @@
 import type { Action, GameState, Player, ResourceKey, Resources, Strategy } from '../types';
-import { RULES, RES_ORDER } from '../data/rules';
+import { RULES, RES_ORDER, devStarReward } from '../data/rules';
 import { country } from '../data/countries';
 import {
   bidOpen,
@@ -146,7 +146,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     if (qty > 0 && ai.res.money >= price) {
       cands.push({ score: 6.0 * style.market, action: { type: 'market', buys: { food: qty }, sells: {} } });
     } else if (qty > 0) {
-      // 팔 수 있는 것을 팔아 식량을 산다
+      // 사기·팔기는 한 턴에 하나 — 먼저 팔아 자금을 만들고, 식량 매수는 다음 차례에
       const sellKey = RES_ORDER.filter((k) => k !== 'food' && k !== 'money' && surplusOf(state, ai, k) > 0).sort(
         (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
       )[0];
@@ -158,7 +158,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
         );
         cands.push({
           score: 5.2 * style.market,
-          action: { type: 'market', buys: { food: qty }, sells: { [sellKey]: sellQty } },
+          action: { type: 'market', buys: {}, sells: { [sellKey]: sellQty } },
         });
       }
     }
@@ -177,7 +177,8 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
   /* 2) 국가 발전 — 가장 확실한 별 +2 */
   if (ai.dev < RULES.dev.max && canPay(ai, cost)) {
     const leftRounds = state.maxRounds - state.round;
-    const score = (2.9 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
+    const reward = devStarReward(ai.dev + 1);
+    const score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
     cands.push({
       score,
       action: { type: 'dev', bonusPick: ai.country === 'ZA' ? zaBonusPick(ai) : undefined },
@@ -198,17 +199,20 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
 
   /* 4) 발전·입찰 재료를 시장에서 사 모은다 */
   if (gap === 0) {
+    const buys: Partial<Resources> = {};
+    let price = 0;
     for (const k of ['energy', 'tech'] as const) {
       const need = ai.dev < RULES.dev.max ? (k === 'energy' ? cost.energy : cost.tech) : 0;
       const missing = Math.max(0, need - ai.res[k]);
       const left = RULES.market.limitPerRound - (ai.marketBought[k] ?? 0);
       const qty = Math.min(missing, left);
       if (qty > 0) {
-        const price = marketBuyPrice(state, ai, k) * qty;
-        if (ai.res.money - price >= 4) {
-          cands.push({ score: 2.6 * style.market * style.dev, action: { type: 'market', buys: { [k]: qty }, sells: {} } });
-        }
+        buys[k] = qty;
+        price += marketBuyPrice(state, ai, k) * qty;
       }
+    }
+    if (sumPartial(buys) > 0 && ai.res.money - price >= 4) {
+      cands.push({ score: 2.6 * style.market * style.dev, action: { type: 'market', buys, sells: {} } });
     }
     if (ai.res.money < 6) {
       const sellKey = RES_ORDER.filter((k) => k !== 'money' && surplusOf(state, ai, k) > 0).sort(

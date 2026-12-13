@@ -3664,6 +3664,15 @@ button {
   font-size: 8.5px;
   backdrop-filter: blur(3px);
 }
+/* 지도 아래 범례 — 마커·별 배지를 가리지 않게 지도 바깥에 둔다 */
+.v51-map-wrap .bd-legend.is-below {
+  position: static;
+  align-self: flex-end;
+  margin: 3px 2px 0;
+  padding: 1px 6px;
+  background: rgba(8, 20, 33, 0.42);
+  line-height: 1.35;
+}
 .bd-legend span {
   display: flex;
   align-items: center;
@@ -4176,6 +4185,45 @@ button {
 }
 .bid-row.is-lead {
   box-shadow: inset 3px 0 0 var(--gold-2);
+}
+.bid-result-list .bid-row em {
+  width: auto;
+  white-space: nowrap;
+  font-size: 9.5px;
+  font-style: normal;
+  text-align: right;
+  color: #6b5030;
+}
+.bid-result-list .bid-row.is-lead em {
+  color: var(--gold-2);
+  font-weight: 900;
+}
+/* 입찰 결과 모달 — 수주국 강조 */
+.bid-win {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff6da;
+  border: 1px solid #e9c268;
+}
+.bid-win span {
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a6a1f;
+}
+.bid-win b {
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--gold-2);
+}
+.nr-terms {
+  font-style: normal;
+  font-weight: 800;
+  color: #8a6a1f;
 }
 .bid-row b {
   width: 42px;
@@ -4990,6 +5038,20 @@ button {
   background: #fffdf6;
   border: 1px solid var(--line);
 }
+/* 사기 / 팔기 분리 — 선택한 모드의 스텝퍼 하나만 보인다 */
+.market-grid.buy .mg-row,
+.market-grid.buy .mg-header,
+.market-grid.sell .mg-row,
+.market-grid.sell .mg-header {
+  grid-template-columns: 1fr 104px;
+}
+.market-grid.buy .mg-cap em,
+.market-grid.sell .mg-cap em {
+  font-size: 10px;
+}
+.market-seg button {
+  font-size: 13px;
+}
 .mg-name {
   display: flex;
   flex-direction: column;
@@ -5161,6 +5223,18 @@ button {
   font-size: 9px;
   color: #b6cadb;
 }
+.bd.v51 .bc-main2 .bc-last {
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #cfe3f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bd.v51 .bc-main2 .bc-last.is-idle {
+  color: #6f8aa1;
+  font-weight: 700;
+}
 
 /* 입찰 예고 배너 — 2·3·5·6·8·9R에만 */
 .bd.v51 .bd-contract {
@@ -5217,6 +5291,8 @@ button {
 .v51-map-wrap {
   position: relative;
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 .v51-map-wrap::before {
   content: '';
@@ -5235,35 +5311,6 @@ button {
   font-size: 8.5px;
 }
 
-/* 타국 행동 배너 — 지도 위 여백에 떠서 1.5초 뒤 사라진다(탭하면 바로 닫힘) */
-.v51-banner {
-  position: absolute;
-  top: auto;
-  bottom: calc(100% + 7px);
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 92%;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(9, 22, 36, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 6px 18px rgba(4, 12, 22, 0.4);
-  color: #eaf3fc;
-  font-size: 10.5px;
-  font-weight: 800;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  backdrop-filter: blur(6px);
-  animation: v51Banner 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@keyframes v51Banner {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -8px);
-  }
-}
 .v51-event {
   position: absolute;
   top: 7px;

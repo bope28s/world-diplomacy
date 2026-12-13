@@ -96,6 +96,8 @@ export interface Player {
   marketBought: Partial<Resources>;
   /** 이번 라운드에 이미 거래한 상대 — 같은 라운드 반복 제안 방지 */
   tradedThisRound: string[];
+  /** 직전 턴에 한 주요 행동 — 국가 카드에 '직전 🏭 발전'처럼 표시 */
+  lastAction?: string;
   /** 같은 조건 재제안 금지용 */
   rejectedOffers: { key: string; round: number }[];
   foodShort?: boolean;
@@ -132,6 +134,8 @@ export interface NewsItem {
   icon: string;
   text: string;
   tone: 'good' | 'bad' | 'warn' | 'plain';
+  /** 무역 체결 — 품목·수량은 당사자에게만 보여 준다(제3자에겐 비밀 협상) */
+  trade?: { aId: string; bId: string; terms: string };
 }
 
 export interface WorldEvent {
@@ -192,9 +196,13 @@ export interface RoundReport {
   round: number;
   contractWinnerId: string | null;
   contractTitle: string;
+  contractIcon?: string;
   contractReward: number;
   contractBidTotal: number;
   contractBidders: number;
+  /** 정산과 함께 공개되는 참가국별 제출 수량 — 입찰 결과 모달용 */
+  contractBids?: { id: string; country: CountryId; qty: number }[];
+  contractResource?: ResourceKey;
   upkeep: Record<string, boolean>;
   starDelta: Record<string, number>;
   lines: string[];

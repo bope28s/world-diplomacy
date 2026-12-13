@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Action, GameState, Player, ResourceKey, Resources } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL } from '../data/rules';
+import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
 import {
   bidOpen,
   devCost,
@@ -95,6 +95,7 @@ export function TradeSheet({
   const [counterFor, setCounterFor] = useState<string | null>(null);
   const [buys, setBuys] = useState<Resources>(zero());
   const [sells, setSells] = useState<Resources>(zero());
+  const [marketMode, setMarketMode] = useState<'buy' | 'sell'>('buy');
 
   const target = game.players.find((p) => p.id === targetId) ?? others[0];
   const incoming = game.proposals.filter((p) => p.toId === me.id && p.kind === 'trade');
@@ -121,12 +122,23 @@ export function TradeSheet({
 
   const buyCost = GOODS.reduce((s, k) => s + buys[k] * marketBuyPrice(game, me, k), 0);
   const sellIncome = GOODS.reduce((s, k) => s + sells[k] * marketSellPrice(game, me, k), 0);
+  const buyLeft = (k: ResourceKey) => RULES.market.limitPerRound - (me.marketBought[k] ?? 0);
   const marketOk =
     myTurn &&
-    sum(buys) + sum(sells) > 0 &&
-    me.res.money + sellIncome >= buyCost &&
-    GOODS.every((k) => sells[k] <= me.res[k]) &&
-    GOODS.every((k) => buys[k] <= RULES.market.limitPerRound - (me.marketBought[k] ?? 0));
+    (marketMode === 'buy'
+      ? sum(buys) > 0 &&
+        me.res.money >= buyCost &&
+        GOODS.every((k) => buys[k] <= Math.max(0, buyLeft(k)))
+      : sum(sells) > 0 && GOODS.every((k) => sells[k] <= me.res[k]));
+
+  const switchMarketMode = (next: 'buy' | 'sell') => {
+    if (next === marketMode) return;
+    sfx.tap();
+    setMarketMode(next);
+    // 모드를 바꾸면 반대쪽 수량은 초기화한다
+    if (next === 'buy') setSells(zero());
+    else setBuys(zero());
+  };
 
   return (
     <Modal onClose={onClose} title="무역" center={false}>
@@ -338,21 +350,26 @@ export function TradeSheet({
         </>
       ) : (
         <>
+          <div className="seg market-seg" style={{ marginBottom: 8 }}>
+            <button type="button" className={marketMode === 'buy' ? 'on' : ''} onClick={() => switchMarketMode('buy')}>
+              🛒 사기
+            </button>
+            <button type="button" className={marketMode === 'sell' ? 'on' : ''} onClick={() => switchMarketMode('sell')}>
+              💱 팔기
+            </button>
+          </div>
           <p className="tiny-note" style={{ marginBottom: 8 }}>
-            고정가 즉시 거래 — 한 번에 여러 자원을 사고팔 수 있고, 전체 1턴을 씁니다. 자원별 매수는 라운드당 {RULES.market.limitPerRound}개까지.
+            {marketMode === 'buy'
+              ? `고정가로 사기만 — 여러 자원을 함께 살 수 있고, 자원별 매수는 라운드당 ${RULES.market.limitPerRound}개까지. 1턴 소모.`
+              : '고정가로 팔기만 — 여러 자원을 함께 팔 수 있고, 1턴 소모. 판 자금으로 다음 차례에 살 수 있습니다.'}
           </p>
-          <div className="market-grid">
+          <div className={`market-grid ${marketMode}`}>
             <div className="mg-header">
               <span>자원</span>
-              <span>
-                사기 <em>−💰</em>
-              </span>
-              <span>
-                팔기 <em>+💰</em>
-              </span>
+              <span>{marketMode === 'buy' ? <>사기 <em>−💰</em></> : <>팔기 <em>+💰</em></>}</span>
             </div>
             {GOODS.map((k) => {
-              const left = RULES.market.limitPerRound - (me.marketBought[k] ?? 0);
+              const left = buyLeft(k);
               return (
                 <div key={k} className="mg-row">
                   <div className="mg-name">
@@ -360,41 +377,52 @@ export function TradeSheet({
                       {RESOURCE_LABEL[k].icon} {RESOURCE_LABEL[k].name}
                     </b>
                     <span>
-                      보유 {me.res[k]} · 매수 {me.marketBought[k] ?? 0}/{RULES.market.limitPerRound}
+                      보유 {me.res[k]}
+                      {marketMode === 'buy'
+                        ? ` · 매수 ${me.marketBought[k] ?? 0}/${RULES.market.limitPerRound}`
+                        : ` · 최대 ${me.res[k]}개`}
                     </span>
                   </div>
                   <div className="mg-side">
                     <span className="mg-cap">
-                      사기 <em>−💰{marketBuyPrice(game, me, k)}</em>
+                      {marketMode === 'buy' ? (
+                        <>사기 <em>−💰{marketBuyPrice(game, me, k)}</em></>
+                      ) : (
+                        <>팔기 <em>+💰{marketSellPrice(game, me, k)}</em></>
+                      )}
                     </span>
-                    <Stepper
-                      label={`${RESOURCE_LABEL[k].name} 사기`}
-                      value={buys[k]}
-                      max={Math.max(0, left)}
-                      onChange={(v) => setBuys({ ...buys, [k]: v })}
-                    />
-                  </div>
-                  <div className="mg-side">
-                    <span className="mg-cap">
-                      팔기 <em>+💰{marketSellPrice(game, me, k)}</em>
-                    </span>
-                    <Stepper
-                      label={`${RESOURCE_LABEL[k].name} 팔기`}
-                      value={sells[k]}
-                      max={me.res[k]}
-                      onChange={(v) => setSells({ ...sells, [k]: v })}
-                    />
+                    {marketMode === 'buy' ? (
+                      <Stepper
+                        label={`${RESOURCE_LABEL[k].name} 사기`}
+                        value={buys[k]}
+                        max={Math.max(0, left)}
+                        onChange={(v) => setBuys({ ...buys, [k]: v })}
+                      />
+                    ) : (
+                      <Stepper
+                        label={`${RESOURCE_LABEL[k].name} 팔기`}
+                        value={sells[k]}
+                        max={me.res[k]}
+                        onChange={(v) => setSells({ ...sells, [k]: v })}
+                      />
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
           <div className="market-total">
-            <span>매수 💰{buyCost}</span>
-            <span>매도 +💰{sellIncome}</span>
-            <b className={me.res.money + sellIncome - buyCost < 0 ? 'bad' : ''}>
-              결과 💰{me.res.money + sellIncome - buyCost}
-            </b>
+            {marketMode === 'buy' ? (
+              <>
+                <span>매수 💰{buyCost}</span>
+                <b className={me.res.money - buyCost < 0 ? 'bad' : ''}>결과 💰{me.res.money - buyCost}</b>
+              </>
+            ) : (
+              <>
+                <span>매도 +💰{sellIncome}</span>
+                <b>결과 💰{me.res.money + sellIncome}</b>
+              </>
+            )}
           </div>
           <div className="sheet-cta">
             <button
@@ -412,12 +440,16 @@ export function TradeSheet({
               className="btn btn-primary btn-block"
               disabled={!marketOk}
               onClick={() => {
-                onAction({ type: 'market', buys, sells });
+                onAction({
+                  type: 'market',
+                  buys: marketMode === 'buy' ? buys : zero(),
+                  sells: marketMode === 'sell' ? sells : zero(),
+                });
                 setBuys(zero());
                 setSells(zero());
               }}
             >
-              시장 거래 (턴 소모)
+              {marketMode === 'buy' ? `사기${sum(buys) ? ` ${sum(buys)}개` : ''} (턴 소모)` : `팔기${sum(sells) ? ` ${sum(sells)}개` : ''} (턴 소모)`}
             </button>
           </div>
         </>
@@ -443,7 +475,16 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         🏭 국가 발전 Lv.{me.dev} → {maxed ? 'MAX' : `Lv.${me.dev + 1}`}
       </h3>
       <p>
-        발전 1회 = <b>즉시 ⭐+2</b> + 다음 라운드부터 특화 생산 증가. 성공 여부와 무관하게 <b>1턴</b>을 씁니다.
+        {maxed ? (
+          <>
+            이미 최고 단계입니다. 발전 별 합계는 최대 <b>⭐9</b>(Lv.5 +3)로 끝납니다.
+          </>
+        ) : (
+          <>
+            발전 1회 = <b>즉시 ⭐+{devStarReward(me.dev + 1)}</b> + 다음 라운드부터 특화 생산 증가. 성공 여부와 무관하게{' '}
+            <b>1턴</b>을 씁니다. 마지막 Lv.5만 <b>⭐+3</b>(발전 별 합계 최대 ⭐9).
+          </>
+        )}
       </p>
 
       <div className="dev-card">
@@ -463,7 +504,7 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             </div>
             <div className="dev-reward">
               <span>보상</span>
-              <b>⭐ +2</b>
+              <b>⭐ +{devStarReward(me.dev + 1)}</b>
               <span>
                 다음 라운드부터 {RESOURCE_LABEL[specialty].icon} 생산 +{qty}
               </span>

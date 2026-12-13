@@ -93,9 +93,39 @@ function run(s: GameState, a: Action, id = s.myId) {
   eq(me.pendingBonus.tech, 1, '다음 라운드 기술 +1 예약');
   eq(me.prodBonus.tech, 0, '이번 라운드엔 미적용');
   eq(cost.money, 4, 'Lv.1→2 자금 4');
+  eq(cost.energy, 1, 'Lv.1→2 에너지 1');
+  eq(cost.tech, 1, 'Lv.1→2 기술 1');
   const next = startRound(clone(r.state), 2);
   eq(playerOf(next, 'me').prodBonus.tech, 1, '다음 라운드부터 적용');
   eq(next.production.me.tech, country('KR').produce.tech + 1, '생산량에 반영');
+}
+
+/* 3b. 발전 계단식 난이도 — Lv.4→5는 💰15 ⚡5 🔬5 · ⭐+3 (발전 별 합계 9) */
+{
+  let g = base(301);
+  const me0 = playerOf(g, 'me');
+  me0.dev = 4;
+  setRes(g, 'me', { money: 40, food: 10, energy: 10, tech: 10 });
+  active(g, 'me');
+  const cost = devCost(g, me0);
+  eq([cost.money, cost.energy, cost.tech], [15, 5, 5], 'Lv.4→5 비용 15/5/5');
+  const r = run(g, { type: 'dev' });
+  ok(r.ok, 'Lv.4→5 발전 성공', r.message);
+  const me = playerOf(r.state, 'me');
+  eq(me.dev, 5, '발전 Lv.5');
+  eq(me.stars, 3, 'Lv.5 발전 ⭐+3');
+  eq(me.starBreak.dev, 3, '발전 별 내역 +3');
+  eq(me.res.money, 25, 'Lv.5 자금 15 차감');
+  eq(me.res.energy, 5, 'Lv.5 에너지 5 차감');
+  eq(me.res.tech, 5, 'Lv.5 기술 5 차감');
+  eq(RULES.dev.maxStars, 9, '발전 별 합계 최대 9');
+  const costs = [2, 3, 4, 5].map((lv) => RULES.dev.cost[lv]);
+  eq(
+    costs.map((c) => `${c.money}/${c.energy}/${c.tech}`),
+    ['4/1/1', '6/2/2', '8/3/3', '15/5/5'],
+    '발전 비용 계단',
+  );
+  eq([2, 3, 4, 5].map((lv) => RULES.dev.stars[lv]), [2, 2, 2, 3], '단계별 발전 별');
 }
 
 /* 4. 독일 +2 · 남아공 선택 */
@@ -205,22 +235,42 @@ function run(s: GameState, a: Action, id = s.myId) {
   }
 }
 
-/* 9. 시장 — 복수 자원 한 번에 1턴, 자원별 매수 3개 */
+/* 9. 시장 — 사기/팔기 분리, 복수 자원 한 번에 1턴, 자원별 매수 3개 */
 {
   let g = base(10);
   setRes(g, 'me', { money: 60, food: 2, energy: 2, tech: 2 });
   active(g, 'me');
   const before = g.turnIndex;
-  const r = run(g, { type: 'market', buys: { food: 2, tech: 1 }, sells: { energy: 1 } });
-  ok(r.ok, '복수 자원 시장 거래', r.message);
+  const r = run(g, { type: 'market', buys: { food: 2, tech: 1 }, sells: {} });
+  ok(r.ok, '복수 자원 사기', r.message);
   if (r.ok) {
     eq(r.state.turnIndex, before + 1, '시장 거래는 1턴');
     const me = playerOf(r.state, 'me');
     eq(me.res.food, 4, '식량 2 매수');
     eq(me.res.tech, 3, '기술 1 매수');
-    eq(me.res.energy, 1, '에너지 1 매도');
+    eq(me.res.money, 60 - 4 * 2 - 6, '매수 대금 자금 차감');
     eq(me.marketBought.food, 2, '식량 매수 기록');
   }
+
+  let gs = base(101);
+  setRes(gs, 'me', { money: 5, food: 2, energy: 4, tech: 2 });
+  active(gs, 'me');
+  const sell = run(gs, { type: 'market', buys: {}, sells: { energy: 2 } });
+  ok(sell.ok, '여러 자원 팔기', sell.message);
+  if (sell.ok) {
+    const me = playerOf(sell.state, 'me');
+    eq(me.res.energy, 2, '에너지 2 매도');
+    eq(me.res.money, 5 + 3 * 2, '매도 대금 자금 입금(한국 ⚡3)');
+    eq(me.marketBought.energy ?? 0, 0, '매도는 매수 한도 미소모');
+  }
+
+  let gm = base(102);
+  setRes(gm, 'me', { money: 60, food: 2, energy: 4, tech: 2 });
+  active(gm, 'me');
+  const mixed = run(gm, { type: 'market', buys: { food: 1 }, sells: { energy: 1 } });
+  ok(!mixed.ok, '한 턴에 사기+팔기 동시 불가', mixed.message);
+  ok(/사기와 팔기/.test(mixed.message), '분리 안내 문구', mixed.message);
+
   let g2 = base(11);
   setRes(g2, 'me', { money: 99, food: 2, energy: 2, tech: 2 });
   active(g2, 'me');
@@ -602,6 +652,90 @@ function run(s: GameState, a: Action, id = s.myId) {
   const line = r.state.log.filter((l) => l.text.includes('비공개 입찰')).pop();
   ok(!!line && !/7/.test(line.text), '로그에 입찰 수량 없음', line?.text ?? '없음');
   ok(r.state.contract.bids[me.id] === 7, '내 입찰가는 상태에 보관');
+}
+
+/* 26. 직전 행동 표시 — 국가 카드용 lastAction */
+{
+  let g = base(36);
+  setRes(g, 'me', { money: 40, food: 10, energy: 10, tech: 10 });
+  active(g, 'me');
+  eq(playerOf(g, 'me').lastAction, undefined, '시작 시 직전 행동 없음');
+  const dev = run(g, { type: 'dev' });
+  ok(dev.ok, '발전 실행', dev.message);
+  eq(playerOf(dev.state, 'me').lastAction, '🏭 발전', '발전 → 직전 행동');
+
+  let g2 = base(37);
+  setRes(g2, 'me', { money: 60, food: 10, energy: 10, tech: 10 });
+  active(g2, 'me');
+  const buy = run(g2, { type: 'market', buys: { food: 1 }, sells: {} });
+  if (buy.ok) eq(playerOf(buy.state, 'me').lastAction, '🛒 시장 사기', '시장 사기 → 직전 행동');
+  const sell = run(g2, { type: 'market', buys: {}, sells: { energy: 1 } });
+  if (sell.ok) eq(playerOf(sell.state, 'me').lastAction, '🛒 시장 팔기', '시장 팔기 → 직전 행동');
+
+  let g3 = base(38);
+  g3.players.forEach((p) => (p.isAI = true));
+  active(g3, 'me');
+  const pass = run(g3, { type: 'pass' }, 'me');
+  if (pass.ok) eq(playerOf(pass.state, 'me').lastAction, '⏭️ 패스', '패스 → 직전 행동');
+
+  // AI 차례도 runAITurns 경로에서 기록된다
+  const g4 = base(39);
+  g4.players.forEach((p) => (p.isAI = true));
+  const before4 = g4.players.map((p) => p.lastAction);
+  g4.activeId = g4.players[0].id;
+  const ai = applyAction(g4, { type: 'pass' }, g4.players[0].id, true);
+  ok(ai.ok, 'AI 연쇄 처리', ai.message);
+  ok(ai.state.players.some((p, i) => p.lastAction && p.lastAction !== before4[i]), 'AI 행동도 직전 행동에 기록');
+}
+
+/* 27. 비밀 협상 — 제3자에게는 체결 사실만, 품목·수량은 당사자 보관 */
+{
+  const g = base(40);
+  g.players.forEach((p) => (p.isAI = false));
+  const [a, b] = g.players;
+  setRes(g, a.id, { money: 20, food: 10, energy: 10, tech: 10 });
+  setRes(g, b.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  active(g, a.id);
+  const offer = run(g, { type: 'tradeOffer', target: b.id, give: { money: 6 }, want: { tech: 1 } }, a.id);
+  const prop = offer.state.proposals.find((p) => p.toId === b.id)!;
+  const acc = run(offer.state, { type: 'tradeAccept', proposalId: prop.id }, b.id);
+  ok(acc.ok, '무역 성사', acc.message);
+  const n = acc.state.news.filter((x) => x.text.includes('무역 체결')).pop();
+  ok(!!n, '무역 체결 속보');
+  ok(!!n && !/[💰🌾⚡🔬]\s?\d/.test(n.text), '속보에는 품목·수량 없음', n?.text ?? '');
+  ok(!!n?.trade, '당사자용 상세는 별도 보관');
+  ok(!!n?.trade && /💰/.test(n.trade.terms), '상세에 교환 품목 보관', n?.trade?.terms ?? '');
+  ok(n?.trade?.aId === a.id || n?.trade?.bId === a.id, '당사자 식별');
+}
+
+/* 28. 입찰 정산 공개 — 라운드 리포트에 참가국별 제출 수량 */
+{
+  const g = base(41);
+  const c = g.contract;
+  c.round = 3;
+  c.resolved = false;
+  c.resource = 'food';
+  c.minBid = 4;
+  const [a, b] = g.players;
+  setRes(g, a.id, { food: 20, money: 10 });
+  setRes(g, b.id, { food: 20, money: 10 });
+  c.bids = { [a.id]: 6, [b.id]: 4 };
+  c.submitted = [a.id, b.id];
+  a.locked.food = 6;
+  b.locked.food = 4;
+  a.res.food = 14;
+  b.res.food = 16;
+  g.round = 3;
+  const r = settleRound(g);
+  eq(r.roundReport?.contractWinnerId, a.id, '최다 입찰국 수주');
+  ok(!!r.roundReport?.contractBids, '정산 후 입찰 공개');
+  eq(r.roundReport?.contractBids?.length, 2, '참가국 2개 공개');
+  eq(r.roundReport?.contractBids?.find((x) => x.id === a.id)?.qty, 6, '수주국 제출량 공개');
+  eq(r.roundReport?.contractBids?.find((x) => x.id === b.id)?.qty, 4, '탈락국 제출량 공개');
+  eq(r.roundReport?.contractIcon, c.icon, '계약 아이콘 보관');
+  eq(r.roundReport?.contractResource, 'food', '계약 자원 보관');
+  // 다음 라운드로 넘어가도 리포트 유지(모달 1회 표시용)
+  if (r.phase === 'play') eq(r.roundReport?.round, 3, '다음 라운드에서도 직전 정산 유지');
 }
 
 /* 결과 */

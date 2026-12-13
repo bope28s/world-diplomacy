@@ -1,6 +1,6 @@
 import type { GameState, ResourceKey, Strategy } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL } from '../data/rules';
+import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
 import {
   devCost,
   economyWorth,
@@ -92,7 +92,7 @@ export default function CountrySheet({
         <div className="cs-stat">
           <span>🏭 발전</span>
           <b>Lv{p.dev}</b>
-          <em>{p.dev >= RULES.dev.max ? '최대' : `다음 ⭐+2`}</em>
+          <em>{p.dev >= RULES.dev.max ? '최대' : `다음 ⭐+${devStarReward(p.dev + 1)}`}</em>
         </div>
         <div className="cs-stat">
           <span>🏆 수주</span>

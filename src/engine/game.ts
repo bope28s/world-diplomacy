@@ -20,7 +20,7 @@ import { CONTRACT_POOL } from '../data/contracts';
 import { country, DEFAULT_POOL } from '../data/countries';
 import { EVENT_POOL } from '../data/events';
 import { GOALS, goalDef, type GoalId } from '../data/goals';
-import { RULES, RES_ORDER, isBidRound, isEventRound, nextBidRound } from '../data/rules';
+import { RULES, RES_ORDER, devStarReward, isBidRound, isEventRound, nextBidRound } from '../data/rules';
 import { mulberry32, shuffle } from './rng';
 import { aiAllianceVerdict, aiTradeVerdict, chooseAIAction } from './ai';
 
@@ -451,13 +451,14 @@ function log(state: GameState, kind: LogEntry['kind'], text: string) {
   if (state.log.length > 240) state.log.splice(0, state.log.length - 240);
 }
 
-function news(state: GameState, icon: string, text: string, tone: NewsItem['tone'] = 'plain') {
+function news(state: GameState, icon: string, text: string, tone: NewsItem['tone'] = 'plain', extra?: Pick<NewsItem, 'trade'>) {
   state.news.push({
     id: `n-${state.round}-${state.turnSerial}-${state.news.length}`,
     round: state.round,
     icon,
     text,
     tone,
+    ...extra,
   });
   if (state.news.length > 60) state.news.splice(0, state.news.length - 60);
 }
@@ -616,10 +617,14 @@ export function settleRound(state: GameState): GameState {
   const starDelta: Record<string, number> = {};
   for (const p of next.players) starDelta[p.id] = p.stars - (before[p.id] ?? 0);
 
+  const bidRows = c && c.round === next.round ? c.submitted.map((id) => ({ id, country: playerOf(next, id).country, qty: c.bids[id] ?? 0 })) : [];
   const report: RoundReport = {
     round: next.round,
     contractWinnerId: winnerId,
     contractTitle: c?.title ?? '',
+    contractIcon: c?.icon,
+    contractBids: bidRows.length ? bidRows : undefined,
+    contractResource: c?.resource,
     contractReward: c?.reward ?? 0,
     contractBidTotal: bidTotal,
     contractBidders: c && c.round === next.round ? c.submitted.length : 0,
@@ -713,15 +718,51 @@ function fail(state: GameState, message: string): Step {
 
 export function applyAction(state: GameState, action: Action, actorId?: string, autoAI = true): ActionResult {
   const work = structuredClone(state);
-  const step = performAction(work, action, actorId ?? state.activeId);
+  const id = actorId ?? state.activeId;
+  const step = performAction(work, action, id);
   if (!step.ok) return { ok: false, state, message: step.message };
   let next = step.state;
+  markLastAction(next, id, action, step.major);
   if (step.major) {
     next = advanceTurn(next);
     if (autoAI) next = runAITurns(next);
   }
   next.turnSerial = state.turnSerial + 1;
   return { ok: true, state: next, message: step.message };
+}
+
+/** 주요 행동을 국가 카드용 한 줄로 — 턴을 쓰는 행동만 남긴다 */
+function actionLabel(action: Action): string {
+  switch (action.type) {
+    case 'dev':
+      return '🏭 발전';
+    case 'market':
+      return sumPartial(action.buys ?? {}) > 0 ? '🛒 시장 사기' : '🛒 시장 팔기';
+    case 'tradeOffer':
+      return '🤝 무역';
+    case 'bid':
+      return '🏆 입찰';
+    case 'allianceOffer':
+      return '🌐 동맹';
+    case 'allianceRelease':
+      return '🕊️ 동맹 해제';
+    case 'betray':
+      return '⚔️ 배신';
+    case 'retaliate':
+      return '🛡️ 보복';
+    case 'pass':
+      return '⏭️ 패스';
+    default:
+      return '';
+  }
+}
+
+function markLastAction(state: GameState, actorId: string, action: Action, major: boolean) {
+  if (!major) return;
+  const label = actionLabel(action);
+  if (!label) return;
+  const p = state.players.find((x) => x.id === actorId);
+  if (p) p.lastAction = label;
 }
 
 /** 남아공 발전 보너스 자원 — 더 부족한 쪽 */
@@ -780,19 +821,20 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       const qty = actor.country === 'DE' ? 2 : 1;
       actor.pendingBonus[specialty] = (actor.pendingBonus[specialty] ?? 0) + qty;
 
-      addStars(s, actor, 'dev', RULES.stars.dev, `국가 발전 Lv.${actor.dev}`);
+      const reward = devStarReward(actor.dev);
+      addStars(s, actor, 'dev', reward, `국가 발전 Lv.${actor.dev}`);
       log(
         s,
         'dev',
-        `${actor.name} 국가 발전 → Lv.${actor.dev} ⭐+${RULES.stars.dev} · 다음 라운드부터 ${RES_NAME[specialty]} 생산 +${qty}`,
+        `${actor.name} 국가 발전 → Lv.${actor.dev} ⭐+${reward} · 다음 라운드부터 ${RES_NAME[specialty]} 생산 +${qty}`,
       );
       news(
         s,
         '🏭',
-        `${country(actor.country).flag} ${country(actor.country).short}, 발전 Lv.${actor.dev} ⭐+${RULES.stars.dev}`,
+        `${country(actor.country).flag} ${country(actor.country).short}, 발전 Lv.${actor.dev} ⭐+${reward}`,
         'good',
       );
-      return { ok: true, state: s, message: `국가 발전 Lv.${actor.dev} · ⭐+${RULES.stars.dev}`, major: true };
+      return { ok: true, state: s, message: `국가 발전 Lv.${actor.dev} · ⭐+${reward}`, major: true };
     }
 
     case 'tradeOffer': {
@@ -880,6 +922,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       const totalBuy = sumPartial(buys);
       const totalSell = sumPartial(sells);
       if (!totalBuy && !totalSell) return fail(s, '사고팔 자원을 정해 주세요.');
+      if (totalBuy && totalSell) return fail(s, '시장에서는 한 턴에 사기와 팔기 중 하나만 할 수 있습니다.');
       if ((buys.money ?? 0) || (sells.money ?? 0)) return fail(s, '자금은 시장에서 사고팔 수 없습니다.');
 
       let cost = 0;
@@ -1209,12 +1252,15 @@ function finalizeTrade(
     void originId;
   }
 
-  log(
+  // 제3자에게는 체결 사실만 — 품목·수량은 당사자에게만 보여 준다(비밀 협상)
+  log(s, 'trade', `${from.name} ↔ ${to.name} 무역 체결 (품목 비공개)${bonus ? ` · 무역 보너스 +💰${bonus}` : ''}`);
+  news(
     s,
-    'trade',
-    `${from.name} ↔ ${to.name} 무역 성사 (${resToText(give)} ↔ ${resToText(want)}${bonus ? `, 무역 보너스 +💰${bonus}` : ''})`,
+    '🤝',
+    `${country(from.country).flag}${country(from.country).short} ↔ ${country(to.country).flag}${country(to.country).short} 무역 체결${fresh.length ? ' · 신규 교역 ⭐+2' : ''}`,
+    'good',
+    { trade: { aId: from.id, bId: to.id, terms: `${resToText(give)} ↔ ${resToText(want)}` } },
   );
-  news(s, '🤝', `${country(from.country).flag}${country(from.country).short} ↔ ${country(to.country).flag}${country(to.country).short} 무역 성사`, 'good');
   return fresh;
 }
 
@@ -1277,10 +1323,12 @@ export function runAITurns(state: GameState): GameState {
       const fallback = performAction(structuredClone(s), { type: 'pass' }, active.id);
       if (!fallback.ok) break;
       s = fallback.state;
+      markLastAction(s, active.id, { type: 'pass' }, true);
       s = advanceTurn(s);
       continue;
     }
     s = step.state;
+    markLastAction(s, active.id, action, step.major);
     s = advanceTurn(s);
   }
   return s;
@@ -1442,7 +1490,7 @@ export function advisorTip(state: GameState, me: Player): string {
     return `🏆 ${state.contract.title} 비공개 입찰 — ${RES_NAME[state.contract.resource]} ${state.contract.minBid}개부터, 수주 ⭐+3.`;
   }
   if (me.dev < RULES.dev.max && canPay(me, devCost(state, me))) {
-    return '🏭 발전하면 ⭐+2 + 다음 라운드부터 특화 생산 +1.';
+    return `🏭 발전하면 ⭐+${devStarReward(me.dev + 1)} + 다음 라운드부터 특화 생산 +1.`;
   }
   const fresh = state.players.filter((p) => p.id !== me.id && !me.partners.includes(p.id));
   if (fresh.length) {

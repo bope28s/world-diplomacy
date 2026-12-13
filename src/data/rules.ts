@@ -12,21 +12,30 @@ export const RULES = {
   /** 라운드 종료 국민 유지비 — 식량만, 부족하면 부족량과 무관하게 ⭐−1 */
   upkeep: { food: 2, fail: -1 },
 
-  /** 국가 발전 Lv.1→5. 즉시 ⭐+2 + 다음 라운드부터 특화 생산 +1 */
+  /**
+   * 국가 발전 Lv.1→5 — 계단식 난이도.
+   * 즉시 별은 단계마다 다르고(Lv.5만 +3), 다음 라운드부터 특화 생산 +1.
+   * 발전 별 합계 최대 9(Lv.2 +2 · Lv.3 +2 · Lv.4 +2 · Lv.5 +3).
+   */
   dev: {
     max: 5,
-    stars: 2,
+    stars: {
+      2: 2,
+      3: 2,
+      4: 2,
+      5: 3,
+    } as Record<number, number>,
+    maxStars: 9,
     cost: {
-      2: { money: 4, energy: 2, tech: 2 },
+      2: { money: 4, energy: 1, tech: 1 },
       3: { money: 6, energy: 2, tech: 2 },
-      4: { money: 8, energy: 2, tech: 2 },
-      5: { money: 10, energy: 2, tech: 2 },
+      4: { money: 8, energy: 3, tech: 3 },
+      5: { money: 15, energy: 5, tech: 5 },
     } as Record<number, { money: number; energy: number; tech: number }>,
   },
 
   /** 별 */
   stars: {
-    dev: 2,
     /** 새로운 국가와 최초 실질 교역 — 양국 모두 */
     newPartner: 2,
     maxPartners: 3,
@@ -46,7 +55,8 @@ export const RULES = {
   /**
    * 국제시장 고정가 — 정수.
    * 사기: 자금을 내고 산다 / 팔기: 자원을 주고 자금을 받는다.
-   * 한 번의 시장 거래로 복수 자매매(전체 1턴), 자원별 라운드당 매수 3개.
+   * 한 번의 시장 거래는 사기 또는 팔기 한쪽만(전체 1턴).
+   * 사기는 여러 자원을 함께 살 수 있고, 자원별 라운드당 3개까지.
    */
   market: {
     buy: { food: 4, energy: 5, tech: 6 } as Record<Exclude<ResourceKey, 'money'>, number>,
@@ -112,4 +122,9 @@ export function isBidRound(round: number): boolean {
 
 export function isEventRound(round: number): boolean {
   return RULES.eventRounds.some((r) => r === round);
+}
+
+/** 발전 단계별 즉시 별 — 도달 단계(Lv.2~5) 기준 */
+export function devStarReward(level: number): number {
+  return RULES.dev.stars[level] ?? 2;
 }
