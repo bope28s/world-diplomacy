@@ -533,7 +533,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <span className="eyebrow">Secret Objective</span>
           <h3 style={{ marginTop: 6 }}>🎯 이번 판의 비밀 목표를 고르세요</h3>
           <p>둘 중 하나를 고릅니다. 다른 나라에는 공개되지 않고, 10라운드가 끝나면 공개되며 달성 시 ⭐+5를 받습니다.</p>
-          <div style={{ marginTop: 12 }}>
+          {me.goal && (
+            <div className="goal-wait">
+              🕐 목표 선택 완료 — 다른 참가자가 고르기를 기다리는 중입니다…
+            </div>
+          )}
+          <div style={{ marginTop: 12, display: me.goal ? 'none' : 'block' }}>
             {me.goals.map((gid) => {
               const g = goalDef(gid);
               if (!g) return null;

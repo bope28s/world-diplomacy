@@ -531,7 +531,8 @@ export function applyAction(state: GameState, action: Action): ActionResult {
     if (next.phase !== 'goal') return fail('지금은 목표를 고를 수 없습니다.');
     if (!actor.goals.includes(action.goal)) return fail('고를 수 없는 목표입니다.');
     actor.goal = action.goal;
-    next.phase = 'action';
+    const humans = next.players.filter((p) => !p.isAI);
+    if (humans.every((p) => p.goal)) next.phase = 'action';
     log(next, 'info', `${actor.name} 비밀 목표를 정했습니다.`);
     return okResult('목표를 정했습니다.');
   }
