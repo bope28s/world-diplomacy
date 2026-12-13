@@ -128,12 +128,16 @@ while (guard < 160) {
   }
 }
 
-const end = await state();
 await wait(600);
 await shot('live-90-result');
+const finished = (await p.locator('.result').count()) > 0;
+const hero = finished ? await p.locator('.result-hero .eyebrow').first().innerText().catch(() => '') : '';
+const winner = finished ? await p.locator('.result-hero h1').first().innerText().catch(() => '') : '';
 console.log('라운드', roundsSeen.filter((r) => r > 0).join(','));
 console.log('행동', acts);
-console.log('종료', end?.phase, 'R' + end?.round, end?.endedReason, '우승', end?.winnerIds?.length);
+console.log('종료', finished, '·', hero.trim(), '·', winner.trim());
 console.log('콘솔 오류', errors.length, errors.slice(0, 5));
 await b.close();
-if (end?.phase !== 'finished') process.exit(1);
+const end = await state().catch(() => null);
+void end;
+if (!finished) process.exit(1);
