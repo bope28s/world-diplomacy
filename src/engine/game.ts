@@ -748,7 +748,17 @@ export function applyAction(state: GameState, action: Action, actorId?: string, 
   if (!step.ok) return { ok: false, state, message: step.message };
   let next = step.state;
   markLastAction(next, id, action, step.major);
+  // 협상이 새로 열리면(pendingDeal) 그 협상을 만든 행동의 턴 넘김을 보류한다.
+  // 상대가 응답해 협상이 최종 종료(pendingDeal === null)된 직후에만 넘긴다 — 그래야 라운드 마지막 턴에서도
+  // 응답 전에 settleRound가 돌지 않는다.
+  const dealClosed = !!state.pendingDeal && !next.pendingDeal;
   if (step.major) {
+    if (!next.pendingDeal) {
+      next = advanceTurn(next);
+      if (autoAI) next = runAITurns(next);
+    }
+  } else if (dealClosed) {
+    // 보류했던 턴 넘김 — 협상이 최종 종료된 지금 실행하고 AI 연쇄로 넘긴다
     next = advanceTurn(next);
     if (autoAI) next = runAITurns(next);
   } else if (autoAI && next.phase === 'play' && !next.pendingDeal) {
@@ -958,43 +968,32 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         return { ok: true, state: s, message: `${target.name} 거절 — 이번 턴은 소모됩니다.`, major: true };
       }
 
-      // AI가 사람에게 거는 제안 — 편지함에 쌓지 않고 그 자리에서 협상 창을 띄운다
-      if (actor.isAI) {
-        s.pendingDeal = {
-          fromId: actor.id,
-          toId: target.id,
-          kind: 'trade',
-          give: action.give,
-          want: action.want,
-          chain: 0,
-          note: '자원을 교환하자는 제안입니다.',
-          counterLeft: RULES.maxCounterChain,
-        };
-        log(s, 'trade', `${actor.name} → ${target.name} 무역 제안: ${resToText(action.give)} ↔ ${resToText(action.want)}`);
-        news(
-          s,
-          '🤝',
-          `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 무역 협상`,
-          'plain',
-          undefined,
-          1,
-        );
-        return { ok: true, state: s, message: `${target.name}의 무역 제안 — 지금 협상하세요.`, major: true };
-      }
-
-      pushProposal(s, {
+      // 사람에게도 편지함에 쌓지 않고 그 자리에서 협상 창을 띄운다 — AI·사람 같은 즉시 협상 방식
+      s.pendingDeal = {
         fromId: actor.id,
         toId: target.id,
         kind: 'trade',
         give: action.give,
         want: action.want,
-        originId: actor.id,
         chain: 0,
         note: '자원을 교환하자는 제안입니다.',
-      });
+        counterLeft: RULES.maxCounterChain,
+      };
       log(s, 'trade', `${actor.name} → ${target.name} 무역 제안: ${resToText(action.give)} ↔ ${resToText(action.want)}`);
-      news(s, '🤝', `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 무역 제안`, 'plain');
-      return { ok: true, state: s, message: `${target.name}에게 제안 — 응답을 기다립니다.`, major: true };
+      news(
+        s,
+        '🤝',
+        `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 무역 협상`,
+        'plain',
+        undefined,
+        1,
+      );
+      return {
+        ok: true,
+        state: s,
+        message: actor.isAI ? `${target.name}의 무역 제안 — 지금 협상하세요.` : `${target.name}의 응답을 기다립니다.`,
+        major: true,
+      };
     }
 
     case 'market': {
@@ -1102,43 +1101,32 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         return { ok: true, state: s, message: `${target.name}와(과) 영구 동맹! 즉시 특화 +1씩`, major: true };
       }
 
-      // AI → 사람: 동맹도 그 자리에서 수락/거절을 받는다
-      if (actor.isAI) {
-        s.pendingDeal = {
-          fromId: actor.id,
-          toId: target.id,
-          kind: 'alliance',
-          give: {},
-          want: {},
-          chain: 0,
-          note: '배신·해제 전까지 이어지는 영구 동맹 제안입니다.',
-          counterLeft: 0,
-        };
-        log(s, 'alliance', `${actor.name} → ${target.name} 동맹 제안`);
-        news(
-          s,
-          '🌐',
-          `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 동맹 제안`,
-          'good',
-          undefined,
-          2,
-        );
-        return { ok: true, state: s, message: `${target.name}의 동맹 제안 — 지금 수락/거절하세요.`, major: true };
-      }
-
-      pushProposal(s, {
+      // 동맹도 사람 상대에게는 그 자리에서 수락/거절 협상 창으로 — 편지함에 쌓지 않는다
+      s.pendingDeal = {
         fromId: actor.id,
         toId: target.id,
         kind: 'alliance',
         give: {},
         want: {},
-        originId: actor.id,
         chain: 0,
         note: '배신·해제 전까지 이어지는 영구 동맹 제안입니다.',
-      });
+        counterLeft: 0,
+      };
       log(s, 'alliance', `${actor.name} → ${target.name} 동맹 제안`);
-      news(s, '🤝', `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 동맹 제안`, 'good');
-      return { ok: true, state: s, message: `${target.name}에게 동맹을 제안했습니다.`, major: true };
+      news(
+        s,
+        '🌐',
+        `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 동맹 제안`,
+        'good',
+        undefined,
+        2,
+      );
+      return {
+        ok: true,
+        state: s,
+        message: actor.isAI ? `${target.name}의 동맹 제안 — 지금 수락/거절하세요.` : `${target.name}의 응답을 기다립니다.`,
+        major: true,
+      };
     }
 
     case 'allianceRelease': {
@@ -1361,6 +1349,31 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (!canPay(actor, give)) return fail(s, '내줄 자원이 부족합니다.');
       const ai = playerOf(s, d.fromId);
       if (!canPay(ai, want)) return fail(s, `${ai.name}이(가) 그만큼은 가지고 있지 않습니다.`);
+
+      // 사람 상대 — 역제안을 뒤집어 넘기고 상대에게 [거절 / 수락] 최종 창을 띄운다(역제안 재교환 없음)
+      if (!ai.isAI) {
+        s.pendingDeal = {
+          fromId: actor.id,
+          toId: ai.id,
+          kind: 'trade',
+          give,
+          want,
+          chain: d.chain + 1,
+          note: '조건을 바꿔 다시 제안합니다.',
+          counterLeft: 0,
+        };
+        log(s, 'trade', `${actor.name} → ${ai.name} 역제안: ${resToText(give)} ↔ ${resToText(want)}`);
+        news(
+          s,
+          '↩️',
+          `${country(actor.country).flag}${country(actor.country).short}, ${country(ai.country).flag}${country(ai.country).short} 제안에 역제안`,
+          'warn',
+          undefined,
+          2,
+        );
+        return { ok: true, state: s, message: `${ai.name}에게 역제안 — 최종 응답을 기다립니다.`, major: false };
+      }
+
       s.pendingDeal = null;
       // AI는 역제안을 그 자리에서 판정 — 수락하면 바로 성사, 아니면 결렬
       const verdict = aiTradeVerdict(s, ai, actor, give, want);
@@ -1553,6 +1566,8 @@ export function runAITurns(state: GameState): GameState {
     }
     s = step.state;
     markLastAction(s, active.id, action, step.major);
+    // AI가 건 협상에 사람의 응답이 필요하면 턴 넘김을 보류하고 루프를 멈춘다
+    if (s.pendingDeal) break;
     s = advanceTurn(s);
   }
   return s;

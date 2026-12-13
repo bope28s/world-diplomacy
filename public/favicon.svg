@@ -1,9 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0b1730"/>
-  <circle cx="32" cy="33" r="16" fill="none" stroke="#e8c170" stroke-width="2.2"/>
-  <ellipse cx="32" cy="33" rx="8" ry="16" fill="none" stroke="#e8c170" stroke-opacity="0.45" stroke-width="1.4"/>
-  <ellipse cx="32" cy="33" rx="16" ry="7" fill="none" stroke="#e8c170" stroke-opacity="0.45" stroke-width="1.4"/>
-  <path d="M8 40c8 4 40 4 48-6" fill="none" stroke="#4dd4ac" stroke-width="2" stroke-linecap="round"/>
-  <circle cx="13" cy="17" r="2.6" fill="#ff8a5c"/>
-  <circle cx="52" cy="43" r="2.4" fill="#7ebeFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="36%" r="80%">
+      <stop offset="0%" stop-color="#1e3554"/>
+      <stop offset="56%" stop-color="#142438"/>
+      <stop offset="100%" stop-color="#0c1623"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#37d0c0" stop-opacity="0.26"/>
+      <stop offset="58%" stop-color="#37d0c0" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#37d0c0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sphere" cx="36%" cy="28%" r="82%">
+      <stop offset="0%" stop-color="#2f5178"/>
+      <stop offset="52%" stop-color="#1a3455"/>
+      <stop offset="100%" stop-color="#0e1c2e"/>
+    </radialGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="72" y1="72" x2="440" y2="440">
+      <stop offset="0%" stop-color="#f8dd97"/>
+      <stop offset="48%" stop-color="#f5c451"/>
+      <stop offset="100%" stop-color="#d8a338"/>
+    </linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="136" y1="136" x2="376" y2="376">
+      <stop offset="0%" stop-color="#f8dd97"/>
+      <stop offset="55%" stop-color="#f5c451"/>
+      <stop offset="100%" stop-color="#c9972f"/>
+    </linearGradient>
+    <linearGradient id="equator" gradientUnits="userSpaceOnUse" x1="136" y1="256" x2="376" y2="256">
+      <stop offset="0%" stop-color="#37d0c0" stop-opacity="0.10"/>
+      <stop offset="18%" stop-color="#37d0c0" stop-opacity="0.95"/>
+      <stop offset="82%" stop-color="#37d0c0" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#37d0c0" stop-opacity="0.10"/>
+    </linearGradient>
+    <clipPath id="globe">
+      <circle cx="256" cy="256" r="120"/>
+    </clipPath>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="218" fill="url(#halo)"/>
+
+  <!-- 지구를 감싸는 두 궤도 — 외교가 오가는 세계 -->
+  <g fill="none" stroke-linecap="round">
+    <ellipse cx="256" cy="256" rx="231" ry="110" transform="rotate(-22 256 256)" stroke="#37d0c0" stroke-opacity="0.18" stroke-width="2.2"/>
+    <ellipse cx="256" cy="256" rx="231" ry="110" transform="rotate(24 256 256)" stroke="#f5c451" stroke-opacity="0.10" stroke-width="2"/>
+  </g>
+
+  <!-- 외교 인장 링 -->
+  <circle cx="256" cy="256" r="184" fill="none" stroke="url(#gold)" stroke-opacity="0.62" stroke-width="2.6"/>
+  <circle cx="256" cy="256" r="169" fill="none" stroke="#f5c451" stroke-opacity="0.14" stroke-width="1.4"/>
+
+  <!-- 지구본 -->
+  <circle cx="256" cy="256" r="120" fill="url(#sphere)"/>
+  <g clip-path="url(#globe)" fill="none" stroke-linecap="round">
+    <ellipse cx="256" cy="256" rx="72" ry="120" stroke="#f5c451" stroke-opacity="0.40" stroke-width="2.8"/>
+    <ellipse cx="256" cy="256" rx="28.799999999999997" ry="120" stroke="#f5c451" stroke-opacity="0.30" stroke-width="2.4"/>
+    <line x1="256" y1="136" x2="256" y2="376" stroke="#f5c451" stroke-opacity="0.26" stroke-width="2.2"/>
+    <line x1="156.4" y1="190" x2="355.6" y2="190" stroke="#f5c451" stroke-opacity="0.24" stroke-width="2.2"/>
+    <line x1="156.4" y1="322" x2="355.6" y2="322" stroke="#f5c451" stroke-opacity="0.24" stroke-width="2.2"/>
+    <!-- 적도 — 청록 포인트 -->
+    <line x1="136" y1="256" x2="376" y2="256" stroke="url(#equator)" stroke-width="6.5"/>
+  </g>
+  <circle cx="256" cy="256" r="120" fill="none" stroke="url(#rim)" stroke-width="6"/>
+
+  <!-- 북극성 -->
+  <path d="M 256.00 78.00 L 261.92 93.85 L 278.83 94.58 L 265.59 105.11 L 270.11 121.42 L 256.00 112.08 L 241.89 121.42 L 246.41 105.11 L 233.17 94.58 L 250.08 93.85 Z" fill="#f8dd97" stroke="#f5c451" stroke-width="1.2" stroke-linejoin="round"/>
 </svg>

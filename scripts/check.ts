@@ -189,7 +189,7 @@ function run(s: GameState, a: Action, id = s.myId) {
   }
 }
 
-/* 7. 사람 상대 제안 — 응답은 턴 무료 */
+/* 7. 사람 상대 제안 — 편지함 대신 즉시 협상 창, 응답 뒤에 턴이 넘어간다 */
 {
   const g = base(8);
   g.players.forEach((p) => {
@@ -200,20 +200,30 @@ function run(s: GameState, a: Action, id = s.myId) {
   setRes(g, a.id, { money: 20, food: 10, energy: 10, tech: 10 });
   setRes(g, b.id, { money: 10, food: 10, energy: 10, tech: 10 });
   active(g, a.id);
+  const idx = g.turnIndex;
   const offer = run(g, { type: 'tradeOffer', target: b.id, give: { money: 6 }, want: { food: 1 } }, a.id);
   ok(offer.ok, '사람 상대 제안', offer.message);
   if (offer.ok) {
-    const prop = offer.state.proposals.find((p) => p.toId === b.id);
-    ok(!!prop, '제안이 상대에게 도착');
-    ok(!offer.state.proposals.some((p) => p.toId === a.id), '보낸 쪽에는 남지 않음');
-    const idx = offer.state.turnIndex;
-    const accept = run(offer.state, { type: 'tradeAccept', proposalId: prop!.id }, b.id);
+    const d = offer.state.pendingDeal;
+    ok(!!d && d.toId === b.id, '받는 사람 화면에 즉시 협상 창');
+    eq(d?.fromId, a.id, '제안국 기록');
+    eq(d?.counterLeft, RULES.maxCounterChain, '역제안 1회 가능');
+    eq(offer.state.proposals.length, 0, '편지함에 쌓이지 않음');
+    eq(offer.state.turnIndex, idx, '응답 전에는 턴이 넘어가지 않는다');
+    const blocked = run(offer.state, { type: 'pass' }, b.id);
+    ok(!blocked.ok, '협상 응답 전 다른 행동 불가');
+    const accept = run(offer.state, { type: 'dealAccept' }, b.id);
     ok(accept.ok, '수락 성공', accept.message);
-    if (accept.ok) eq(accept.state.turnIndex, idx, '응답은 턴을 쓰지 않는다');
+    if (accept.ok) {
+      eq(accept.state.pendingDeal, null, '협상 종료');
+      eq(accept.state.turnIndex, idx + 1, '응답 뒤에야 제안국의 턴이 넘어간다');
+      eq(playerOf(accept.state, b.id).res.money, 16, '자금 6 수령');
+      eq(playerOf(accept.state, b.id).res.food, 9, '식량 1 지급');
+    }
   }
 }
 
-/* 8. 역제안 1회 제한 */
+/* 8. 사람끼리 역제안 — 1회, 상대에게 [거절/수락] 최종 창 */
 {
   const g = base(9);
   g.players.forEach((p) => {
@@ -224,14 +234,37 @@ function run(s: GameState, a: Action, id = s.myId) {
   setRes(g, b.id, { money: 10, food: 10, energy: 10, tech: 10 });
   active(g, a.id);
   const offer = run(g, { type: 'tradeOffer', target: b.id, give: { money: 4 }, want: { food: 1 } }, a.id);
-  const prop = offer.state.proposals[0];
-  const counter = run(offer.state, { type: 'tradeCounter', proposalId: prop.id, give: { food: 1 }, want: { money: 8 } }, b.id);
+  const counter = run(offer.state, { type: 'dealCounter', give: { food: 1 }, want: { money: 8 } }, b.id);
   ok(counter.ok, '역제안 전송', counter.message);
   if (counter.ok) {
-    const p2 = counter.state.proposals.find((p) => p.toId === a.id)!;
-    eq(p2.chain, 1, '역제안 1회');
-    const re = run(counter.state, { type: 'tradeCounter', proposalId: p2.id, give: { money: 8 }, want: { food: 1 } }, a.id);
-    ok(!re.ok, '재역제안 불가');
+    const d = counter.state.pendingDeal;
+    ok(!!d, '역제안은 최종 응답 창으로');
+    eq(d?.fromId, b.id, '역제안이 뒤집혀 상대에게');
+    eq(d?.toId, a.id, '최종 응답자는 원래 제안자');
+    eq(d?.chain, 1, '역제안 1회');
+    eq(d?.counterLeft, 0, '재역제안 불가');
+    eq(d?.give.food, 1, '역제안 조건(주는 것)');
+    eq(d?.want.money, 8, '역제안 조건(받는 것)');
+    eq(counter.state.turnIndex, offer.state.turnIndex, '역제안은 턴 무료');
+    const reCounter = run(counter.state, { type: 'dealCounter', give: { money: 8 }, want: { food: 1 } }, a.id);
+    ok(!reCounter.ok, '재역제안 불가');
+    const accept = run(counter.state, { type: 'dealAccept' }, a.id);
+    ok(accept.ok, '역제안 수락', accept.message);
+    if (accept.ok) {
+      eq(accept.state.pendingDeal, null, '최종 종료');
+      eq(accept.state.turnIndex, offer.state.turnIndex + 1, '최종 응답 뒤 턴 넘김');
+      eq(playerOf(accept.state, a.id).res.money, 12, '원 제안자 자금 8 지급');
+      eq(playerOf(accept.state, a.id).res.food, 11, '원 제안자 식량 1 수령');
+      eq(playerOf(accept.state, b.id).res.food, 9, '역제안자 식량 1 지급');
+      eq(playerOf(accept.state, b.id).res.money, 18, '역제안자 자금 8 수령');
+    }
+    // 거절로도 최종 종료 — 그때 턴이 넘어간다
+    const rej = run(counter.state, { type: 'dealReject' }, a.id);
+    ok(rej.ok, '역제안 거절', rej.message);
+    if (rej.ok) {
+      eq(rej.state.pendingDeal, null, '거절도 최종 종료');
+      eq(rej.state.turnIndex, offer.state.turnIndex + 1, '거절 뒤 턴 넘김');
+    }
   }
 }
 
@@ -355,13 +388,13 @@ function run(s: GameState, a: Action, id = s.myId) {
   const offer = run(g, { type: 'allianceOffer', target: b.id }, a.id);
   ok(offer.ok, '동맹 제안', offer.message);
   if (offer.ok) {
-    eq(offer.state.turnIndex, before + 1, '동맹 제안은 1턴');
-    const prop = offer.state.proposals.find((p) => p.toId === b.id)!;
-    const accept = run(offer.state, { type: 'allianceAccept', proposalId: prop.id }, b.id);
+    eq(offer.state.turnIndex, before, '동맹 제안 — 응답 전에는 턴이 넘어가지 않는다');
+    eq(offer.state.pendingDeal?.toId, b.id, '동맹 제안도 즉시 협상 창');
+    const accept = run(offer.state, { type: 'dealAccept' }, b.id);
     ok(accept.ok, '동맹 수락', accept.message);
     if (accept.ok) {
       ok(isAllied(accept.state, a.id, b.id), '동맹 체결');
-      eq(accept.state.turnIndex, before + 1, '수락은 턴 무료');
+      eq(accept.state.turnIndex, before + 1, '수락 뒤 제안국의 턴이 넘어간다');
       const specA = country(a.country).specialty;
       const specB = country(b.country).specialty;
       eq(playerOf(accept.state, a.id).res[specB], aBeforeB + 1, '체결 즉시 상대 특화 +1');
@@ -735,8 +768,7 @@ function run(s: GameState, a: Action, id = s.myId) {
   setRes(g, b.id, { money: 10, food: 10, energy: 10, tech: 10 });
   active(g, a.id);
   const offer = run(g, { type: 'tradeOffer', target: b.id, give: { money: 6 }, want: { tech: 1 } }, a.id);
-  const prop = offer.state.proposals.find((p) => p.toId === b.id)!;
-  const acc = run(offer.state, { type: 'tradeAccept', proposalId: prop.id }, b.id);
+  const acc = run(offer.state, { type: 'dealAccept' }, b.id);
   ok(acc.ok, '무역 성사', acc.message);
   const n = acc.state.news.filter((x) => x.text.includes('무역 체결')).pop();
   ok(!!n, '무역 체결 속보');
@@ -804,7 +836,7 @@ function run(s: GameState, a: Action, id = s.myId) {
   if (offer.ok) {
     ok(!!offer.state.pendingDeal && offer.state.pendingDeal?.toId === 'me', '즉시 협상 창');
     eq(offer.state.proposals.length, 0, '편지함에 쌓이지 않음');
-    eq(offer.state.turnIndex, g2.turnIndex + 1, '제안국은 1턴 사용');
+    eq(offer.state.turnIndex, g2.turnIndex, '응답 전에는 제안국의 턴이 넘어가지 않는다');
     const blocked = run(offer.state, { type: 'pass' }, 'me');
     ok(!blocked.ok, '협상 응답 전 다른 행동 불가');
     const moneyBefore = playerOf(offer.state, 'me').res.money;
@@ -813,7 +845,7 @@ function run(s: GameState, a: Action, id = s.myId) {
     ok(acc.ok, '즉시 수락', acc.message);
     if (acc.ok) {
       eq(acc.state.pendingDeal, null, '협상 종료');
-      eq(acc.state.turnIndex, offer.state.turnIndex, '응답은 턴 무료');
+      eq(acc.state.turnIndex, g2.turnIndex + 1, '응답 뒤 제안국은 1턴 사용');
       eq(playerOf(acc.state, 'me').res.money, moneyBefore + 6, 'AI가 준 자금 6 수령');
       eq(playerOf(acc.state, 'me').res.food, foodBefore - 1, '내가 준 식량 1 차감');
     }
@@ -908,7 +940,7 @@ function run(s: GameState, a: Action, id = s.myId) {
   if (acc.ok) {
     ok(isAllied(acc.state, 'me', ai3.id), '동맹 체결');
     eq(playerOf(acc.state, 'me').stars, starsBefore + 1, '첫 동맹 ⭐+1');
-    eq(acc.state.turnIndex, g3.turnIndex, '동맹 응답은 턴 무료');
+    eq(acc.state.turnIndex, g3.turnIndex + 1, '동맹 응답 뒤 보류했던 턴이 넘어간다');
   }
 }
 
@@ -986,12 +1018,91 @@ function run(s: GameState, a: Action, id = s.myId) {
   active(g, a.id);
   const offer = run(g, { type: 'allianceOffer', target: b.id }, a.id);
   if (offer.ok) {
-    const prop = offer.state.proposals.find((p) => p.toId === b.id)!;
-    const acc = run(offer.state, { type: 'allianceAccept', proposalId: prop.id }, b.id);
+    eq(offer.state.pendingDeal?.toId, b.id, '사람에게 보내는 동맹 제안도 즉시 협상 창');
+    eq(offer.state.proposals.length, 0, '동맹 제안도 편지함에 쌓지 않는다');
+    const acc = run(offer.state, { type: 'dealAccept' }, b.id);
     if (acc.ok) {
       eq(playerOf(acc.state, a.id).stars, 0, '두 번째 동맹은 별 없음');
       eq(playerOf(acc.state, b.id).stars, 0, '양국 모두 별 없음');
       eq(playerOf(acc.state, a.id).starBreak.alliance, 0, '동맹 별 내역 없음');
+    }
+  }
+}
+
+/* 34. 라운드 마지막(8번째) 턴의 협상 — 응답 전 settleRound 금지, 응답 직후 정산 */
+{
+  // (a) AI가 마지막 칸에서 사람에게 제안 → 응답 전에는 라운드가 끝나지 않는다
+  const g = base(70);
+  const ai = g.players[1];
+  setRes(g, 'me', { money: 20, food: 10, energy: 10, tech: 10 });
+  setRes(g, ai.id, { money: 12, food: 10, energy: 10, tech: 10 });
+  g.turnIndex = g.turnOrder.length - 1;
+  g.turnOrder[g.turnIndex] = ai.id;
+  g.activeId = ai.id;
+  const roundBefore = g.round;
+  const offer = run(g, { type: 'tradeOffer', target: 'me', give: { money: 5 }, want: { food: 1 } }, ai.id);
+  ok(offer.ok, '마지막 칸 제안', offer.message);
+  if (offer.ok) {
+    ok(!!offer.state.pendingDeal, '협상 창 유지');
+    eq(offer.state.round, roundBefore, '응답 전 라운드 유지');
+    eq(offer.state.turnIndex, g.turnIndex, '응답 전 턴 인덱스 유지');
+    eq(offer.state.roundReport, null, '응답 전 정산 없음');
+    eq(offer.state.news.filter((n) => n.text.includes('정산')).length, 0, '정산 속보 없음');
+    const acc = run(offer.state, { type: 'dealAccept' }, 'me');
+    ok(acc.ok, '응답 수락', acc.message);
+    if (acc.ok) {
+      eq(acc.state.pendingDeal, null, '협상 종료');
+      eq(acc.state.round, roundBefore + 1, '응답 직후 라운드 정산');
+      eq(acc.state.roundReport?.round, roundBefore, '응답 직후 정산 리포트');
+      eq(acc.state.turnIndex, 0, '새 라운드는 1번 칸부터');
+    }
+  }
+
+  // (b) 사람이 마지막 칸에서 제안 → AI 역제안 창이 떠도 라운드는 기다린다
+  const g2 = base(71);
+  const ai2 = g2.players[1];
+  setRes(g2, 'me', { money: 30, food: 10, energy: 10, tech: 10 });
+  setRes(g2, ai2.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  g2.turnIndex = g2.turnOrder.length - 1;
+  active(g2, 'me');
+  const r2 = run(g2, { type: 'tradeOffer', target: ai2.id, give: { energy: 1 }, want: { tech: 1 } }, 'me');
+  ok(r2.ok, '마지막 칸 내 제안', r2.message);
+  if (r2.ok) {
+    if (r2.state.pendingDeal) {
+      eq(r2.state.round, g2.round, '역제안 창 대기 중 라운드 유지');
+      eq(r2.state.turnIndex, g2.turnIndex, '역제안 창 대기 중 턴 인덱스 유지');
+      eq(r2.state.roundReport, null, '역제안 응답 전 정산 없음');
+      const acc = run(r2.state, { type: 'dealAccept' }, 'me');
+      if (acc.ok) {
+        eq(acc.state.pendingDeal, null, '역제안 종료');
+        eq(acc.state.round, g2.round + 1, '역제안 응답 뒤 정산');
+      }
+    } else {
+      // AI가 바로 판정한 경우 — 그 턴에 라운드가 정산되는 것이 맞다
+      eq(r2.state.round, g2.round + 1, '즉시 판정이면 바로 정산');
+    }
+  }
+
+  // (c) 사람끼리 마지막 칸 역제안 — 최종 응답 전 정산 없음
+  const g3 = base(72);
+  g3.players.forEach((p) => {
+    p.isAI = false;
+  });
+  const [a3, b3] = g3.players;
+  setRes(g3, a3.id, { money: 20, food: 10, energy: 10, tech: 10 });
+  setRes(g3, b3.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  g3.turnIndex = g3.turnOrder.length - 1;
+  active(g3, a3.id);
+  const o3 = run(g3, { type: 'tradeOffer', target: b3.id, give: { money: 4 }, want: { food: 1 } }, a3.id);
+  const c3 = run(o3.state, { type: 'dealCounter', give: { food: 1 }, want: { money: 6 } }, b3.id);
+  ok(c3.ok, '마지막 칸 사람 역제안', c3.message);
+  if (c3.ok) {
+    eq(c3.state.round, g3.round, '최종 응답 전 라운드 유지');
+    eq(c3.state.roundReport, null, '최종 응답 전 정산 없음');
+    const fin = run(c3.state, { type: 'dealReject' }, a3.id);
+    if (fin.ok) {
+      eq(fin.state.pendingDeal, null, '최종 종료');
+      eq(fin.state.round, g3.round + 1, '최종 응답 뒤 정산');
     }
   }
 }

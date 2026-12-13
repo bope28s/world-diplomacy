@@ -1,4 +1,4 @@
-/** 『작은 지구: 세계 외교 대전』 v5 — 4대 행동 · 결정 중심 턴 */
+/** 『세계 외교 대전』(WORLD DIPLOMACY) v6 — 4대 행동 · 결정 중심 턴 · 즉시 협상 */
 
 export type CountryId = 'KR' | 'US' | 'CN' | 'DE' | 'BR' | 'SA' | 'ZA';
 

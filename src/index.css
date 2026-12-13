@@ -5954,3 +5954,15 @@ button {
     padding-bottom: max(30px, calc(8px + env(safe-area-inset-bottom, 0px)));
   }
 }
+
+/* v6.0 — 즉시 협상: 상대 응답을 기다리는 동안의 턴 줄 표시 */
+.bd.v51 .bd-turn.is-dealing {
+  background: linear-gradient(100deg, rgba(245, 196, 81, 0.16), rgba(245, 196, 81, 0.04));
+  border-color: rgba(245, 196, 81, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(245, 196, 81, 0.16);
+}
+.bd.v51 .bt-wait {
+  color: #ffd77a;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}

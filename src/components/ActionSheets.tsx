@@ -99,13 +99,11 @@ export function TradeSheet({
   const [targetId, setTargetId] = useState(initialTarget ?? others[0]?.id ?? '');
   const [give, setGive] = useState<Resources>(zero());
   const [want, setWant] = useState<Resources>(zero());
-  const [counterFor, setCounterFor] = useState<string | null>(null);
   const [buys, setBuys] = useState<Resources>(zero());
   const [sells, setSells] = useState<Resources>(zero());
   const [marketMode, setMarketMode] = useState<'buy' | 'sell'>('buy');
 
   const target = game.players.find((p) => p.id === targetId) ?? others[0];
-  const incoming = game.proposals.filter((p) => p.toId === me.id && p.kind === 'trade');
   const recs = useMemo(() => tradeRecommendations(game, me), [game, me]);
 
   const setTerms = (g: Partial<Resources>, w: Partial<Resources>, id?: string) => {
@@ -117,12 +115,7 @@ export function TradeSheet({
   const submitDeal = () => {
     if (!target) return;
     if (!sum(give) || !sum(want)) return;
-    if (counterFor) {
-      onAction({ type: 'tradeCounter', proposalId: counterFor, give, want });
-      setCounterFor(null);
-    } else {
-      onAction({ type: 'tradeOffer', target: target.id, give, want });
-    }
+    onAction({ type: 'tradeOffer', target: target.id, give, want });
     setGive(zero());
     setWant(zero());
   };
@@ -154,66 +147,14 @@ export function TradeSheet({
         <div>
           <h3>🤝 무역 · 국제시장</h3>
           <p>
-            AI에게 제안하면 <b>그 자리에서 수락·거절·역제안</b>이 돌아오고, 역제안은 즉시 확인 창이 뜨고 응답은 턴 무료. 사람 상대는
-            비동기 응답입니다. 제안하면 1턴 소모. 국제시장도 1턴.
+            제안하면 상대에게 <b>그 자리에서 협상 창</b>이 뜨고, 수락·거절·역제안(1회)이 오갑니다. 응답은 턴 무료, 제안하면 1턴
+            소모. 국제시장도 1턴.
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
         </button>
       </div>
-
-      {incoming.length > 0 && (
-        <div className="inbox">
-          <div className="inbox-head">📨 받은 제안 {incoming.length}건 — 응답은 턴을 쓰지 않습니다</div>
-          {incoming.map((p) => {
-            const from = playerOf(game, p.fromId);
-            const rel = relationship(game, me.id, from.id);
-            return (
-              <div key={p.id} className="inbox-card">
-                <div className="ib-top">
-                  <b>
-                    {country(from.country).flag} {country(from.country).short}
-                  </b>
-                  <span className={`rel rel-${rel}`}>{REL_ICON[rel]}</span>
-                  {p.chain > 0 && <em className="mini">역제안</em>}
-                  {p.round < game.round && <em className="mini">지난 라운드</em>}
-                </div>
-                <div className="ib-terms">
-                  <span className="give">{resToText(p.give)}</span>
-                  <span className="arrow">→ 받고</span>
-                  <span className="want">{resToText(p.want)}</span>
-                </div>
-                <p className="ib-note">{p.note}</p>
-                <div className="ib-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => onAction({ type: 'tradeAccept', proposalId: p.id })}
-                  >
-                    수락
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => {
-                      setCounterFor(p.id);
-                      setTab('deal');
-                      setTerms(p.want, p.give, p.fromId);
-                      sfx.tap();
-                    }}
-                  >
-                    역제안
-                  </button>
-                  <button type="button" className="btn btn-quiet btn-sm" onClick={() => onAction({ type: 'tradeReject', proposalId: p.id })}>
-                    거절
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
 
       <div className="tabs">
         <button type="button" className={tab === 'deal' ? 'is-on' : ''} onClick={() => setTab('deal')}>
@@ -238,7 +179,6 @@ export function TradeSheet({
                     className="rec-card"
                     onClick={() => {
                       sfx.tap();
-                      setCounterFor(null);
                       setTerms(r.give, r.want, o.id);
                     }}
                   >
@@ -268,10 +208,7 @@ export function TradeSheet({
                     type="button"
                     className={`rival ${o.id === targetId ? 'is-on' : ''}`}
                     style={{ ['--cc' as string]: country(o.country).color }}
-                    onClick={() => {
-                      setTargetId(o.id);
-                      setCounterFor(null);
-                    }}
+                    onClick={() => setTargetId(o.id)}
                     title={demandLine(game, o)}
                   >
                     <span>{country(o.country).flag}</span>
@@ -332,31 +269,17 @@ export function TradeSheet({
           )}
 
           <p className="hint-line">{tradeHint(game, me, give, want)}</p>
-          {counterFor && <p className="warn-line">↩️ 역제안 — 보내면 상대가 바로 답합니다(역제안은 1회까지).</p>}
           <div className="sheet-cta">
-            {counterFor && (
-              <button
-                type="button"
-                className="btn btn-quiet"
-                onClick={() => {
-                  setCounterFor(null);
-                  setGive(zero());
-                  setWant(zero());
-                }}
-              >
-                취소
-              </button>
-            )}
             <button
               type="button"
               className="btn btn-primary btn-block"
               disabled={!myTurn || !sum(give) || !sum(want)}
               onClick={submitDeal}
             >
-              {counterFor ? '역제안 보내기 (턴 무료)' : '무역 제안 (턴 소모)'}
+              무역 제안 (턴 소모)
             </button>
           </div>
-          {!myTurn && <p className="tiny-note">제안은 내 차례에만 할 수 있습니다. 받은 제안 응답은 언제든 무료.</p>}
+          {!myTurn && <p className="tiny-note">제안은 내 차례에만 할 수 있습니다. 받은 협상은 즉시 창에서 응답합니다(턴 무료).</p>}
         </>
       ) : (
         <>
@@ -684,7 +607,6 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
   const others = otherPlayers(game, me.id);
   const [confirm, setConfirm] = useState<null | 'release' | 'betray'>(null);
   const ally = me.allyId ? game.players.find((p) => p.id === me.allyId) ?? null : null;
-  const incoming = game.proposals.filter((p) => p.toId === me.id && p.kind === 'alliance');
 
   return (
     <Modal onClose={onClose} title="동맹·배신" center={false}>
@@ -698,30 +620,6 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
           ✕
         </button>
       </div>
-
-      {incoming.map((p) => {
-        const from = playerOf(game, p.fromId);
-        return (
-          <div key={p.id} className="inbox-card">
-            <div className="ib-top">
-              <b>
-                {country(from.country).flag} {country(from.country).short}
-              </b>
-              {p.round < game.round && <em className="mini">지난 라운드</em>}
-              <em className="mini">동맹 제안</em>
-            </div>
-            <p className="ib-note">{p.note}</p>
-            <div className="ib-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => onAction({ type: 'allianceAccept', proposalId: p.id })}>
-                수락
-              </button>
-              <button type="button" className="btn btn-quiet btn-sm" onClick={() => onAction({ type: 'allianceReject', proposalId: p.id })}>
-                거절
-              </button>
-            </div>
-          </div>
-        );
-      })}
 
       {me.retaliationChoice && (
         <div className="betray-box" style={{ marginBottom: 10 }}>
@@ -857,8 +755,8 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
         </div>
       )}
       <p className="tiny-note">
-        동맹 제안은 1턴 소모, 거절당해도 돌려받지 못합니다. AI는 제안하면 그 자리에서 답하고, AI가 나에게 제안하면 즉시 협상
-        창이 뜹니다(응답은 턴 무료).
+        동맹 제안은 1턴 소모, 거절당해도 돌려받지 못합니다. 누구에게든 제안하면 상대에게 그 자리에서 수락/거절 협상 창이
+        뜨고, 응답을 받아 협상이 끝나야 내 턴이 넘어갑니다(응답 자체는 턴 무료).
       </p>
     </Modal>
   );
@@ -909,8 +807,8 @@ export function DealSheet({
           {isTrade ? (
             <>
               <p>
-                {deal.chain > 0 ? '내 제안에 대한 역제안입니다. ' : 'AI가 먼저 무역을 걸어왔습니다. '}
-                응답은 <b>턴을 쓰지 않습니다</b>.
+                {deal.chain > 0 ? '내 제안에 대한 역제안입니다. ' : from.isAI ? 'AI가 먼저 무역을 걸어왔습니다. ' : '상대 나라가 무역을 제안했습니다. '}
+                응답은 <b>턴을 쓰지 않고</b>, 응답을 마치면 제안국의 턴이 넘어갑니다.
               </p>
               <div className="deal-terms">
                 <div>
@@ -934,7 +832,7 @@ export function DealSheet({
             </>
           ) : (
             <>
-              <p>AI가 영구 동맹을 제안합니다. 응답은 <b>턴을 쓰지 않습니다</b>.</p>
+              <p>{from.isAI ? 'AI가' : '상대 나라가'} 영구 동맹을 제안합니다. 응답은 <b>턴을 쓰지 않습니다</b>.</p>
               <div className="deal-terms">
                 <div>
                   <span>체결 즉시</span>
@@ -972,7 +870,7 @@ export function DealSheet({
       ) : (
         <>
           <p>
-            조건을 바꿔 역제안합니다 — <b>1회까지</b>, 보내면 AI가 그 자리에서 수락/거절합니다. 응답은 턴 무료.
+            조건을 바꿔 역제안합니다 — <b>1회까지</b>. 보내면 상대에게 최종 [거절 / 수락] 창이 뜨고, 응답은 턴 무료.
           </p>
           <div className="trade-board">
             <div className="tb-col">

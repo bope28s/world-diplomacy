@@ -1,4 +1,4 @@
--- 작은 지구: 세계 외교 대전 — 온라인 방 테이블
+-- 세계 외교 대전 (WORLD DIPLOMACY) — 온라인 방 테이블
 create table if not exists public.diplomacy_rooms (
   code text primary key,
   status text not null default 'lobby',

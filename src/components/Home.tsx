@@ -63,11 +63,11 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
   return (
     <div className="home">
       <header className="home-hero">
-        <span className="eyebrow">Little Earth · Turn-based Diplomacy</span>
+        <span className="eyebrow">WORLD DIPLOMACY · 10-ROUND STRATEGY</span>
         <h1>
-          작은 <span>지구</span>
+          세계 <span>외교 대전</span>
         </h1>
-        <p className="hero-sub">세계 외교 대전</p>
+        <p className="hero-sub">4개국 무역·동맹·배신 보드게임</p>
         <p>
           한 턴에 <b>한 가지 행동</b>. 매 턴 자동으로 다음 나라로 넘어갑니다. <b>⭐20</b>을 먼저 모으면 즉시 승리 —
           무역으로 허기를 채우고, 계약으로 판을 뒤집으세요.
@@ -257,9 +257,9 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
               ⭐+3, 발전 별 합계 최대 9), 다음 라운드부터 특화 자원 생산 +1.
             </li>
             <li>
-              <b>🤝 무역</b> — 새 나라와 최초로 실질 교환하면 <b>양국 ⭐+2</b>(최대 3개국). AI에게 제안하면 <b>그 자리에서
-              수락·거절·역제안 1회</b>로 끝나고(역제안 확인 창 · 응답은 턴 무료), AI가 나에게 제안하면 즉시 협상 창이 뜹니다.
-              사람 상대만 편지함으로 비동기 응답. 국제시장은 같은 메뉴 탭에서 고정가(사기 🌾4 ⚡5 🔬6 / 팔기 2·3·4),
+              <b>🤝 무역</b> — 새 나라와 최초로 실질 교환하면 <b>양국 ⭐+2</b>(최대 3개국). 누구에게든 제안하면 상대에게
+              <b>그 자리에서 협상 창</b>이 뜨고 <b>수락·거절·역제안 1회</b>로 끝납니다(응답은 턴 무료, 응답을 받아야 제안국의
+              턴이 넘어감). 국제시장은 같은 메뉴 탭에서 고정가(사기 🌾4 ⚡5 🔬6 / 팔기 2·3·4),
               <b>한 턴에 사기 또는 팔기 한쪽만</b>, 여러 자원을 함께 거래해도 1턴. 사기는 자원별 라운드당 3개까지.
             </li>
             <li>
@@ -268,7 +268,8 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
             </li>
             <li>
               <b>🌐 동맹·배신</b> — 동시에 1개국, <b>배신·해제 전까지 영구</b>. 체결 즉시 <b>서로 상대 특화 자원 +1</b>,
-              <b>첫 동맹은 양국 ⭐+1</b>(게임당 1회), 다음 라운드부터 매 라운드 상대 특화 +1. AI에게는 제안 즉시 수락/거절을 받습니다.
+              <b>첫 동맹은 양국 ⭐+1</b>(게임당 1회), 다음 라운드부터 매 라운드 상대 특화 +1. 누구에게든 제안하면 즉시 협상 창으로
+              수락/거절을 받습니다.
               <b>배신</b>은 게임 중 횟수 제한이 없고 상대 특화 최대 <b>4개</b> 탈취 후 적대 😠, 2라운드 그 나라와 재동맹 금지
               (다른 나라와는 가능). <b>1번째 배신은 감점 없음, 2번째부터 매번 ⭐−1</b>. 피해국은 자기 다음 차례에 1턴을 써서
               보복하면(자원 되찾기 없음) 다음 라운드 배신국 특화 생산 −2 · <b>2라운드 전 세계 동맹 금지</b>로 외교 고립시킵니다.

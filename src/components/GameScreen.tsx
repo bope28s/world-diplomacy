@@ -150,9 +150,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const active = game.players.find((p) => p.id === game.activeId);
   const up = upkeepGap(game, me);
   const upkeepNeed = upkeepForRound(game.round);
-  const incoming = game.proposals.filter((p) => p.toId === game.myId);
-  const incomingTrade = incoming.filter((p) => p.kind === 'trade').length;
-  const incomingAlly = incoming.filter((p) => p.kind === 'alliance').length;
+  // 즉시 협상 — 내게 온 창인지, 남의 응답을 기다리는 중인지
+  const deal = game.pendingDeal;
+  const dealForMe = !!deal && deal.toId === game.myId;
+  const dealElsewhere = !!deal && deal.toId !== game.myId;
+  const canAct = myTurn && !deal;
+  const dealTarget = dealElsewhere ? playerOf(game, deal!.toId) : null;
   const actionNo = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
   // 속보 1줄 — 배신·동맹·계약 수주·선두 변경 같은 중요 소식이 일반 소식에 덮이지 않는다
   const importantNews = [...game.news].reverse().find((n) => (n.priority ?? 0) >= 2 && game.round - n.round <= 1);
@@ -188,8 +191,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       showToast(result.message);
       if (!/거절|부족|막혔|없습니다|포기/.test(result.message)) sfx.success();
     }
-    if (a.type === 'tradeOffer' || a.type === 'tradeAccept' || a.type === 'tradeCounter') {
-      const partner = a.type === 'tradeOffer' ? a.target : game.proposals.find((p) => p.id === (a as { proposalId: string }).proposalId)?.fromId;
+    if (a.type === 'tradeOffer') {
+      const partner = a.target;
       if (partner) {
         setTradeFx({ key: Date.now(), a: game.myId, b: partner });
         window.setTimeout(() => setTradeFx(null), 1000);
@@ -265,7 +268,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                   {p.lastAction ? `직전 ${p.lastAction}` : '대기'}
                 </span>
               </span>
-              {isActive && <i className="bc-turn">{isMe ? '내 차례' : '차례'}</i>}
+              {isActive && <i className="bc-turn">{game.pendingDeal ? '협상' : isMe ? '내 차례' : '차례'}</i>}
               {upkeepGap(game, p).any && <i className="bc-warn">!</i>}
             </button>
           );
@@ -368,13 +371,22 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       <div className="v51-deck">
         {me.advisor && game.phase === 'play' && <div className="bd-advisor">🧭 {advisorTip(game, me)}</div>}
 
-        <div className={`bd-turn ${myTurn ? 'is-mine' : ''}`}>
+        <div className={`bd-turn ${myTurn ? 'is-mine' : ''} ${deal ? 'is-dealing' : ''}`}>
           <div className="bt-text">
-            <b>{myTurn ? `내 차례 ${actionNo}/2` : active ? `${country(active.country).flag} ${country(active.country).short} 차례` : ''}</b>
-            <span>
-              {myTurn ? '' : active?.isAI ? 'AI가 움직이는 중 · ' : '상대 입력 대기 · '}
-              다음 {nextLabel}
-            </span>
+            {dealElsewhere && dealTarget ? (
+              <>
+                <b className="bt-wait">⏳ {country(dealTarget.country).short} 응답 대기 중…</b>
+                <span>{deal!.kind === 'trade' ? '무역' : '동맹'} 협상 · 응답 오면 자동 진행</span>
+              </>
+            ) : (
+              <>
+                <b>{myTurn ? `내 차례 ${actionNo}/2` : active ? `${country(active.country).flag} ${country(active.country).short} 차례` : ''}</b>
+                <span>
+                  {myTurn ? '' : active?.isAI ? 'AI가 움직이는 중 · ' : '상대 입력 대기 · '}
+                  다음 {nextLabel}
+                </span>
+              </>
+            )}
           </div>
           {up.any && (
             <div className="bt-food is-short">
@@ -382,18 +394,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               {up.money > 0 ? '💰' : ''} 부족 ⭐−1
             </div>
           )}
-          {incoming.length > 0 && (
-            <button type="button" className="bt-offer" onClick={() => openTrade(incoming[0].fromId)}>
-              📨 {incoming.length}
-            </button>
-          )}
           {online?.code && (
             <button type="button" className="bt-room" onClick={copyRoom} aria-label={`방 코드 ${online.code} 복사`}>
               {copied ? '복사됨' : `방 ${online.code}`}
               {!copied && isOnline ? ` · ${humans.length}인` : ''}
             </button>
           )}
-          {myTurn && (
+          {canAct && (
             <button type="button" className="bt-pass" onClick={() => run({ type: 'pass' })}>
               패스
             </button>
@@ -404,7 +411,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <button
             type="button"
             className="bact act-dev"
-            disabled={!myTurn || me.dev >= RULES.dev.max || devCost(game, me).money > me.res.money || devCost(game, me).energy > me.res.energy || devCost(game, me).tech > me.res.tech}
+            disabled={!canAct || me.dev >= RULES.dev.max || devCost(game, me).money > me.res.money || devCost(game, me).energy > me.res.energy || devCost(game, me).tech > me.res.tech}
             onClick={() => setSheet('dev')}
           >
             <span className="bact-ico">🏭</span>
@@ -413,21 +420,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <em>{me.dev >= RULES.dev.max ? 'Lv.5 MAX' : `★+${devStarReward(me.dev + 1)} · Lv${me.dev + 1}`}</em>
             </span>
           </button>
-          <button type="button" className="bact act-trade" disabled={game.phase !== 'play'} onClick={() => openTrade()}>
+          <button type="button" className="bact act-trade" disabled={!canAct} onClick={() => openTrade()}>
             <span className="bact-ico">🤝</span>
             <span className="bact-tx">
               <b>무역</b>
-              <em>{incomingTrade ? `제안 ${incomingTrade}건` : '협상·시장'}</em>
+              <em>협상·시장</em>
             </span>
           </button>
-          <button type="button" className="bact act-contract" disabled={!openBid || !myTurn} onClick={() => setSheet('bid')}>
+          <button type="button" className="bact act-contract" disabled={!openBid || !canAct} onClick={() => setSheet('bid')}>
             <span className="bact-ico">🏆</span>
             <span className="bact-tx">
               <b>입찰</b>
               <em>{openBid ? (iBid ? '입찰 완료' : `★+${c.reward}`) : showBidBanner && nextBid ? `R${nextBid} 예고` : 'R3·6·9'}</em>
             </span>
           </button>
-          <button type="button" className="bact act-ally" disabled={!myTurn} onClick={() => setSheet('alliance')}>
+          <button type="button" className="bact act-ally" disabled={!canAct} onClick={() => setSheet('alliance')}>
             <span className="bact-ico">🌐</span>
             <span className="bact-tx">
               <b>동맹·배신</b>
@@ -436,11 +443,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                   ? '⚔️ 보복 기회'
                   : me.allyId
                     ? '동맹 유지'
-                    : incomingAlly
-                      ? `제안 ${incomingAlly}건`
-                      : me.betrayCount > 0
-                        ? `배신 ${me.betrayCount}회`
-                        : '영구 동맹'}
+                    : me.betrayCount > 0
+                      ? `배신 ${me.betrayCount}회`
+                      : '영구 동맹'}
               </em>
             </span>
           </button>
@@ -465,12 +470,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         />
       )}
       {sheet === 'trade' && (
-        <TradeSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} initialTarget={tradeTarget} />
+        <TradeSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} initialTarget={tradeTarget} />
       )}
-      {sheet === 'dev' && <DevSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
-      {sheet === 'bid' && <BidSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
+      {sheet === 'dev' && <DevSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />}
+      {sheet === 'bid' && <BidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />}
       {sheet === 'alliance' && (
-        <AllianceSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />
+        <AllianceSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />
       )}
       {sheet === 'news' && (
         <Modal onClose={() => setSheet(null)} title="외교 속보" center={false}>
@@ -704,7 +709,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </Modal>
       )}
 
-      {game.pendingDeal && game.pendingDeal.toId === game.myId && (
+      {dealForMe && (
         <DealSheet key={`deal-${game.round}-${game.turnSerial}`} game={game} me={me} onAction={run} />
       )}
 
