@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
-import { contractLeader, foodGap, isAllied, relationOf } from '../engine/game';
+import { bidOpen, foodGap, isAllied, relationOf } from '../engine/game';
 
 export const MAP_BG_W = 1600;
 export const MAP_BG_H = 667;
@@ -22,6 +22,7 @@ export interface WorldMapProps {
   detailed?: boolean;
   className?: string;
   tradeFx?: { key: number; a: string; b: string } | null;
+  betrayFx?: { key: number; a: string; b: string } | null;
 }
 
 interface Marker {
@@ -85,7 +86,7 @@ function Building({ stage, color }: { stage: number; color: string }) {
   );
 }
 
-export default function WorldMap({ state, selectedId, onSelect, detailed = false, className, tradeFx }: WorldMapProps) {
+export default function WorldMap({ state, selectedId, onSelect, detailed = false, className, tradeFx, betrayFx }: WorldMapProps) {
   const markers = useMemo<Marker[]>(
     () =>
       state.players.map((p) => {
@@ -110,18 +111,20 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
     return out;
   }, [markers, state]);
 
-  const sanctionPairs = useMemo(() => {
+  const hostilePairs = useMemo(() => {
     const out: { key: string; a: Marker; b: Marker }[] = [];
-    for (const p of state.players) {
-      for (const s of p.sanctions) {
-        if (s.until < state.round) continue;
-        const a = markers.find((m) => m.player.id === p.id);
-        const b = markers.find((m) => m.player.id === s.target);
-        if (a && b) out.push({ key: `sn-${p.id}-${s.target}`, a, b });
+    for (let i = 0; i < markers.length; i += 1) {
+      for (let j = i + 1; j < markers.length; j += 1) {
+        const a = markers[i];
+        const b = markers[j];
+        if (isAllied(state, a.player.id, b.player.id)) continue;
+        if (relationOf(state, a.player.id, b.player.id).score <= -2) {
+          out.push({ key: `ho-${a.player.id}-${b.player.id}`, a, b });
+        }
       }
     }
     return out;
-  }, [markers, state.players, state.round]);
+  }, [markers, state]);
 
   const laidOut = useMemo(() => {
     const pts = markers.map((m) => ({ ...m, ox: 0, oy: 0 }));
@@ -157,7 +160,7 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
     return pts;
   }, [markers]);
 
-  const lead = contractLeader(state);
+  const bidding = bidOpen(state);
 
   return (
     <div className={`worldmap ${detailed ? 'is-detailed' : ''} ${className ?? ''}`}>
@@ -189,11 +192,11 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
               <path d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.16, -3)} className="route route-alliance" />
             </g>
           ))}
-          {sanctionPairs.map((pair) => (
+          {hostilePairs.map((pair) => (
             <path
               key={pair.key}
               d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], -0.24)}
-              className="route route-sanction"
+              className="route route-hostile"
             />
           ))}
 
@@ -207,6 +210,25 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
                   <text className="ship" textAnchor="middle" dy="4">
                     🚢
                     <animateMotion dur="0.85s" fill="freeze" path={curve([a.x, a.y], [b.x, b.y], 0.16)} />
+                  </text>
+                </g>
+              );
+            })()}
+
+          {betrayFx &&
+            (() => {
+              const a = laidOut.find((m) => m.player.id === betrayFx.a);
+              const b = laidOut.find((m) => m.player.id === betrayFx.b);
+              if (!a || !b) return null;
+              const path = curve([a.x, a.y], [b.x, b.y], 0.2);
+              return (
+                <g key={betrayFx.key} className="betray-line">
+                  <path d={path} className="route route-betray" />
+                  <circle r="5" fill="#ff4d3d">
+                    <animateMotion dur="0.55s" fill="freeze" path={path} />
+                  </circle>
+                  <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} textAnchor="middle" className="betray-x">
+                    ✖
                   </text>
                 </g>
               );
@@ -231,14 +253,14 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
           {laidOut.map((m) => {
             const def = country(m.player.country);
             const isMe = m.player.id === state.myId;
-            const isLead = lead?.id === m.player.id;
+            const isBid = bidding && state.contract.submitted.includes(m.player.id);
             const short = foodGap(state, m.player) > 0;
             const rel = m.player.id === state.myId ? null : relationOf(state, state.myId, m.player.id);
             return (
               <button
                 key={m.player.id}
                 type="button"
-                className={`marker ${isMe ? 'is-me' : ''} ${selectedId === m.player.id ? 'is-selected' : ''} ${isLead ? 'is-contract-lead' : ''}`}
+                className={`marker ${isMe ? 'is-me' : ''} ${selectedId === m.player.id ? 'is-selected' : ''}`}
                 style={{
                   left: `${((m.x + m.ox) / 1000) * 100}%`,
                   top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,
@@ -249,12 +271,13 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
               >
                 <span className="marker-dot">
                   <span className="marker-flag">{def.flag}</span>
-                  {isLead && <span className="marker-contract">📜</span>}
+                  {isBid && <span className="marker-contract">🔒</span>}
                   {short && <span className="marker-warn">!</span>}
                 </span>
                 <span className="marker-score">
                   ⭐{m.player.stars}
                   {rel && rel.score >= 2 ? ' 😊' : rel && rel.score <= -2 ? ' 😠' : ''}
+                  {m.player.allyId ? ' 🤝' : ''}
                 </span>
               </button>
             );

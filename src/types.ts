@@ -1,13 +1,13 @@
-/** 『작은 지구: 세계 외교 대전』 v4 — 1턴 1행동·교차 턴 */
+/** 『작은 지구: 세계 외교 대전』 v5 — 4대 행동 · 결정 중심 턴 */
 
 export type CountryId = 'KR' | 'US' | 'CN' | 'DE' | 'BR' | 'SA' | 'ZA';
 
 export type ResourceKey = 'money' | 'food' | 'energy' | 'tech';
 export type Resources = Record<ResourceKey, number>;
 
-/** AI 성향 — 경제형 / 발전형 / 경쟁형 / 외교형 (+ 견제형, 시뮬레이션 전용 고립형) */
-export type AIStyle = 'economy' | 'grow' | 'rival' | 'diplomacy' | 'control';
-export type Strategy = AIStyle | 'isolate';
+/** AI 성향 — 경제형 / 발전형 / 경쟁형 / 외교형 (+ 시뮬레이션 전용 균형형) */
+export type Strategy = 'economy' | 'grow' | 'rival' | 'diplomacy' | 'balance';
+export type AIStyle = Strategy;
 
 export interface CountryDef {
   id: CountryId;
@@ -33,25 +33,22 @@ export interface CountryDef {
 
 export interface PlayerStats {
   devs: number;
-  contracts: number;
   trades: number;
+  tradeOffers: number;
+  tradeSuccess: number;
+  contracts: number;
   alliances: number;
-  sanctions: number;
   betrayals: number;
+  bids: number;
 }
 
-/** 별 획득 내역 — 이 네 갈래가 전부다 */
+/** 별 획득 내역 — 이 다섯 갈래가 전부다 */
 export interface StarBreak {
   dev: number;
+  trade: number;
   contract: number;
-  goal: number;
   upkeep: number;
-}
-
-export interface SanctionEntry {
-  target: string;
-  /** 이 라운드 종료까지 유효(포함) */
-  until: number;
+  goal: number;
 }
 
 export interface Player {
@@ -61,7 +58,7 @@ export interface Player {
   isAI: boolean;
   style: Strategy;
   res: Resources;
-  /** 계약 입찰로 잠근 자원 */
+  /** 입찰로 잠근 자원 — 배신 탈취에서 보호된다 */
   locked: Resources;
   /** 국가 발전 Lv.1~5 */
   dev: number;
@@ -76,49 +73,50 @@ export interface Player {
   support: boolean;
   /** 참모 추천 표시 */
   advisor: boolean;
+  /** 신규 교역 상대 — 최초 실질 교환 1회 +2별 */
+  partners: string[];
+  /** 비밀 목표 후보 2개와 선택 */
   goals: string[];
   goal: string | null;
-  /** 동시에 1개국과만 동맹 */
+  /** 동맹 상대 — 배신·해제 전까지 영구 */
   allyId: string | null;
-  allyUntil: number;
-  /** 이번 라운드 동맹 무료 무역을 썼는가 */
-  allyTradeFreeRound: number;
-  /** 무역 제재: 게임당 2회 */
-  sanctions: SanctionEntry[];
-  sanctionUsed: number;
-  /** 배신 피해국 무료 보복 제재 라운드 */
-  retaliationRound: number;
-  retaliationTarget: string | null;
-  /** 무역 체결 대금으로 다음 차례를 넘겨야 하는 횟수 */
-  turnDebt: number;
+  /** 동맹을 맺은 라운드 — 다음 라운드 생산부터 특화 +1 */
+  allySince: number;
+  /** 게임당 1회 배신 */
+  betrayUsed: boolean;
+  /** 이 라운드까지 재동맹 금지(배신 직후 2라운드) */
+  noAllyUntil: number;
+  /** 배신 피해국의 무료 보복 결정 대기 */
+  retaliationChoice: { betrayerId: string; round: number } | null;
+  /** 보복으로 배신국 특화 생산이 줄어드는 라운드 */
+  retaliationPenalty: { round: number; resource: ResourceKey; amount: number } | null;
+  /** 라운드당 자원별 시장 매수 수량 */
+  marketBought: Partial<Resources>;
+  /** 이번 라운드에 이미 거래한 상대 — 같은 라운드 반복 제안 방지 */
+  tradedThisRound: string[];
   /** 같은 조건 재제안 금지용 */
   rejectedOffers: { key: string; round: number }[];
-  /** 이번 라운드에 낸 무역 제안 수(도배 방지) */
-  offersThisTurn: number;
-  /** 이번 라운드 시장 매수 수량(자원별) — 안전망 한도 */
-  marketBought: Partial<Resources>;
   foodShort?: boolean;
 }
 
 export interface Relation {
   /** -6..6 — 표시는 우호/보통/적대 3단계 */
   score: number;
-  allianceUntil: number;
+  /** 이 라운드까지 두 나라 재동맹 금지 */
+  noAllyUntil: number;
 }
 
 export type LogKind =
   | 'info'
   | 'trade'
   | 'alliance'
-  | 'sanction'
   | 'betray'
   | 'dev'
   | 'contract'
   | 'market'
   | 'event'
   | 'star'
-  | 'result'
-  | 'goal';
+  | 'result';
 
 export interface LogEntry {
   round: number;
@@ -154,8 +152,10 @@ export interface WorldEvent {
   climateImmune?: CountryId;
 }
 
+/** 3·6·9라운드에만 열리는 비공개 특별 계약 */
 export interface ContractState {
   id: string;
+  /** 입찰이 열리는 라운드(3·6·9) */
   round: number;
   title: string;
   icon: string;
@@ -163,7 +163,12 @@ export interface ContractState {
   minBid: number;
   reward: number;
   detail: string;
+  /** 비공개 입찰 — 라운드 종료 때 공개 */
   bids: Record<string, number>;
+  /** 입찰을 마친 나라 */
+  submitted: string[];
+  /** 라운드 종료 정산 완료 */
+  resolved: boolean;
 }
 
 export interface Proposal {
@@ -174,9 +179,9 @@ export interface Proposal {
   kind: 'trade' | 'alliance';
   give: Partial<Resources>;
   want: Partial<Resources>;
-  /** 최초 제안국 — 체결 시 이 나라의 턴이 소모된다 */
+  /** 최초 제안국 — 응답은 턴을 쓰지 않는다 */
   originId: string;
-  /** 역제안 횟수 (최대 2) */
+  /** 역제안 횟수 (최대 1) */
   chain: number;
   note: string;
 }
@@ -186,8 +191,8 @@ export interface RoundReport {
   contractWinnerId: string | null;
   contractTitle: string;
   contractReward: number;
-  /** 이번 계약에 입찰한 나라 수 */
-  bidders: number;
+  contractBidTotal: number;
+  contractBidders: number;
   upkeep: Record<string, boolean>;
   starDelta: Record<string, number>;
   lines: string[];
@@ -196,20 +201,21 @@ export interface RoundReport {
 export type Phase = 'goal' | 'play' | 'finished';
 
 export type Action =
-  | { type: 'dev' }
-  | { type: 'contractBid'; qty: number }
-  | { type: 'market'; resource: ResourceKey; side: 'buy' | 'sell'; qty: number }
+  | { type: 'setGoal'; goal: string }
+  | { type: 'dev'; bonusPick?: 'energy' | 'tech' }
   | { type: 'tradeOffer'; target: string; give: Partial<Resources>; want: Partial<Resources> }
+  | { type: 'market'; buys: Partial<Resources>; sells: Partial<Resources> }
+  | { type: 'bid'; qty: number }
+  | { type: 'allianceOffer'; target: string }
+  | { type: 'allianceRelease' }
+  | { type: 'betray'; target: string }
+  | { type: 'retaliate'; yes: boolean }
   | { type: 'tradeAccept'; proposalId: string }
   | { type: 'tradeReject'; proposalId: string }
   | { type: 'tradeCounter'; proposalId: string; give: Partial<Resources>; want: Partial<Resources> }
-  | { type: 'allianceOffer'; target: string }
   | { type: 'allianceAccept'; proposalId: string }
   | { type: 'allianceReject'; proposalId: string }
-  | { type: 'betray'; target: string }
-  | { type: 'sanction'; target: string }
-  | { type: 'pass' }
-  | { type: 'setGoal'; goal: string };
+  | { type: 'pass' };
 
 export interface ActionResult {
   ok: boolean;
@@ -226,8 +232,9 @@ export interface GameState {
   players: Player[];
   relations: Record<string, Relation>;
   proposals: Proposal[];
+  /** 이번(또는 다음) 특별 계약 — bids는 비공개 */
   contract: ContractState;
-  event: WorldEvent;
+  event: WorldEvent | null;
   news: NewsItem[];
   log: LogEntry[];
   starLog: { round: number; playerId: string; source: keyof StarBreak; delta: number; note: string }[];
@@ -241,7 +248,12 @@ export interface GameState {
   myId: string;
   winnerIds: string[];
   endedReason?: 'stars' | 'rounds';
+  /** 비밀 목표 달성 여부(게임 종료 시 공개) */
   goalResults?: Record<string, boolean>;
   /** 목표 점수 */
   targetStars: number;
+  /** 이번 라운드 각국 생산량(표시용) */
+  production: Record<string, Resources>;
+  /** 지도 붉은선 연출용 — 마지막 배신 */
+  lastBetrayal: { byId: string; toId: string; round: number; serial: number } | null;
 }

@@ -1,9 +1,8 @@
 /**
- * 밸런스 시뮬레이션 — 7개국 중 4개국 35조합 × N판
- *  - 국가별 최소 1,000회 참가 (35조합 × 50판 = 1,750판, 각 국가 20조합 × 50 = 1,000회)
- *  - 5가지 전략(경제/발전/경쟁/외교/견제) 고른 경쟁력
- *  - 무역 없는 '고립' 전략은 확실히 불리
- *  - 완주율 100%, 자원 음수/잠금/동기화 오류 0건
+ * 밸런스 시뮬레이션 — v5 (4대 행동 · 결정 중심 턴 · 별 20 + 비밀 목표)
+ *  - 7개국 중 4개국 35조합 × N판 (기본 50판 = 1,750판, 국가별 1,000회 참가)
+ *  - 5가지 전략(경제/발전/경쟁/외교/균형) 고른 경쟁력
+ *  - 무역 성공률·동맹·배신·평균 종료 라운드·오류 0건
  */
 import { applyAction, createGame, playerOf, starRank } from '../src/engine/game';
 import { chooseAIAction } from '../src/engine/ai';
@@ -11,7 +10,7 @@ import { DEFAULT_POOL } from '../src/data/countries';
 import type { CountryId, GameState, Strategy } from '../src/types';
 
 const PER_COMBO = Number(process.argv[2] ?? 50);
-const STYLES: Strategy[] = ['economy', 'grow', 'rival', 'diplomacy', 'control'];
+const STYLES: Strategy[] = ['economy', 'grow', 'rival', 'diplomacy', 'balance'];
 
 function combos4(): CountryId[][] {
   const out: CountryId[][] = [];
@@ -33,12 +32,19 @@ interface Stats {
   errors: string[];
   devs: number;
   trades: number;
+  offers: number;
+  offerWins: number;
   contracts: number;
-  sanctions: number;
   alliances: number;
+  betrayals: number;
   goals: number;
   winnerStars: number[];
-  contractBidders: number[];
+  bidders: number[];
+  ties: number;
+  winBreak: { dev: number; trade: number; contract: number; upkeep: number; goal: number };
+  devCounts: number[];
+  winnerCount: number;
+  styleBreak: Record<string, { dev: number; trade: number; contract: number; upkeep: number; goal: number; contracts: number }>;
 }
 
 function blank(): Stats {
@@ -52,12 +58,19 @@ function blank(): Stats {
     errors: [],
     devs: 0,
     trades: 0,
+    offers: 0,
+    offerWins: 0,
     contracts: 0,
-    sanctions: 0,
     alliances: 0,
+    betrayals: 0,
     goals: 0,
     winnerStars: [],
-    contractBidders: [],
+    bidders: [],
+    ties: 0,
+    winBreak: { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0 },
+    devCounts: [],
+    winnerCount: 0,
+    styleBreak: {},
   };
 }
 
@@ -70,11 +83,11 @@ function play(countries: CountryId[], styles: Strategy[], seed: number, stats: S
   let guard = 0;
   let lastReport = 0;
   let prevSerial = -1;
-  while (g.phase !== 'finished' && guard < 400) {
+  while (g.phase !== 'finished' && guard < 600) {
     guard += 1;
     const active = playerOf(g, g.activeId);
     const action = chooseAIAction(g, active.id) ?? { type: 'pass' as const };
-    const res = applyAction(g, action, active.id);
+    const res = applyAction(g, action, active.id, false);
     if (!res.ok) {
       stats.errors.push(`${action.type}: ${res.message}`);
       break;
@@ -84,38 +97,60 @@ function play(countries: CountryId[], styles: Strategy[], seed: number, stats: S
     prevSerial = g.turnSerial;
     if (g.roundReport && g.roundReport.round > lastReport) {
       lastReport = g.roundReport.round;
-      stats.contractBidders.push(g.roundReport.bidders);
+      if (g.roundReport.contractBidders > 0) stats.bidders.push(g.roundReport.contractBidders);
     }
     for (const p of g.players) {
       for (const k of ['money', 'food', 'energy', 'tech'] as const) {
-        if (p.res[k] < 0) stats.errors.push(`음수 자원 ${p.country} ${k} ${p.res[k]}`);
-        if (!Number.isFinite(p.res[k])) stats.errors.push(`NaN 자원 ${p.country} ${k}`);
+        if (!Number.isFinite(p.res[k]) || p.res[k] < 0) stats.errors.push(`자원 오류 ${p.country} ${k} ${p.res[k]}`);
+        if (!Number.isFinite(p.locked[k]) || p.locked[k] < 0) stats.errors.push(`잠금 오류 ${p.country} ${k}`);
       }
-      if ((p.locked.money || p.locked.food || p.locked.energy || p.locked.tech) && !g.contract.bids[p.id]) {
-        stats.errors.push(`잠금 불일치 ${p.country}`);
+      for (const v of Object.values(p.pendingBonus)) {
+        if (!Number.isFinite(v) || (v as number) < 0) stats.errors.push(`보너스 오류 ${p.country}`);
       }
     }
   }
   if (g.phase !== 'finished') {
-    stats.errors.push(`미종료 R${g.round} ${g.phase} turn ${g.turnIndex}/${g.turnOrder.length} active ${g.activeId} seed ${seed} ${countries.join(',')}`);
+    stats.errors.push(
+      `미종료 R${g.round} ${g.phase} turn ${g.turnIndex}/${g.turnOrder.length} active ${g.activeId} seed ${seed} ${countries.join(',')}`,
+    );
     return g;
   }
   stats.games += 1;
   stats.rounds.push(g.round);
   stats.winnerStars.push(Math.max(...g.players.map((p) => p.stars)));
   if (g.round < g.maxRounds) stats.early += 1;
+  if (g.winnerIds.length > 1) stats.ties += 1;
   const winnerIds = new Set(g.winnerIds);
+  const share = 1 / Math.max(1, g.winnerIds.length);
+  stats.winnerCount += g.winnerIds.length;
+  for (const id of g.winnerIds) {
+    const p = g.players.find((x) => x.id === id)!;
+    stats.winBreak.dev += p.starBreak.dev;
+    stats.winBreak.trade += p.starBreak.trade;
+    stats.winBreak.contract += p.starBreak.contract;
+    stats.winBreak.upkeep += p.starBreak.upkeep;
+    stats.winBreak.goal += p.starBreak.goal;
+    stats.devCounts.push(p.dev);
+  }
   for (const p of g.players) {
     add(stats.plays, p.style);
     add(stats.starSum, p.style, p.stars);
-    if (winnerIds.has(p.id)) add(stats.wins, p.style);
+    if (winnerIds.has(p.id)) add(stats.wins, p.style, share);
+    const sb = (stats.styleBreak[p.style] ??= { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0, contracts: 0 });
+    sb.dev += p.starBreak.dev;
+    sb.trade += p.starBreak.trade;
+    sb.contract += p.starBreak.contract;
+    sb.upkeep += p.starBreak.upkeep;
+    sb.goal += p.starBreak.goal;
+    sb.contracts += p.stats.contracts;
     stats.devs += p.stats.devs;
     stats.trades += p.stats.trades;
+    stats.offers += p.stats.tradeOffers;
+    stats.offerWins += p.stats.tradeSuccess;
     stats.contracts += p.stats.contracts;
-    stats.sanctions += p.stats.sanctions;
     stats.alliances += p.stats.alliances;
+    stats.betrayals += p.stats.betrayals;
     if (g.goalResults?.[p.id]) stats.goals += 1;
-    // 잠금은 라운드 종료 뒤 0
     if (p.locked.money || p.locked.food || p.locked.energy || p.locked.tech) stats.errors.push(`종료 잠금 ${p.country}`);
   }
   return g;
@@ -131,7 +166,7 @@ function avg(a: number[]): string {
 const all = combos4();
 const stats = blank();
 const countryStats = blank();
-const detail: Record<string, { stars: number; dev: number; contracts: number; trades: number; sanctions: number }> = {};
+const detail: Record<string, { stars: number; dev: number; contracts: number; trades: number; betrayal: number }> = {};
 const t0 = Date.now();
 let gseed = 1;
 
@@ -141,51 +176,38 @@ for (const combo of all) {
     const styles = [0, 1, 2, 3].map((k) => STYLES[(offset + k) % STYLES.length]);
     const g = play(combo, styles, gseed++, stats);
     if (g.phase !== 'finished') continue;
-    // 국가별 집계는 같은 판 결과에서
     const winners = new Set(g.winnerIds);
     for (const p of g.players) {
       add(countryStats.plays, p.country);
       add(countryStats.starSum, p.country, p.stars);
-      if (winners.has(p.id)) add(countryStats.wins, p.country);
-      const d = (detail[p.country] ??= { stars: 0, dev: 0, contracts: 0, trades: 0, sanctions: 0 });
+      if (winners.has(p.id)) add(countryStats.wins, p.country, 1 / Math.max(1, g.winnerIds.length));
+      const d = (detail[p.country] ??= { stars: 0, dev: 0, contracts: 0, trades: 0, betrayal: 0 });
       d.stars += p.stars;
       d.dev += p.dev;
       d.contracts += p.stats.contracts;
       d.trades += p.stats.trades;
-      d.sanctions += p.stats.sanctions;
+      d.betrayal += p.stats.betrayals;
     }
     countryStats.games += 1;
   }
 }
 
-/* 고립 전략 대조군 — 한 자리만 무역/동맹을 전혀 하지 않는다 */
-const iso = blank();
-const isoCountry: Record<string, { wins: number; plays: number; stars: number }> = {};
-for (const combo of all) {
-  for (let i = 0; i < Math.max(10, Math.round(PER_COMBO / 5)); i += 1) {
-    const styles: Strategy[] = [STYLES[(i + 1) % 5], STYLES[(i + 2) % 5], STYLES[(i + 3) % 5]];
-    styles.splice(i % 4, 0, 'isolate');
-    const g = play(combo, styles, gseed++, iso);
-    if (g.phase !== 'finished') continue;
-    const winners = new Set(g.winnerIds);
-    for (const p of g.players) {
-      add(iso.plays, p.style);
-      add(iso.starSum, p.style, p.stars);
-      if (winners.has(p.id)) add(iso.wins, p.style);
-      const c = (isoCountry[p.country] ??= { wins: 0, plays: 0, stars: 0 });
-      c.plays += 1;
-      c.stars += p.stars;
-      if (winners.has(p.id)) c.wins += 1;
-    }
-  }
-}
+const rounds = stats.rounds;
+const rMin = rounds.length ? Math.min(...rounds) : 0;
+const rMax = rounds.length ? Math.max(...rounds) : 0;
 
 console.log(`\n=== ${stats.games}판 (조합 ${all.length} × ${PER_COMBO}) · ${((Date.now() - t0) / 1000).toFixed(1)}s ===`);
 console.log(
-  `완주 ${stats.games} · 오류 ${stats.errors.length} · 평균 ${avg(stats.rounds)}R · 조기 종료 ${stats.early} (${pct(stats.early, stats.games)}) · 우승 별 ${avg(stats.winnerStars)}`,
+  `완주 ${stats.games} · 오류 ${stats.errors.length} · 평균 ${avg(rounds)}R (${rMin}~${rMax}) · 조기 종료 ${stats.early} (${pct(stats.early, stats.games)}) · 우승 별 ${avg(stats.winnerStars)}`,
 );
 console.log(
-  `평균 계약 참여 ${avg(stats.contractBidders)}개국 · 발전 ${(stats.devs / stats.games).toFixed(1)}/판 · 무역 ${(stats.trades / stats.games).toFixed(1)}/판 · 계약 ${(stats.contracts / stats.games).toFixed(1)}/판 · 동맹 ${(stats.alliances / stats.games).toFixed(1)} · 제재 ${(stats.sanctions / stats.games).toFixed(1)} · 목표 달성 ${pct(stats.goals, stats.games * 4)}`,
+  `무역 성공률 ${pct(stats.offerWins, stats.offers)} (성사 ${stats.offerWins} / 제안 ${stats.offers}) · 동맹 ${(stats.alliances / Math.max(1, stats.games)).toFixed(2)}/판 · 배신 ${(stats.betrayals / Math.max(1, stats.games)).toFixed(2)}/판 · 발전 ${(stats.devs / Math.max(1, stats.games)).toFixed(2)} · 계약 ${(stats.contracts / Math.max(1, stats.games)).toFixed(2)}`,
+);
+console.log(
+  `계약 입찰 참여 ${avg(stats.bidders)}개국 · 비밀 목표 달성 ${pct(stats.goals, stats.games * 4)} · 공동 우승 ${pct(stats.ties, stats.games)} · 우승자 발전 Lv ${avg(stats.devCounts)}`,
+);
+console.log(
+  `우승자 별 구성 — 발전 ${(stats.winBreak.dev / Math.max(1, stats.winnerCount)).toFixed(1)} · 교역 ${(stats.winBreak.trade / Math.max(1, stats.winnerCount)).toFixed(1)} · 계약 ${(stats.winBreak.contract / Math.max(1, stats.winnerCount)).toFixed(1)} · 식량 ${(stats.winBreak.upkeep / Math.max(1, stats.winnerCount)).toFixed(1)} · 목표 ${(stats.winBreak.goal / Math.max(1, stats.winnerCount)).toFixed(1)}`,
 );
 
 console.log('\n[전략별] 승률 / 평균 별');
@@ -194,27 +216,27 @@ for (const s of STYLES) {
     `${s.padEnd(10)} ${pct(stats.wins[s] ?? 0, stats.plays[s] ?? 0).padStart(6)}  별 ${avg([(stats.starSum[s] ?? 0) / Math.max(1, stats.plays[s] ?? 1)]).padStart(6)}`,
   );
 }
-console.log('\n[국가별] 승률 (4인전 기준 25%, 목표 20~30%) / 평균 별·발전·계약·무역');
+
+console.log('\n[전략별 별 구성] 발전/교역/계약/식량/목표 · 계약 수주');
+for (const st of STYLES) {
+  const b = stats.styleBreak[st];
+  const n = Math.max(1, stats.plays[st] ?? 1);
+  if (!b) continue;
+  console.log(
+    `${st.padEnd(10)} ${(b.dev / n).toFixed(2)} / ${(b.trade / n).toFixed(2)} / ${(b.contract / n).toFixed(2)} / ${(b.upkeep / n).toFixed(2)} / ${(b.goal / n).toFixed(2)} · 계약 ${(b.contracts / n).toFixed(2)}`,
+  );
+}
+
+console.log('\n[국가별] 승률 (4인전 기준 25%, 목표 20~30%) / 평균 별·발전·계약·무역·배신');
 for (const c of DEFAULT_POOL) {
   const n = Math.max(1, countryStats.plays[c] ?? 0);
   const d = detail[c];
   console.log(
-    `${c} ${pct(countryStats.wins[c] ?? 0, countryStats.plays[c] ?? 0).padStart(6)} (${String(countryStats.plays[c] ?? 0).padStart(4)}판)  별 ${(d.stars / n).toFixed(2)} · 발전 ${(d.dev / n).toFixed(2)} · 계약 ${(d.contracts / n).toFixed(2)} · 무역 ${(d.trades / n).toFixed(1)}`,
+    `${c} ${pct(countryStats.wins[c] ?? 0, countryStats.plays[c] ?? 0).padStart(6)} (${String(countryStats.plays[c] ?? 0).padStart(4)}판)  별 ${(d.stars / n).toFixed(2)} · 발전 ${(d.dev / n).toFixed(2)} · 계약 ${(d.contracts / n).toFixed(2)} · 무역 ${(d.trades / n).toFixed(1)} · 배신 ${(d.betrayal / n).toFixed(2)}`,
   );
 }
 
-console.log('\n[고립 대조군] 승률 — 무역·동맹 전무');
-for (const s of ['isolate', ...STYLES]) {
-  if (!iso.plays[s]) continue;
-  console.log(`${s.padEnd(10)} ${pct(iso.wins[s] ?? 0, iso.plays[s] ?? 0).padStart(6)} (${iso.plays[s]}판)`);
-}
-console.log('\n[고립 국가별] 승률 / 평균 별');
-for (const c of DEFAULT_POOL) {
-  const d = isoCountry[c];
-  if (!d) continue;
-  console.log(`${c} ${pct(d.wins, d.plays).padStart(6)} (${d.plays}판)  별 ${(d.stars / d.plays).toFixed(2)}`);
-}
-
 if (stats.errors.length) {
-  console.log('\n[오류 예시]', [...new Set(stats.errors)].slice(0, 8));
+  console.log('\n[오류 예시]', [...new Set(stats.errors)].slice(0, 10));
+  console.log('오류 총', stats.errors.length);
 }

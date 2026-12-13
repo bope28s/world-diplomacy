@@ -4853,3 +4853,191 @@ button {
     padding-right: 8px;
   }
 }
+
+/* ── v5: 4대 행동 · 배신 연출 · 추천 거래 · 통합 시장 ── */
+
+.bd-actions.is-four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.bd-actions.is-four .bact {
+  height: 54px;
+}
+.bd-actions.is-four .bact b {
+  font-size: 11.5px;
+}
+.bd-actions.is-four .bact em {
+  font-size: 7.6px;
+}
+
+.blg.lg-betray {
+  border-top: 2px solid #ff4d3d;
+}
+
+.route-hostile {
+  fill: none;
+  stroke: rgba(255, 90, 70, 0.55);
+  stroke-width: 1.1;
+  stroke-dasharray: 2 6;
+}
+
+.route-betray {
+  fill: none;
+  stroke: #ff3b2b;
+  stroke-width: 2.6;
+  stroke-dasharray: 9 7;
+  filter: drop-shadow(0 0 4px rgba(255, 70, 50, 0.85));
+  animation: betrayDash 0.9s linear infinite;
+}
+@keyframes betrayDash {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+.betray-line .betray-x {
+  font-size: 22px;
+  fill: #ff3b2b;
+  filter: drop-shadow(0 0 4px rgba(255, 60, 40, 0.9));
+}
+
+.rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.rec-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  text-align: left;
+  background: #fffdf6;
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.rec-card:active {
+  border-color: var(--gold);
+}
+.rec-flag {
+  font-size: 17px;
+}
+.rec-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+.rec-main b {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.rec-main em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.rec-go {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 900;
+  color: #7a5a12;
+  background: #ffe9ae;
+  border-radius: 999px;
+  padding: 4px 8px;
+}
+
+.market-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.mg-head {
+  display: none;
+}
+.mg-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 11px;
+  background: #fffdf6;
+  border: 1px solid var(--line);
+}
+.mg-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.mg-name b {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.mg-name span {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mg-side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mg-side em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--gold-2);
+  min-width: 32px;
+  text-align: right;
+}
+.market-total {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.market-total b {
+  margin-left: auto;
+  color: var(--ink);
+}
+.market-total b.bad {
+  color: #c7523c;
+}
+
+@media (max-height: 700px) {
+  .bd-feed {
+    display: none;
+  }
+  .bd-actions.is-four .bact {
+    height: 48px;
+  }
+}
+
+/* v5 레이아웃: 피드는 고정, 지도가 남는 공간을 채운다 */
+.bd-feed {
+  flex: 0 0 auto;
+}
+.bd-map {
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 42vh;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.goal-card em {
+  display: block;
+  margin-top: 4px;
+}

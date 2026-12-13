@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Action, GameState, Player } from '../types';
+import type { Action, GameState } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL } from '../data/rules';
+import { goalDef } from '../data/goals';
 import {
+  advisorTip,
   applyAction,
-  contractLeader,
+  bidOpen,
   devCost,
   foodGap,
   myPlayer,
   playerOf,
   rankInfo,
   starRank,
+  upcomingBidRound,
 } from '../engine/game';
-import { goalDef } from '../data/goals';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
 import ResultScreen from './ResultScreen';
-import { AllianceSheet, ContractSheet, DevSheet, MarketSheet, SanctionSheet, TradeSheet } from './ActionSheets';
+import { AllianceSheet, BidSheet, DevSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
 
 interface Props {
@@ -28,7 +30,7 @@ interface Props {
   online?: { code: string; mine: boolean };
 }
 
-type Sheet = null | 'trade' | 'dev' | 'contract' | 'alliance' | 'sanction' | 'market' | 'news' | 'star' | 'menu';
+type Sheet = null | 'trade' | 'dev' | 'bid' | 'alliance' | 'news' | 'star' | 'menu';
 
 const RES_ORDER = ['money', 'food', 'energy', 'tech'] as const;
 
@@ -38,6 +40,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [tradeFx, setTradeFx] = useState<{ key: number; a: string; b: string } | null>(null);
+  const [betrayFx, setBetrayFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [starFloat, setStarFloat] = useState<number | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportSeen, setReportSeen] = useState(0);
@@ -45,6 +48,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const prevStars = useRef(me.stars);
   const prevRound = useRef(game.round);
   const prevSerial = useRef(game.turnSerial);
+  const prevBetray = useRef(game.lastBetrayal?.serial ?? -1);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -84,6 +88,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     }
   }, [game.news, game.players, game.turnSerial]);
 
+  // 배신 — 지도에 붉은 선이 끊긴다
+  useEffect(() => {
+    const serial = game.lastBetrayal?.serial ?? -1;
+    if (serial === prevBetray.current || !game.lastBetrayal) return;
+    prevBetray.current = serial;
+    setBetrayFx({ key: Date.now(), a: game.lastBetrayal.byId, b: game.lastBetrayal.toId });
+    window.setTimeout(() => setBetrayFx(null), 2000);
+  }, [game.lastBetrayal]);
+
   if (game.phase === 'finished') {
     return <ResultScreen game={game} onRestart={onExit} />;
   }
@@ -92,16 +105,22 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const myTurn = game.activeId === game.myId && game.phase === 'play';
   const active = game.players.find((p) => p.id === game.activeId);
   const gap = foodGap(game, me);
-  const lead = contractLeader(game);
-  const myBid = game.contract.bids[game.myId] ?? 0;
   const incoming = game.proposals.filter((p) => p.toId === game.myId);
-  const actionNo = Math.floor(game.turnIndex / Math.max(1, game.players.length)) + 1;
+  const incomingTrade = incoming.filter((p) => p.kind === 'trade').length;
+  const incomingAlly = incoming.filter((p) => p.kind === 'alliance').length;
+  const actionNo = (game.turnIndex % Math.max(1, game.players.length)) + 1;
   const latestNews = game.news[game.news.length - 1];
   const report = game.roundReport;
   const showReport = !!report && report.round < game.round && reportSeen !== report.round;
   const humans = game.players.filter((p) => !p.isAI);
   const isOnline = humans.length > 1;
   const event = game.event;
+  const openBid = bidOpen(game);
+  const nextBid = upcomingBidRound(game);
+  const c = game.contract;
+  const myBid = c.bids[game.myId] ?? 0;
+  const iBid = c.submitted.includes(game.myId);
+  const prod = game.production[game.myId];
 
   const run = (a: Action) => {
     const result = applyAction(game, a, game.myId);
@@ -114,17 +133,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     setGame(result.state);
     if (result.message) {
       showToast(result.message);
-      if (!/거절|부족|막혔|없습니다/.test(result.message)) sfx.success();
+      if (!/거절|부족|막혔|없습니다|포기/.test(result.message)) sfx.success();
     }
-    if ((a.type === 'tradeOffer' || a.type === 'tradeAccept' || a.type === 'tradeCounter') && result.state.players.some((p) => p.id !== game.myId)) {
-      const partner =
-        a.type === 'tradeOffer' ? a.target : game.proposals.find((p) => p.id === (a as { proposalId: string }).proposalId)?.fromId;
+    if (a.type === 'tradeOffer' || a.type === 'tradeAccept' || a.type === 'tradeCounter') {
+      const partner = a.type === 'tradeOffer' ? a.target : game.proposals.find((p) => p.id === (a as { proposalId: string }).proposalId)?.fromId;
       if (partner) {
         setTradeFx({ key: Date.now(), a: game.myId, b: partner });
         window.setTimeout(() => setTradeFx(null), 1000);
       }
     }
-    if (a.type === 'dev' || a.type === 'contractBid' || a.type === 'market' || a.type === 'sanction' || a.type === 'betray' || a.type === 'allianceOffer') {
+    if (a.type === 'dev' || a.type === 'bid' || a.type === 'market' || a.type === 'betray' || a.type === 'allianceOffer' || a.type === 'allianceRelease') {
       setSheet(null);
     }
     if (turnChanged && sheet === 'trade') setSheet(null);
@@ -175,7 +193,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <span className="bc-flag">{d.flag}</span>
               <span className="bc-main2">
                 <b>{d.short}</b>
-                <span>⭐{p.stars} · Lv{p.dev}</span>
+                <span>
+                  ⭐{p.stars} · Lv{p.dev}
+                  {p.allyId ? ' ·🤝' : ''}
+                  {p.retaliationChoice ? ' ·⚔️' : ''}
+                </span>
               </span>
               {isActive && <i className="bc-turn">{isMe ? '내 차례' : '차례'}</i>}
               {foodGap(game, p) > 0 && <i className="bc-warn">!</i>}
@@ -184,24 +206,39 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         })}
       </div>
 
-      <button type="button" className="bd-contract" onClick={() => setSheet('contract')}>
-        <span className="bc-ico">{game.contract.icon}</span>
+      <button type="button" className="bd-contract" onClick={() => setSheet('bid')}>
+        <span className="bc-ico">{openBid ? c.icon : '📜'}</span>
         <span className="bc-main">
-          <b>{game.contract.title}</b>
+          <b>{openBid ? c.title : nextBid ? `다음 특별 계약 R${nextBid}` : '특별 계약 종료'}</b>
           <span>
-            {RESOURCE_LABEL[game.contract.resource].icon} 최소 {game.contract.minBid}개 · 수주 <em>⭐+{game.contract.reward}</em>
+            {openBid ? (
+              <>
+                {RESOURCE_LABEL[c.resource].icon} 최소 {c.minBid}개 · 수주 <em>⭐+{c.reward}</em>
+              </>
+            ) : nextBid ? (
+              <>
+                {c.icon} {c.title} · {RESOURCE_LABEL[c.resource].icon} {c.minBid}개 예고
+              </>
+            ) : (
+              '3·6·9라운드에만 열렸습니다'
+            )}
           </span>
         </span>
         <span className="bc-lead">
-          {lead ? (
-            <>
-              <b>
-                {country(playerOf(game, lead.id).country).flag} {country(playerOf(game, lead.id).country).short} {lead.qty}
-              </b>
-              <em>{lead.id === game.myId ? '내가 선두' : myBid ? `내 ${myBid}개` : '입찰 참여 →'}</em>
-            </>
+          {openBid ? (
+            iBid ? (
+              <>
+                <b>🔒 입찰 완료</b>
+                <em>{myBid}개 제출</em>
+              </>
+            ) : (
+              <>
+                <b>{c.submitted.length}개국 입찰</b>
+                <em>비공개 →</em>
+              </>
+            )
           ) : (
-            <em>첫 입찰을 노려라</em>
+            <em>{nextBid ? '예고' : '—'}</em>
           )}
         </span>
       </button>
@@ -244,7 +281,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <div key={k} className={`brs ${k === 'food' && gap > 0 ? 'is-short' : ''} ${k === 'money' ? 'is-money' : ''}`}>
             <span>{RESOURCE_LABEL[k].icon}</span>
             <b>{me.res[k]}</b>
-            {me.locked[k] > 0 && <i className="lock">🔒{me.locked[k]}</i>}
+            {prod && <i className="lock">+{prod[k]}</i>}
             {k === 'food' && gap > 0 && <em className="short">−{gap}</em>}
           </div>
         ))}
@@ -255,13 +292,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       </div>
 
       <div className="bd-map">
-        <WorldMap state={game} onSelect={(id) => openTrade(id)} tradeFx={tradeFx} />
+        <WorldMap state={game} onSelect={(id) => openTrade(id)} tradeFx={tradeFx} betrayFx={betrayFx} />
         <div className="bd-legend">
           <span>
             <i className="blg lg-ally" /> 동맹
           </span>
           <span>
-            <i className="blg lg-sanction" /> 제재
+            <i className="blg lg-betray" /> 배신
           </span>
           <span className="lg-hint">나라를 누르면 무역</span>
         </div>
@@ -275,7 +312,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </div>
           )}
           <div className="bf-ct">
-            {game.contract.icon} <b>{game.contract.title}</b> {game.contract.detail}
+            {openBid ? '🏆' : '📜'} <b>{openBid ? c.title : nextBid ? `R${nextBid} ${c.title}` : '특별 계약 종료'}</b>{' '}
+            {openBid ? '— 비공개 입찰 진행 중' : nextBid ? '— 입찰 라운드 예고' : '— 3·6·9R에 입찰'}
           </div>
         </div>
         <div className="bf-order">
@@ -298,26 +336,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </div>
           ))}
         </div>
-        <div className="bf-board">
-          <div className="bfo-head">전황</div>
-          {starRank(game).map((p) => {
-            const d = country(p.country);
-            const ally = p.allyId && p.allyUntil >= game.round ? p.allyId : null;
-            return (
-              <div key={p.id} className={`bfb-row ${p.id === game.myId ? 'is-me' : ''}`}>
-                <span className="bfb-flag">{d.flag}</span>
-                <b>{d.short}</b>
-                <em>⭐{p.stars}</em>
-                <em>Lv{p.dev}</em>
-                <em className={foodGap(game, p) > 0 ? 'bad' : ''}>🌾{p.res.food}</em>
-                <em>{ally ? `🤝${country(playerOf(game, ally).country).short}` : ''}</em>
-              </div>
-            );
-          })}
-        </div>
       </div>
 
-      {me.advisor && game.phase === 'play' && <div className="bd-advisor">🧭 {advisorText(game, me, myTurn)}</div>}
+      {me.advisor && game.phase === 'play' && <div className="bd-advisor">🧭 {advisorTip(game, me)}</div>}
 
       <div className={`bd-turn ${myTurn ? 'is-mine' : ''}`}>
         <div className="bt-text">
@@ -331,15 +352,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           ) : (
             <>
               <b>{active ? `${country(active.country).flag} ${country(active.country).short}` : ''} 차례</b>
-              <span>{active?.isAI ? 'AI가 판단 중…' : '상대 입력을 기다립니다'}</span>
+              <span>{active?.isAI ? 'AI가 움직이는 중…' : '상대 입력을 기다립니다'}</span>
             </>
           )}
         </div>
         <div className={`bt-food ${gap > 0 ? 'is-short' : ''}`}>
-          🌾 {me.res.food}/3 {gap > 0 ? `· ${gap}개 부족 · 미확보 시 ⭐−${gap >= 2 ? 2 : 1}` : '· 유지비 확보'}
+          🌾 {me.res.food}/{RULES.upkeep.food} {gap > 0 ? `· ${gap}개 부족 · 미확보 시 ⭐−1` : '· 유지비 확보'}
         </div>
         {incoming.length > 0 && (
-          <button type="button" className="bt-offer" onClick={() => openTrade()}>
+          <button type="button" className="bt-offer" onClick={() => openTrade(incoming[0].fromId)}>
             📨 제안 {incoming.length}
           </button>
         )}
@@ -350,12 +371,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         )}
       </div>
 
-      <div className="bd-actions">
-        <button type="button" className="bact act-trade" disabled={game.phase !== 'play'} onClick={() => openTrade()}>
-          <span className="bact-ico">🤝</span>
-          <b>무역</b>
-          <em>{incoming.length ? `제안 ${incoming.length}건` : '턴 무료'}</em>
-        </button>
+      <div className="bd-actions is-four">
         <button
           type="button"
           className="bact act-dev"
@@ -364,31 +380,32 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         >
           <span className="bact-ico">🏭</span>
           <b>발전</b>
-          <em>{me.dev >= RULES.dev.max ? 'Lv.5 MAX' : '★ +2'}</em>
+          <em>{me.dev >= RULES.dev.max ? 'Lv.5 MAX' : `⭐+2 · Lv${me.dev + 1}`}</em>
         </button>
-        <button type="button" className="bact act-contract" disabled={!myTurn} onClick={() => setSheet('contract')}>
-          <span className="bact-ico">{game.contract.icon}</span>
-          <b>계약</b>
-          <em>★ +{game.contract.reward}</em>
+        <button type="button" className="bact act-trade" disabled={game.phase !== 'play'} onClick={() => openTrade()}>
+          <span className="bact-ico">🤝</span>
+          <b>무역</b>
+          <em>{incomingTrade ? `제안 ${incomingTrade}건` : '협상·시장'}</em>
+        </button>
+        <button type="button" className="bact act-contract" disabled={!openBid || !myTurn} onClick={() => setSheet('bid')}>
+          <span className="bact-ico">🏆</span>
+          <b>입찰</b>
+          <em>{openBid ? (iBid ? '입찰 완료' : `⭐+${c.reward}`) : nextBid ? `R${nextBid} 예고` : '종료'}</em>
         </button>
         <button type="button" className="bact act-ally" disabled={!myTurn} onClick={() => setSheet('alliance')}>
           <span className="bact-ico">🌐</span>
-          <b>동맹</b>
-          <em>{me.allyId && me.allyUntil >= game.round ? '동맹 유지' : '협력 강화'}</em>
-        </button>
-        <button type="button" className="bact act-sanction" disabled={!myTurn || me.sanctionUsed >= RULES.sanction.maxPerGame} onClick={() => setSheet('sanction')}>
-          <span className="bact-ico">🚫</span>
-          <b>제재</b>
+          <b>동맹·배신</b>
           <em>
-            {me.retaliationRound === game.round
-              ? '보복 무료'
-              : `${RULES.sanction.maxPerGame - me.sanctionUsed}회 · 상대 견제`}
+            {me.retaliationChoice
+              ? '⚔️ 보복 기회'
+              : me.allyId
+                ? '동맹 유지'
+                : incomingAlly
+                  ? `제안 ${incomingAlly}건`
+                  : me.betrayUsed
+                    ? '배신 사용됨'
+                    : '영구 동맹'}
           </em>
-        </button>
-        <button type="button" className="bact act-market" disabled={!myTurn} onClick={() => setSheet('market')}>
-          <span className="bact-ico">🛒</span>
-          <b>시장</b>
-          <em>즉시 거래</em>
         </button>
       </div>
 
@@ -399,12 +416,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </div>
       )}
 
-      {sheet === 'trade' && <TradeSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} initialTarget={tradeTarget} />}
+      {sheet === 'trade' && (
+        <TradeSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} initialTarget={tradeTarget} />
+      )}
       {sheet === 'dev' && <DevSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
-      {sheet === 'contract' && <ContractSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
-      {sheet === 'alliance' && <AllianceSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
-      {sheet === 'sanction' && <SanctionSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
-      {sheet === 'market' && <MarketSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
+      {sheet === 'bid' && <BidSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />}
+      {sheet === 'alliance' && (
+        <AllianceSheet game={game} me={me} myTurn={myTurn} onAction={run} onClose={() => setSheet(null)} />
+      )}
       {sheet === 'news' && (
         <Modal onClose={() => setSheet(null)} title="외교 속보" center={false}>
           <div className="sheet-grip" />
@@ -433,7 +452,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <div className="sheet-grip" />
           <div className="sheet-head">
             <div>
-              <h3>⭐ {me.stars} / {game.targetStars}</h3>
+              <h3>
+                ⭐ {me.stars} / {game.targetStars}
+              </h3>
               <p>
                 {info.rank === 1
                   ? '지금 선두입니다. 모두가 나를 견제합니다.'
@@ -447,9 +468,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <div className="star-break">
             {[
               { k: 'dev' as const, label: '국가 발전', hint: '발전 1회 +2' },
-              { k: 'contract' as const, label: '국제 계약', hint: '수주 +3~5' },
-              { k: 'goal' as const, label: '비밀 목표', hint: '달성 +3' },
-              { k: 'upkeep' as const, label: '식량 유지', hint: '부족 −1 · 2개↑ −2' },
+              { k: 'trade' as const, label: '신규 교역', hint: '새 나라와 첫 거래 +2 (최대 3개국)' },
+              { k: 'contract' as const, label: '특별 계약', hint: '수주 +3 (3·6·9R)' },
+              { k: 'upkeep' as const, label: '식량 유지', hint: '부족 −1' },
             ].map((r) => (
               <div key={r.k} className="sb-row">
                 <span>
@@ -462,12 +483,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 </strong>
               </div>
             ))}
+            <div className="sb-row">
+              <span>
+                <b>비밀 목표</b>
+                <em>종료 시 공개 · 달성 +3</em>
+              </span>
+              <strong>{me.goal ? '🎯' : '—'}</strong>
+            </div>
             <div className="sb-row total">
               <span>
                 <b>목표</b>
-                <em>20별 또는 10라운드 최고점</em>
+                <em>20별 조기 종료 또는 10라운드 최고점</em>
               </span>
-              <strong>⭐{me.stars}/{game.targetStars}</strong>
+              <strong>
+                ⭐{me.stars}/{game.targetStars}
+              </strong>
             </div>
           </div>
           <div className="star-log">
@@ -479,7 +509,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 <div key={i} className="sl-row">
                   <span>R{e.round}</span>
                   <span>{e.note}</span>
-                  <b className={e.delta < 0 ? 'minus' : ''}>{e.delta > 0 ? '+' : ''}{e.delta}</b>
+                  <b className={e.delta < 0 ? 'minus' : ''}>
+                    {e.delta > 0 ? '+' : ''}
+                    {e.delta}
+                  </b>
                 </div>
               ))}
           </div>
@@ -550,16 +583,4 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
-}
-
-function advisorText(game: GameState, me: Player, myTurn: boolean): string {
-  const gap = foodGap(game, me);
-  if (gap > 0) return `식량 ${gap}개 부족 — 무역/시장으로 채우세요. 이대로면 ⭐−${gap >= 2 ? 2 : 1}.`;
-  if (!myTurn) return '상대 차례. 받은 제안을 검토해 두세요(검토는 턴을 쓰지 않습니다).';
-  const lead = contractLeader(game);
-  if (lead && lead.id !== me.id) {
-    return `${game.contract.title} 선두는 ${country(playerOf(game, lead.id).country).short} ${lead.qty}개. ${lead.qty + 1}개면 ⭐+${game.contract.reward}.`;
-  }
-  if (me.dev < RULES.dev.max) return '발전 ⭐+2 + 다음 라운드 생산 +1. 계약과 저울질해 보세요.';
-  return '동맹은 첫 무역 턴을 무료로 만듭니다. 외교로 판을 여세요.';
 }

@@ -12,9 +12,10 @@ interface Props {
 
 const SOURCES: { key: keyof Player['starBreak']; label: string }[] = [
   { key: 'dev', label: '발전' },
+  { key: 'trade', label: '교역' },
   { key: 'contract', label: '계약' },
-  { key: 'goal', label: '목표' },
   { key: 'upkeep', label: '식량' },
+  { key: 'goal', label: '목표' },
 ];
 
 export default function ResultScreen({ game, onRestart }: Props) {
@@ -46,6 +47,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
           <span className="title-chip">⭐ 목표 {game.targetStars}</span>
           <span className="title-chip">🏭 내 발전 Lv.{me?.dev ?? 1}</span>
           <span className="title-chip">🏆 계약 {me?.stats.contracts ?? 0}회</span>
+          <span className="title-chip">🗡️ 배신 {me?.stats.betrayals ?? 0}회</span>
         </div>
       </div>
 

@@ -19,6 +19,13 @@ const make = async () => {
     if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 120)}`);
   });
   await p.goto(URL, { waitUntil: 'networkidle' });
+  await p.evaluate(async () => {
+    const rs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(rs.map((r) => r.unregister()));
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => caches.delete(k)));
+  });
+  await p.reload({ waitUntil: 'networkidle' });
   await p.waitForTimeout(700);
   return p;
 };

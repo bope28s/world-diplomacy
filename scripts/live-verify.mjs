@@ -1,5 +1,5 @@
 /**
- * 라이브 검증 — 모바일 세로로 10라운드(또는 ⭐20 조기 종료) 완주
+ * 라이브 검증 — 모바일 세로로 10라운드(또는 20⭐ 조기 종료) 완주
  */
 import { chromium } from 'playwright-core';
 
@@ -20,7 +20,7 @@ p.on('console', (m) => {
 
 const state = () =>
   p.evaluate(() => {
-    const raw = localStorage.getItem('wd.game.v4');
+    const raw = localStorage.getItem('wd.game.v5');
     return raw ? JSON.parse(raw) : null;
   });
 const wait = (ms) => p.waitForTimeout(ms);
@@ -29,15 +29,20 @@ const shot = async (name) => {
   console.log('shot', name);
 };
 const closeSheet = async () => {
-  const open = await p.locator('.overlay').count();
-  if (open) {
+  if (await p.locator('.overlay').count()) {
     await p.keyboard.press('Escape').catch(() => {});
-    await wait(250);
+    await wait(200);
   }
 };
 
 await p.goto(URL, { waitUntil: 'networkidle' });
-await p.evaluate(() => localStorage.clear());
+await p.evaluate(async () => {
+  const rs = await navigator.serviceWorker.getRegistrations();
+  await Promise.all(rs.map((r) => r.unregister()));
+  const keys = await caches.keys();
+  await Promise.all(keys.map((k) => caches.delete(k)));
+  localStorage.clear();
+});
 await p.reload({ waitUntil: 'networkidle' });
 await wait(700);
 await shot('live-00-home');
@@ -45,13 +50,15 @@ await shot('live-00-home');
 await p.locator('.home-cta .btn-primary').click();
 await wait(600);
 await p.locator('.goal-card').first().click();
-await wait(2400);
+await wait(2200);
 await shot('live-01-start');
 
 let lastRound = 0;
 const roundsSeen = [];
 let guard = 0;
-while (guard < 90) {
+let acts = 0;
+
+while (guard < 160) {
   guard += 1;
   if (await p.locator('.result').count()) break;
   const s = await state();
@@ -70,89 +77,63 @@ while (guard < 90) {
   if (s.round !== lastRound) {
     lastRound = s.round;
     roundsSeen.push(s.round);
-    if (s.round >= 3 && s.round <= 9 && !roundsSeen.includes(-s.round)) {
+    if (!roundsSeen.includes(-s.round) && s.round >= 2 && s.round <= 9) {
       roundsSeen.push(-s.round);
       await shot(`live-round-${s.round}`);
     }
   }
   if (s.activeId !== s.myId) {
-    await wait(150);
+    await wait(200);
     continue;
   }
-  const me = s.players.find((x) => x.id === s.myId);
-  const gap = Math.max(0, 3 - me.res.food);
-  const marketBtn = p.locator('.bact', { hasText: '시장' }).first();
-  const devBtn = p.locator('.bact', { hasText: '발전' }).first();
-  const contractBtn = p.locator('.bact', { hasText: '계약' }).first();
-  let acted = false;
 
-  if (gap > 0 && me.res.money >= 7 && !(await marketBtn.isDisabled())) {
-    await marketBtn.click();
-    await wait(400);
-    const buy = p.locator('.sheet-cta .btn-primary');
-    if ((await buy.count()) && (await buy.isEnabled())) {
-      await buy.click();
-      acted = true;
-    } else {
-      await closeSheet();
+  // 내 차례: 입찰 → 발전 → 패스 순으로 시도
+  const c = s.contract;
+  const canBid = c && c.round === s.round && !c.submitted.includes(s.myId) && s.players.find((x) => x.id === s.myId).res[c.resource] >= c.minBid;
+  if (canBid) {
+    await p.locator('.bd-contract').click();
+    await wait(300);
+    const btn = p.locator('.sheet .btn-primary', { hasText: '비공개 입찰' });
+    if (await btn.count()) {
+      await btn.first().click();
+      acts += 1;
+      await wait(900);
+      if (await p.locator('.overlay').count()) await closeSheet();
+      continue;
     }
+    await closeSheet();
   }
-  if (!acted && !(await devBtn.isDisabled())) {
+
+  const devBtn = p.locator('.bact.act-dev');
+  if ((await devBtn.count()) && !(await devBtn.isDisabled())) {
     await devBtn.click();
-    await wait(400);
-    const go = p.locator('.sheet-cta .btn-primary');
-    if ((await go.count()) && (await go.isEnabled())) {
-      await go.click();
-      acted = true;
-    } else {
-      await closeSheet();
+    await wait(250);
+    const go = p.locator('.modal .btn-primary', { hasText: '발전하기' });
+    if (await go.count()) {
+      await go.first().click();
+      acts += 1;
+      await wait(700);
+      continue;
     }
+    await closeSheet();
   }
-  if (!acted && !(await contractBtn.isDisabled())) {
-    const c = s.contract;
-    const stock = me.res[c.resource] + (c.bids[s.myId] ?? 0);
-    const lead = Object.entries(c.bids).sort((a, b) => b[1] - a[1])[0];
-    const leading = lead && lead[0] === s.myId;
-    if (stock >= c.minBid && !leading) {
-      await contractBtn.click();
-      await wait(400);
-      const bid = p.locator('.sheet-cta .btn-primary');
-      if ((await bid.count()) && (await bid.isEnabled())) {
-        await bid.click();
-        acted = true;
-      } else {
-        await closeSheet();
-      }
-    }
+
+  const pass = p.locator('.bt-pass');
+  if (await pass.count()) {
+    await pass.click();
+    acts += 1;
+    await wait(500);
+  } else {
+    await wait(200);
   }
-  if (!acted && (await p.locator('.bt-pass').count())) {
-    await p.locator('.bt-pass').click();
-    acted = true;
-  }
-  if (!acted) await closeSheet();
-  await wait(450);
-  if (await p.locator('.overlay').count()) await closeSheet();
-  if (guard % 10 === 0) {
-    const st = await state();
-    console.log('…', guard, 'R', st?.round, 'turn', st?.turnIndex, 'active', st?.activeId === st?.myId, 'overlay', await p.locator('.overlay').count());
-    await shot(`live-debug-${guard}`);
-  }
-}
-await wait(600);
-const final = await state();
-const resultVisible = (await p.locator('.result').count()) > 0;
-const resultText = resultVisible ? await p.locator('.result').innerText() : '';
-if (resultVisible) {
-  await shot('live-90-result-top');
-  await p.locator('.result').evaluate((el) => (el.scrollTop = el.scrollHeight));
-  await wait(300);
-  await shot('live-91-result-bottom');
 }
 
-console.log('\n=== 라이브 완주 결과 ===');
-console.log('결과 화면', resultVisible);
-console.log(resultText.split('\n').slice(0, 14).join(' | '));
-console.log('스크린샷 라운드', roundsSeen.filter((r) => r > 0).join(','));
-console.log('오류', errors.length ? errors : '없음');
+const end = await state();
+await wait(600);
+await shot('live-90-result');
+console.log('라운드', roundsSeen.filter((r) => r > 0).join(','));
+console.log('행동', acts);
+console.log('종료', end?.phase, 'R' + end?.round, end?.endedReason, '우승', end?.winnerIds?.length);
+console.log('콘솔 오류', errors.length, errors.slice(0, 5));
 await b.close();
-if (!resultVisible || errors.length) process.exitCode = 1;
+if (end?.phase !== 'finished') process.exit(1);

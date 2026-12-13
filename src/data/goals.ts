@@ -21,13 +21,17 @@ export interface GoalDef {
   done: (p: Player) => boolean;
 }
 
+/**
+ * 비밀 목표 — 시작 시 2개 중 1개 선택, 게임 종료 시 달성하면 ⭐+3.
+ * v5: 제재가 사라져 평화주의자는 '배신 없이 계약 2회 수주'로 바뀌었다.
+ */
 export const GOALS: GoalDef[] = [
   {
     id: 'economy',
     label: '경제 대국',
     hint: '게임 종료 시 자금 25 이상 보유',
     bonus: 3,
-    exclude: ['US'],
+    exclude: ['US', 'CN'],
     done: (p) => p.res.money >= 25,
   },
   {
@@ -65,10 +69,10 @@ export const GOALS: GoalDef[] = [
   {
     id: 'peacemaker',
     label: '평화주의자',
-    hint: '제재 없이 국제 계약 2회 수주',
+    hint: '배신 없이 국제 계약 2회 수주',
     bonus: 3,
     exclude: [],
-    done: (p) => p.stats.contracts >= 2 && p.stats.sanctions === 0,
+    done: (p) => p.stats.contracts >= 2 && p.stats.betrayals === 0,
   },
   {
     id: 'techPower',

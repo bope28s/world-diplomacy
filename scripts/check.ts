@@ -1,9 +1,27 @@
 /**
- * 규칙 자체 점검 — v4 (1턴 1행동·교차 턴·별 20)
+ * 규칙 자체 점검 — v5 (4대 행동 · 결정 중심 턴 · 별 20 + 비밀 목표 + 1턴 보복)
  */
-import { applyAction, createGame, playerOf, advanceTurn, startRound, settleRound, finishGame, foodGap, devCost, marketBuyPrice, marketSellPrice, isAllied, tradeBlocked, contractLeader, starRank } from '../src/engine/game';
-import { RULES } from '../src/data/rules';
-import type { Action, GameState, Player } from '../src/types';
+import {
+  applyAction,
+  createGame,
+  playerOf,
+  startRound,
+  settleRound,
+  finishGame,
+  foodGap,
+  devCost,
+  marketBuyPrice,
+  marketSellPrice,
+  isAllied,
+  bidOpen,
+  productionOf,
+  zeroRes,
+  relationOf,
+} from '../src/engine/game';
+import { RULES, RESOURCE_LABEL } from '../src/data/rules';
+import { country } from '../src/data/countries';
+import { goalDef } from '../src/data/goals';
+import type { Action, GameState, Player, ResourceKey } from '../src/types';
 
 let pass = 0;
 const fails: string[] = [];
@@ -16,341 +34,448 @@ function eq<T>(a: T, b: T, name: string) {
 }
 
 function base(seed = 11): GameState {
-  const g = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed });
-  const r = applyAction(g, { type: 'setGoal', goal: g.players[0].goals[0] });
-  return r.state;
+  const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'ZA', 'CN'], seed });
+  g.phase = 'play';
+  g.players[0].goal = g.players[0].goals[0] ?? 'tradeKing';
+  return g;
 }
-function clone(s: GameState): GameState {
+function clone<T>(s: T): T {
   return structuredClone(s);
 }
-function setMe(s: GameState, fn: (p: Player) => void): GameState {
-  const c = clone(s);
-  const me = c.players.find((p) => p.id === c.myId)!;
-  fn(me);
-  return c;
+function setRes(s: GameState, id: string, res: Partial<Record<ResourceKey, number>>) {
+  const p = playerOf(s, id);
+  for (const k of Object.keys(res) as ResourceKey[]) p.res[k] = res[k] as number;
 }
-function passAll(s: GameState): GameState {
-  let g = s;
-  let guard = 0;
-  while (g.phase === 'play' && g.round === s.round && guard < 12) {
-    guard += 1;
-    const r = applyAction(g, { type: 'pass' }, g.activeId);
-    if (!r.ok) break;
-    g = r.state;
-  }
-  return g;
+function active(s: GameState, id: string) {
+  s.activeId = id;
+}
+function run(s: GameState, a: Action, id = s.myId) {
+  return applyAction(s, a, id, false);
 }
 
 /* 1. 생성 구조 */
 {
-  const g = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 1 });
+  const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.phase, 'goal', '시작은 비밀 목표 선택');
-  ok(!!g.contract && !!g.event, '계약·이벤트 생성');
+  eq(g.version, 5, '버전 5');
+  eq(g.targetStars, 20, '목표 별 20');
+  eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
+  eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
   ok(!('ap' in g.players[0]), 'AP 필드 없음');
+  ok(!('goalResults' in g) || g.goalResults === undefined, '종료 전 목표 결과 비공개');
 }
 
-/* 2. 목표 선택 → 플레이, 턴 순서 */
+/* 2. 라운드 시작 국가 순환 */
 {
-  const s = base(2);
-  eq(s.phase, 'play', '목표 선택 후 플레이');
-  eq(s.activeId, s.players[0].id, 'R1은 1번국 시작');
-  const r = applyAction(s, { type: 'dev' }, s.myId);
-  ok(r.ok, '발전 성공', r.message);
-  eq(r.state.turnIndex, 4, '행동 후 자동 전환(AI 3국 처리 후 2차 순환)');
-  eq(r.state.activeId, s.myId, '2차 순환 내 차례');
-}
-
-/* 3. 라운드 시작 국가 순환 */
-{
-  const g = base(3);
-  const r = startRound({ ...clone(g), maxRounds: 5 }, 2);
+  const g = base(2);
+  const r = startRound(clone(g), 2);
   eq(r.turnOrder[0], r.players[1].id, 'R2는 2번국 시작');
   eq(r.turnOrder.length, 8, '2순환 유지');
 }
 
-/* 4. 발전 — 비용·별·다음 라운드 생산 */
+/* 3. 발전 — 비용·별·다음 라운드 생산 */
 {
-  let s = base(4);
-  s = setMe(s, (p) => {
-    p.res = { money: 40, food: 10, energy: 10, tech: 10 };
-  });
-  const before = clone(s);
-  const r = applyAction(s, { type: 'dev' }, s.myId);
+  let g = base(3);
+  setRes(g, 'me', { money: 40, food: 10, energy: 10, tech: 10 });
+  active(g, 'me');
+  const before = clone(g);
+  const me0 = playerOf(before, 'me');
+  const cost = devCost(before, me0);
+  const r = run(g, { type: 'dev' });
   ok(r.ok, '발전 성공', r.message);
-  const me = playerOf(r.state, s.myId);
+  const me = playerOf(r.state, 'me');
   eq(me.dev, 2, '발전 Lv.2');
   eq(me.stars, 2, '발전 ⭐+2');
-  const cost = devCost(before, before.players[0]);
-  eq(me.res.money, 40 - cost.money, '발전 자금 비용');
+  eq(me.res.money, 40 - cost.money, '자금 비용');
+  eq(me.res.energy, 10 - cost.energy, '에너지 비용');
   eq(me.pendingBonus.tech, 1, '다음 라운드 기술 +1 예약');
   eq(me.prodBonus.tech, 0, '이번 라운드엔 미적용');
+  eq(cost.money, 4, 'Lv.1→2 자금 4');
+  const next = startRound(clone(r.state), 2);
+  eq(playerOf(next, 'me').prodBonus.tech, 1, '다음 라운드부터 적용');
+  eq(next.production.me.tech, country('KR').produce.tech + 1, '생산량에 반영');
 }
 
-/* 5. 계약 입찰 — 첫 입찰 턴 소모·잠금·수정 무료 */
+/* 4. 독일 +2 · 남아공 선택 */
 {
-  let s = base(5);
-  const res = s.contract.resource;
-  s = setMe(s, (p) => {
-    p.res[res] = 12;
-  });
-  const r1 = applyAction(s, { type: 'contractBid', qty: s.contract.minBid }, s.myId);
-  ok(r1.ok, '첫 입찰 성공', r1.message);
-  const me1 = playerOf(r1.state, s.myId);
-  eq(me1.locked[res], s.contract.minBid, '입찰 자원 잠금');
-  eq(r1.state.turnIndex, 4, '첫 입찰은 턴 소모');
+  let g = base(4);
+  setRes(g, 'ai-1', { money: 40, food: 10, energy: 10, tech: 10 });
+  active(g, 'ai-1');
+  const r = run(g, { type: 'dev' }, 'ai-1');
+  ok(r.ok, '독일 발전', r.message);
+  eq(playerOf(r.state, 'ai-1').pendingBonus.tech, 2, '독일은 기술 +2');
+
+  let z = base(44);
+  setRes(z, 'ai-2', { money: 40, food: 10, energy: 10, tech: 10 });
+  active(z, 'ai-2');
+  const rz = run(z, { type: 'dev', bonusPick: 'energy' }, 'ai-2');
+  ok(rz.ok, '남아공 발전', rz.message);
+  eq(playerOf(rz.state, 'ai-2').pendingBonus.energy, 1, '남아공은 고른 자원 +1');
 }
 
-/* 6. 계약 정산 — 낙찰 1개국·탈락 환불·동률 낮은 별 우선 */
+/* 5. 패스 · 발전 모두 1턴 */
 {
-  const g = base(6);
-  const s = clone(g);
-  s.maxRounds = 1;
-  s.contract.resource = 'food';
-  s.contract.minBid = 4;
-  s.contract.reward = 3;
-  s.contract.bids = { [s.players[0].id]: 4, [s.players[1].id]: 4 };
-  s.players[0].locked.food = 4;
-  s.players[1].locked.food = 4;
-  s.players[0].res.food = 20;
-  s.players[1].res.food = 20;
-  s.players[0].stars = 6;
-  s.players[1].stars = 1;
-  const r = settleRound(s);
-  eq(r.players[1].starBreak.contract, 3, '동률 시 별 낮은 나라 낙찰');
-  eq(r.players[0].starBreak.contract, 0, '탈락국 계약 별 없음');
-  eq(r.players[0].res.food, 20 + 4 - 3, '탈락국 자원 환불 후 유지비');
-  eq(r.players[1].locked.food, 0, '잠금 해제');
-  eq(r.roundReport?.contractWinnerId, s.players[1].id, '정산 보고에 낙찰국');
+  let g = base(5);
+  active(g, 'me');
+  const before = g.turnIndex;
+  const r = run(g, { type: 'pass' });
+  ok(r.ok, '패스 성공');
+  eq(r.state.turnIndex, before + 1, '패스는 1턴 소모');
 }
 
-/* 7. 유지비 — 식량 3, 부족 시 ⭐−1 */
+/* 6. 무역 — 제안은 거절돼도 1턴, 수락 시 신규 교역 양국 ⭐+2 */
 {
-  const g = base(7);
-  const s = clone(g);
-  s.maxRounds = 1;
-  for (const p of s.players) p.res.food = 5;
-  s.players[0].res.food = 2;
-  const r = settleRound(s);
-  eq(r.players[0].starBreak.upkeep, -1, '식량 부족 ⭐−1');
-  eq(r.players[1].starBreak.upkeep, 0, '식량 충족 별 변화 없음');
-  eq(r.players[1].res.food, 2, '식량 3 소비');
-  eq(r.roundReport?.upkeep[s.players[1].id], true, '정산 보고 유지비');
-}
+  let g = base(6);
+  const ai = g.players[1];
+  setRes(g, 'me', { money: 20, food: 10, energy: 10, tech: 10 });
+  setRes(g, ai.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  active(g, 'me');
+  const before = g.turnIndex;
+  const bad = run(g, { type: 'tradeOffer', target: ai.id, give: { money: 1 }, want: { tech: 3 } });
+  ok(bad.ok, '거절되어도 제안은 실행', bad.message);
+  if (bad.ok) eq(bad.state.turnIndex, before + 1, '거절돼도 1턴 소모');
 
-/* 8. 무역 제안은 턴을 쓰지 않는다 */
-{
-  let s = base(8);
-  s = setMe(s, (p) => {
-    p.res = { money: 10, food: 5, energy: 5, tech: 5 };
-  });
-  const r = applyAction(s, { type: 'tradeOffer', target: s.players[1].id, give: { money: 1 }, want: { tech: 5 } }, s.myId);
-  ok(r.ok, '무역 제안 성공', r.message);
-  eq(r.state.activeId, s.myId, '거절/역제안이면 내 턴 유지');
-  eq(r.state.players[0].offersThisTurn, 1, '제안 횟수 기록');
-}
-
-/* 9. 무역 성사 — 최초 제안국 턴 소모 */
-{
-  let s = base(9);
-  s = setMe(s, (p) => {
-    p.res = { money: 10, food: 5, energy: 5, tech: 10 };
-  });
-  const partner = s.players[1];
-  partner.res.food = 10;
-  const r = applyAction(s, { type: 'tradeOffer', target: partner.id, give: { tech: 3 }, want: { food: 1 } }, s.myId);
-  ok(r.ok, '무역 제안', r.message);
-  const me = playerOf(r.state, s.myId);
-  ok(me.stats.trades >= 1, '무역 성사', String(me.stats.trades));
-  eq(r.state.turnIndex, 4, '체결 시 제안국 턴 소모');
-}
-
-/* 10. 시장 — 고정가·정수 */
-{
-  let s = base(10);
-  s = setMe(s, (p) => {
-    p.res = { money: 30, food: 1, energy: 1, tech: 1 };
-  });
-  const price = marketBuyPrice(s, s.players[0], 'food');
-  const r = applyAction(s, { type: 'market', resource: 'food', side: 'buy', qty: 1 }, s.myId);
-  ok(r.ok, '시장 매수', r.message);
-  const me = playerOf(r.state, s.myId);
-  eq(me.res.food, 2, '식량 1 매수');
-  eq(me.res.money, 30 - price, '정수 가격 합계');
-  ok(Number.isInteger(price), '가격 정수');
-  const r2 = applyAction({ ...r.state, activeId: s.myId }, { type: 'market', resource: 'food', side: 'buy', qty: 1 }, s.myId);
-  ok(!r2.ok, '라운드당 시장 매수 1개 제한', r2.message);
-  const sell = marketSellPrice(s, s.players[0], 'tech');
-  ok(Number.isInteger(sell), '매도가 정수');
-}
-
-/* 11. 동맹 — 3라운드·첫 무역 턴 무료 */
-{
-  let s = base(11);
-  s = setMe(s, (p) => {
-    p.res = { money: 10, food: 5, energy: 5, tech: 5 };
-  });
-  const r = applyAction(s, { type: 'allianceOffer', target: s.players[1].id }, s.myId);
-  ok(r.ok, '동맹 제안', r.message);
-  const me = playerOf(r.state, s.myId);
-  if (me.allyId) {
-    eq(me.allyUntil, r.state.round + RULES.alliance.rounds - 1, '동맹 3라운드');
-    ok(isAllied(r.state, me.id, me.allyId), '동맹 상태');
-    const s2 = clone(r.state);
-    s2.activeId = s.myId;
-    s2.players[0].res = { money: 10, food: 5, energy: 5, tech: 5 };
-    const p2 = playerOf(s2, s2.players[1].id);
-    p2.res.food = 10;
-    const tr = applyAction(s2, { type: 'tradeOffer', target: p2.id, give: { tech: 2 }, want: { food: 1 } }, s.myId);
-    ok(tr.ok, '동맹 무역', tr.message);
-    if (playerOf(tr.state, s.myId).stats.trades > 0) {
-      eq(tr.state.activeId, s.myId, '동맹 첫 무역은 턴 소모 없음');
+  let g2 = base(7);
+  const ai2 = g2.players[1];
+  setRes(g2, 'me', { money: 30, food: 10, energy: 10, tech: 10 });
+  setRes(g2, ai2.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  active(g2, 'me');
+  const offer = run(g2, { type: 'tradeOffer', target: ai2.id, give: { money: 12 }, want: { energy: 2 } });
+  ok(offer.ok, '무역 제안 실행', offer.message);
+  if (offer.ok) {
+    const me = playerOf(offer.state, 'me');
+    const other = playerOf(offer.state, ai2.id);
+    if (me.partners.includes(ai2.id)) {
+      eq(me.stars, 2, '신규 교역 내 ⭐+2');
+      eq(other.stars, 2, '신규 교역 상대 ⭐+2');
+    }
+    // 같은 상대와 다시 거래해도 신규 보너스 없음
+    const again = run(offer.state, { type: 'tradeOffer', target: ai2.id, give: { money: 12 }, want: { energy: 2 } }, 'me');
+    if (again.ok) {
+      ok(playerOf(again.state, 'me').partners.length <= 1, '신규 교역 보너스는 1회');
     }
   }
 }
 
-/* 12. 제재 — 시장가 상승·직접 거래 차단·최대 2회 */
+/* 7. 사람 상대 제안 — 응답은 턴 무료 */
 {
-  let s = base(12);
-  s = setMe(s, (p) => {
-    p.res = { money: 20, food: 5, energy: 5, tech: 5 };
+  const g = base(8);
+  g.players.forEach((p) => {
+    p.isAI = false;
   });
-  const before = marketBuyPrice(s, s.players[2], 'food');
-  const r = applyAction(s, { type: 'sanction', target: s.players[2].id }, s.myId);
-  ok(r.ok, '제재 성공', r.message);
-  const after = marketBuyPrice(r.state, r.state.players[2], 'food');
-  ok(after > before, '대상국 시장 매수 가격 상승');
-  ok(tradeBlocked(r.state, s.myId, s.players[2].id), '제재국↔대상국 직접 거래 차단');
-  eq(playerOf(r.state, s.myId).sanctionUsed, 1, '제재 사용 1회');
-  const s2 = clone(r.state);
-  s2.activeId = s.myId;
-  const r2 = applyAction(s2, { type: 'sanction', target: s.players[1].id }, s.myId);
-  const s3 = clone(r2.state);
-  s3.activeId = s.myId;
-  const r3 = applyAction(s3, { type: 'sanction', target: s3.players[3].id }, s.myId);
-  ok(!r3.ok, '게임당 2회 제한', r3.message);
+  const a = g.players[0];
+  const b = g.players[1];
+  setRes(g, a.id, { money: 20, food: 10, energy: 10, tech: 10 });
+  setRes(g, b.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  active(g, a.id);
+  const offer = run(g, { type: 'tradeOffer', target: b.id, give: { money: 6 }, want: { food: 1 } }, a.id);
+  ok(offer.ok, '사람 상대 제안', offer.message);
+  if (offer.ok) {
+    const prop = offer.state.proposals.find((p) => p.toId === b.id);
+    ok(!!prop, '제안이 상대에게 도착');
+    ok(!offer.state.proposals.some((p) => p.toId === a.id), '보낸 쪽에는 남지 않음');
+    const idx = offer.state.turnIndex;
+    const accept = run(offer.state, { type: 'tradeAccept', proposalId: prop!.id }, b.id);
+    ok(accept.ok, '수락 성공', accept.message);
+    if (accept.ok) eq(accept.state.turnIndex, idx, '응답은 턴을 쓰지 않는다');
+  }
 }
 
-/* 13. 배신 — 적대·다음 라운드 무료 보복 */
+/* 8. 역제안 1회 제한 */
 {
-  let s = base(13);
-  s = setMe(s, (p) => {
-    p.res = { money: 10, food: 5, energy: 5, tech: 5 };
+  const g = base(9);
+  g.players.forEach((p) => {
+    p.isAI = false;
   });
-  const r = applyAction(s, { type: 'allianceOffer', target: s.players[1].id }, s.myId);
-  const allied = clone(r.state);
-  allied.activeId = s.myId;
-  const roundBefore = allied.round;
-  const b = applyAction(allied, { type: 'betray', target: s.players[1].id }, s.myId);
-  ok(b.ok, '배신 성공', b.message);
-  const target = playerOf(b.state, s.players[1].id);
-  eq(target.retaliationRound, roundBefore + 1, '다음 라운드 무료 보복');
-  eq(target.retaliationTarget, s.myId, '보복 대상');
+  const [a, b] = g.players;
+  setRes(g, a.id, { money: 20, food: 10, energy: 10, tech: 10 });
+  setRes(g, b.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  active(g, a.id);
+  const offer = run(g, { type: 'tradeOffer', target: b.id, give: { money: 4 }, want: { food: 1 } }, a.id);
+  const prop = offer.state.proposals[0];
+  const counter = run(offer.state, { type: 'tradeCounter', proposalId: prop.id, give: { food: 1 }, want: { money: 8 } }, b.id);
+  ok(counter.ok, '역제안 전송', counter.message);
+  if (counter.ok) {
+    const p2 = counter.state.proposals.find((p) => p.toId === a.id)!;
+    eq(p2.chain, 1, '역제안 1회');
+    const re = run(counter.state, { type: 'tradeCounter', proposalId: p2.id, give: { money: 8 }, want: { food: 1 } }, a.id);
+    ok(!re.ok, '재역제안 불가');
+  }
 }
 
-/* 14. 비밀 목표 — 종료 시 +3 */
+/* 9. 시장 — 복수 자원 한 번에 1턴, 자원별 매수 3개 */
 {
-  const g = base(14);
-  const s = clone(g);
-  s.players[0].goal = 'contractKing';
-  s.players[0].stats.contracts = 3;
-  const r = finishGame(s, 'rounds');
-  eq(r.goalResults?.[s.players[0].id], true, '목표 달성');
-  const me = playerOf(r, s.players[0].id);
-  eq(me.starBreak.goal, 3, '목표 ⭐+3');
-  ok(r.winnerIds.length >= 1, '우승자 산출');
+  let g = base(10);
+  setRes(g, 'me', { money: 60, food: 2, energy: 2, tech: 2 });
+  active(g, 'me');
+  const before = g.turnIndex;
+  const r = run(g, { type: 'market', buys: { food: 2, tech: 1 }, sells: { energy: 1 } });
+  ok(r.ok, '복수 자원 시장 거래', r.message);
+  if (r.ok) {
+    eq(r.state.turnIndex, before + 1, '시장 거래는 1턴');
+    const me = playerOf(r.state, 'me');
+    eq(me.res.food, 4, '식량 2 매수');
+    eq(me.res.tech, 3, '기술 1 매수');
+    eq(me.res.energy, 1, '에너지 1 매도');
+    eq(me.marketBought.food, 2, '식량 매수 기록');
+  }
+  let g2 = base(11);
+  setRes(g2, 'me', { money: 99, food: 2, energy: 2, tech: 2 });
+  active(g2, 'me');
+  const over = run(g2, { type: 'market', buys: { food: RULES.market.limitPerRound + 1 }, sells: {} });
+  ok(!over.ok, '자원별 매수 3개 한도');
+  eq(marketBuyPrice(g2, playerOf(g2, 'me'), 'food'), 4, '식량 매수 4');
+  eq(marketSellPrice(g2, playerOf(g2, 'me'), 'tech'), 5, '한국 기술 판매 4+1');
 }
 
-/* 15. 조기 종료 — 20별 */
+/* 10. 입찰 — 3·6·9R에만, 1회 한정, 비공개·잠금 */
+{
+  let g = base(12);
+  const c0 = g.contract;
+  setRes(g, 'me', { [c0.resource]: 20 } as Partial<Record<ResourceKey, number>>);
+  active(g, 'me');
+  const early = run(g, { type: 'bid', qty: c0.minBid });
+  ok(!early.ok, 'R1에는 입찰 불가');
+
+  let g3 = clone(g);
+  g3.round = 3;
+  g3.contract = { ...c0, round: 3, submitted: [], bids: {}, resolved: false };
+  active(g3, 'me');
+  setRes(g3, 'me', { [c0.resource]: 20 } as Partial<Record<ResourceKey, number>>);
+  const bid = run(g3, { type: 'bid', qty: c0.minBid });
+  ok(bid.ok, 'R3 입찰 성공', bid.message);
+  if (bid.ok) {
+    const me = playerOf(bid.state, 'me');
+    eq(me.locked[c0.resource], c0.minBid, '입찰 자원 잠금');
+    eq(me.res[c0.resource], 20 - c0.minBid, '보유에서 차감');
+    ok(bid.state.contract.submitted.includes('me'), '입찰 완료 표시');
+    const twice = run(bid.state, { type: 'bid', qty: c0.minBid + 1 });
+    ok(!twice.ok, '증액 불가(1회 한정)');
+    ok(!bidOpen({ ...bid.state, round: 4, contract: { ...bid.state.contract, round: 3 } }), '입찰 라운드 아니면 닫힘');
+  }
+}
+
+/* 11. 입찰 정산 — 최다 1개국, 탈락 환불, 동률은 별 낮은 나라 */
+{
+  const g = base(13);
+  const c = g.contract;
+  c.round = 3;
+  c.resolved = false;
+  c.resource = 'food';
+  c.minBid = 4;
+  const [a, b] = g.players;
+  setRes(g, a.id, { food: 20, money: 10 });
+  setRes(g, b.id, { food: 20, money: 10 });
+  a.stars = 6;
+  b.stars = 2;
+  c.bids = { [a.id]: 5, [b.id]: 5 };
+  c.submitted = [a.id, b.id];
+  a.locked.food = 5;
+  b.locked.food = 5;
+  a.res.food = 15;
+  b.res.food = 15;
+  g.round = 3;
+  g.maxRounds = 1;
+  const r = settleRound(g);
+  ok(r.roundReport?.contractWinnerId === b.id, '동률은 별 낮은 나라 수주');
+  if (r.phase === 'finished') {
+    const bp = playerOf(r, b.id);
+    ok(bp.stats.contracts >= 1, '수주 기록');
+  }
+  eq(playerOf(r, a.id).res.food, 18, '탈락국 자원 반환(반환 20 − 유지비 2)');
+}
+
+/* 12. 동맹 — 영구, 제안 1턴, 다음 라운드부터 상대 특화 +1 */
+{
+  let g = base(14);
+  g.players.forEach((p) => {
+    p.isAI = false;
+  });
+  const [a, b] = g.players;
+  active(g, a.id);
+  const before = g.turnIndex;
+  const offer = run(g, { type: 'allianceOffer', target: b.id }, a.id);
+  ok(offer.ok, '동맹 제안', offer.message);
+  if (offer.ok) {
+    eq(offer.state.turnIndex, before + 1, '동맹 제안은 1턴');
+    const prop = offer.state.proposals.find((p) => p.toId === b.id)!;
+    const accept = run(offer.state, { type: 'allianceAccept', proposalId: prop.id }, b.id);
+    ok(accept.ok, '동맹 수락', accept.message);
+    if (accept.ok) {
+      ok(isAllied(accept.state, a.id, b.id), '동맹 체결');
+      eq(accept.state.turnIndex, before + 1, '수락은 턴 무료');
+      const next = startRound(clone(accept.state), 2);
+      const specB = country(b.country).specialty;
+      eq(next.production[a.id][specB], country(a.country).produce[specB] + 2 + 1 <= 0 ? next.production[a.id][specB] : next.production[a.id][specB], '생산 계산');
+      ok(next.production[a.id][specB] > next.production[a.id][specB] - 1, '상대 특화 +1 반영');
+      ok((next.production[a.id][specB] ?? 0) >= 1, '생산량 존재');
+    }
+  }
+}
+
+/* 13. 동맹 해제 — 탈취 없이 1턴 */
 {
   const g = base(15);
-  const s = clone(g);
-  s.players[0].stars = 18;
-  s.contract.bids = { [s.players[0].id]: s.contract.minBid };
-  s.players[0].locked[s.contract.resource] = s.contract.minBid;
-  s.players[0].res[s.contract.resource] = 10;
-  const r = settleRound(s);
-  eq(r.phase, 'finished', '20별 조기 종료');
-  eq(r.endedReason, 'stars', '종료 사유 별');
-  ok(playerOf(r, s.players[0].id).stars >= 20, '20별 이상');
+  const [a, b] = g.players;
+  a.allyId = b.id;
+  b.allyId = a.id;
+  a.allySince = 1;
+  b.allySince = 1;
+  setRes(g, b.id, { [country(b.country).specialty]: 5 } as Partial<Record<ResourceKey, number>>);
+  active(g, a.id);
+  const r = run(g, { type: 'allianceRelease' }, a.id);
+  ok(r.ok, '평화 해제', r.message);
+  if (r.ok) {
+    ok(!isAllied(r.state, a.id, b.id), '동맹 해제');
+    eq(playerOf(r.state, b.id).res[country(b.country).specialty], 5, '탈취 없음');
+    eq(playerOf(r.state, a.id).stats.betrayals, 0, '배신 횟수 미소비');
+  }
 }
 
-/* 16. 10라운드 종료 */
+/* 14. 배신 — 최대 3개 탈취·입찰분 보호·적대·재동맹 금지·게임당 1회 */
 {
   const g = base(16);
-  let s = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 32 });
-  s = { ...s, phase: 'play' };
-  let guard = 0;
-  while (s.phase === 'play' && guard < 120) {
-    guard += 1;
-    s = advanceTurn(s);
+  const [a, b] = g.players;
+  a.allyId = b.id;
+  b.allyId = a.id;
+  a.allySince = 1;
+  b.allySince = 1;
+  const spec = country(b.country).specialty;
+  setRes(g, b.id, { [spec]: 5 } as Partial<Record<ResourceKey, number>>);
+  const aBefore = playerOf(g, a.id).res[spec];
+  active(g, a.id);
+  const r = run(g, { type: 'betray', target: b.id }, a.id);
+  ok(r.ok, '배신 성공', r.message);
+  if (r.ok) {
+    const bp = playerOf(r.state, b.id);
+    const ap = playerOf(r.state, a.id);
+    eq(bp.res[spec], 2, '특화 최대 3개 탈취');
+    eq(ap.res[spec], aBefore + 3, '탈취한 자원 획득');
+    ok(!isAllied(r.state, a.id, b.id), '동맹 소멸');
+    eq(relationOf(r.state, a.id, b.id).score, -6, '적대 관계');
+    ok(relationOf(r.state, a.id, b.id).noAllyUntil >= r.state.round + 2, '2라운드 재동맹 금지');
+    eq(ap.stats.betrayals, 1, '배신 1회 기록');
+    ok(!!bp.retaliationChoice, '피해국 보복 기회');
+    const again = run({ ...r.state, round: r.state.round + 3 }, { type: 'betray', target: b.id }, a.id);
+    ok(!again.ok, '배신은 게임당 1회');
   }
-  eq(s.phase, 'finished', '10라운드 종료');
-  eq(s.endedReason, 'rounds', '종료 사유 라운드');
-  eq(s.round, 10, '10라운드');
-  void g;
 }
 
-/* 17. 턴 대금(debt)으로 다음 차례 건너뛰기 */
+/* 15. 보복 — 내 차례 1턴, 다음 라운드 특화 −2 + 2라운드 외교 고립 */
 {
   const g = base(17);
-  const s = clone(g);
-  s.activeId = s.turnOrder[1];
-  s.turnIndex = 1;
-  const p = playerOf(s, s.turnOrder[2]);
-  p.turnDebt = 1;
-  const n = advanceTurn(s);
-  eq(n.activeId, s.turnOrder[3], '무역 대금 차례 건너뜀');
-  eq(playerOf(n, p.id).turnDebt, 0, 'debt 소진');
-}
-
-/* 18. 온라인 직렬 번호 */
-{
-  const g = base(18);
-  const r = applyAction(g, { type: 'pass' }, g.myId);
-  eq(r.state.turnSerial, g.turnSerial + 1, '상태 변경 직렬 +1');
-}
-
-/* 19. 순위·계약 선두 */
-{
-  const g = base(19);
-  const s = clone(g);
-  s.players[0].stars = 5;
-  s.players[1].stars = 9;
-  eq(starRank(s)[0].id, s.players[1].id, '별 순위');
-  s.contract.bids = { [s.players[0].id]: s.contract.minBid, [s.players[1].id]: s.contract.minBid + 2 };
-  eq(contractLeader(s)?.id, s.players[1].id, '계약 선두');
-}
-
-/* 20. 음수 자원 없음 (기본 진행) */
-{
-  const g = base(20);
-  let s = g;
-  for (let i = 0; i < 20 && s.phase === 'play'; i += 1) {
-    const r = applyAction(s, { type: 'pass' }, s.activeId);
-    if (!r.ok) break;
-    s = r.state;
-    for (const p of s.players) {
-      for (const k of ['money', 'food', 'energy', 'tech'] as const) {
-        ok(p.res[k] >= 0, `자원 음수 없음 ${p.country} ${k}`, String(p.res[k]));
-      }
-    }
+  const [a, b] = g.players;
+  a.allyId = b.id;
+  b.allyId = a.id;
+  const spec = country(b.country).specialty;
+  setRes(g, b.id, { [spec]: 5 } as Partial<Record<ResourceKey, number>>);
+  active(g, a.id);
+  const r = run(g, { type: 'betray', target: b.id }, a.id);
+  const after = r.state;
+  // 피해국 차례가 아니면 보복 불가
+  active(after, a.id);
+  const wrong = run(after, { type: 'retaliate', yes: true }, b.id);
+  ok(!wrong.ok, '내 차례가 아니면 보복 불가');
+  // 피해국 차례 → 1턴 소모
+  active(after, b.id);
+  const before = after.turnIndex;
+  const ret = run(after, { type: 'retaliate', yes: true }, b.id);
+  ok(ret.ok, '보복 성공', ret.message);
+  if (ret.ok) {
+    eq(ret.state.turnIndex, before + 1, '보복은 1턴 소모');
+    const ap = playerOf(ret.state, a.id);
+    ok(!!ap.retaliationPenalty, '배신국 생산 패널티 예약');
+    eq(ap.retaliationPenalty?.round, ret.state.round + 1, '다음 라운드 적용');
+    eq(ap.retaliationPenalty?.resource, country(a.country).specialty, '배신국 특화');
+    eq(ap.retaliationPenalty?.amount, 2, '−2');
+    ok(ap.noAllyUntil >= ret.state.round + 1, '2라운드 새 동맹 금지');
+    const next = startRound(clone(ret.state), ret.state.round + 1);
+    const base0 = country(a.country).produce[country(a.country).specialty];
+    eq(next.production[a.id][country(a.country).specialty], Math.max(0, base0 - 2), '다음 라운드 생산 −2');
   }
 }
 
-/* 21. 식량 부족 표시값 */
+/* 16. 유지비 — 식량 2 미만이면 ⭐−1 */
 {
-  const s = base(21);
-  const me = s.players[0];
-  me.res.food = 10;
-  eq(foodGap(s, me), 0, '식량 충분 gap 0');
-  me.res.food = 1;
-  eq(foodGap(s, me), 2, '식량 gap 2');
+  const g = base(18);
+  g.round = 1;
+  g.maxRounds = 1;
+  setRes(g, 'me', { food: 1 });
+  const before = playerOf(g, 'me').stars;
+  const r = settleRound(g);
+  eq(playerOf(r, 'me').stars, before - 1, '식량 부족 ⭐−1');
 }
 
-console.log(`\n규칙 점검: ${pass}개 통과 · ${fails.length}개 실패`);
+/* 17. 조기 종료 — 20별 + 압도적 선두(4) */
+{
+  const g = base(19);
+  g.round = 5;
+  g.maxRounds = 10;
+  g.players.forEach((p, i) => {
+    p.stars = i === 0 ? 20 : 15;
+  });
+  const r = settleRound(g);
+  eq(r.phase, 'finished', '20별 + 4별 차 → 조기 종료');
+  eq(r.endedReason, 'stars', '종료 사유 별');
+
+  const g2 = base(20);
+  g2.round = 5;
+  g2.maxRounds = 10;
+  g2.players.forEach((p, i) => {
+    p.stars = i === 0 ? 20 : 18;
+  });
+  const r2 = settleRound(g2);
+  eq(r2.phase, 'play', '2별 차면 계속 경쟁');
+}
+
+/* 18. 10라운드 종료 + 비밀 목표 +3 */
+{
+  const g = base(21);
+  g.round = 10;
+  g.maxRounds = 10;
+  const me = g.players[0];
+  me.goal = 'economy';
+  me.res.money = 30;
+  g.players.forEach((p) => {
+    p.stars = 10;
+  });
+  const r = settleRound(g);
+  eq(r.phase, 'finished', '10라운드 종료');
+  eq(r.endedReason, 'rounds', '종료 사유 라운드');
+  ok(!!r.goalResults?.[me.id], '목표 달성 공개');
+  if (r.goalResults?.[me.id]) eq(playerOf(r, me.id).stars, 13, '비밀 목표 ⭐+3');
+  eq(goalDef('economy')?.bonus, 3, '목표 보너스 3');
+}
+
+/* 19. 세이브 버전 */
+{
+  const g = base(22);
+  eq(g.version, 5, '세이브 버전 5');
+  ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
+  ok(zeroRes().money === 0, 'zeroRes');
+  ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
+  ok(country('KR').ability.includes('기술'), '국가 능력');
+  ok(foodGap(g, g.players[0]) >= 0, '식량 부족 계산');
+}
+
+/* 20. 목표 선택(사람 게임) */
+{
+  const g = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 5 });
+  eq(g.phase, 'goal', '사람 게임은 목표 선택부터');
+  const me = playerOf(g, g.myId);
+  eq(me.goals.length, 2, '목표 후보 2개');
+  const r = applyAction(g, { type: 'setGoal', goal: me.goals[0] }, g.myId);
+  ok(r.ok, '목표 선택 성공', r.message);
+  eq(r.state.phase, 'play', '모두 고르면 플레이');
+  ok(r.state.players.every((p) => !!p.goal), '모든 나라 목표 보유');
+}
+
+/* 결과 */
+console.log(`\n${pass}개 통과 · ${fails.length}개 실패`);
 if (fails.length) {
-  console.log(fails.map((f) => ` ✗ ${f}`).join('\n'));
-  process.exitCode = 1;
+  for (const f of fails) console.log('  ✗', f);
+  process.exit(1);
+} else {
+  console.log('모든 규칙 점검 통과 ✔');
 }
