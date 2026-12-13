@@ -5785,7 +5785,8 @@ button {
   transform: scale(0.96);
 }
 
-/* 내 차례 — 화면 중앙 플래시(1.2초, 클릭 방해 없음) */
+/* 내 차례 — 화면 중앙 플래시(1.2초, 클릭 방해 없음).
+   협상 모달이 떠 있으면 조건을 가리지 않도록 위쪽으로 올린다 */
 .turn-flash {
   position: fixed;
   left: 50%;
@@ -5803,6 +5804,9 @@ button {
   white-space: nowrap;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
   animation: turnFlash 1.2s ease-out both;
+}
+.turn-flash.is-over-sheet {
+  top: 14%;
 }
 @keyframes turnFlash {
   0% {

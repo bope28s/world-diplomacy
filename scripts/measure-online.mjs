@@ -154,6 +154,12 @@ for (const p of [A, B]) {
   }
 }
 // 몇 턴 진행해 계약 예고·조언이 뜨는 상태로
+await A.evaluate(() => {
+  window.__flashSeen = 0;
+  new MutationObserver(() => {
+    if (document.querySelector('.turn-flash')) window.__flashSeen += 1;
+  }).observe(document.body, { childList: true, subtree: true });
+});
 for (let i = 0; i < 8; i += 1) {
   for (const p of [A, B]) {
     const rej = p.locator('.overlay[aria-label*="협상"] .btn-quiet', { hasText: '거절' });
@@ -178,6 +184,7 @@ for (const [tag, p] of [
   const m = await measure(p);
   report(tag, m);
   await p.screenshot({ path: `${OUT}/${tag}-${w}x${h}.png` });
+  console.log('  flashSeen(A)', await A.evaluate(() => window.__flashSeen ?? 0));
   if (await p.locator('.bt-room').count()) {
     const chip = await p.evaluate(() => {
       const el = document.querySelector('.bt-room');

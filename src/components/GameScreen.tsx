@@ -447,7 +447,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </div>
 
         {turnFlash !== null && (
-          <div className="turn-flash" role="status" aria-live="polite">
+          <div className={`turn-flash ${game.pendingDeal ? 'is-over-sheet' : ''}`} role="status" aria-live="polite">
             ⚡ 내 차례입니다! ({turnFlash}/2)
           </div>
         )}

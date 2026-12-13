@@ -69,6 +69,7 @@ for (let i = 0; i < 14 && !captured; i += 1) {
         const r = el.getBoundingClientRect();
         return {
           text: el.textContent?.trim(),
+          cls: el.className,
           rect: { x: +r.x.toFixed(1), y: +r.y.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) },
           pe: getComputedStyle(el).pointerEvents,
           z: getComputedStyle(el).zIndex,
