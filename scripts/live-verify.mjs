@@ -34,6 +34,15 @@ const closeSheet = async () => {
     await wait(200);
   }
 };
+/** 3·6·9R 입찰 결과 모달 — [확인]으로 닫고 진행 */
+const dismissBidResult = async () => {
+  const btn = p.locator('.overlay[aria-label$="입찰 결과"] .btn-primary');
+  if (await btn.count()) {
+    await btn.first().click().catch(() => {});
+    console.log('입찰 결과 모달 확인');
+    await wait(300);
+  }
+};
 
 await p.goto(URL, { waitUntil: 'networkidle' });
 await p.evaluate(() => {
@@ -61,6 +70,7 @@ let acts = 0;
 while (guard < 160) {
   guard += 1;
   if (await p.locator('.result').count()) break;
+  await dismissBidResult();
   const s = await state();
   if (!s) {
     await wait(250);
@@ -82,6 +92,7 @@ while (guard < 160) {
       await shot(`live-round-${s.round}`);
     }
   }
+  await dismissBidResult();
   if (s.activeId !== s.myId) {
     await wait(200);
     continue;
@@ -98,6 +109,7 @@ while (guard < 160) {
       await btn.first().click();
       acts += 1;
       await wait(900);
+      await dismissBidResult();
       if (await p.locator('.overlay').count()) await closeSheet();
       continue;
     }
@@ -113,6 +125,7 @@ while (guard < 160) {
       await go.first().click();
       acts += 1;
       await wait(700);
+      await dismissBidResult();
       continue;
     }
     await closeSheet();
