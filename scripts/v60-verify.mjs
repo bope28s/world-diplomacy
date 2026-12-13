@@ -263,6 +263,28 @@ const advanceToA = async (tries = 30) => {
   return await isMine(A);
 };
 
+const SB_URL = 'https://ushboobehhbdkxbqhygx.supabase.co';
+const SB_KEY = 'sb_publishable_dkjZaM0hOELQhgvkndECBQ_1G3uuNYF';
+/** 방의 정본 상태(서버 저장분) — 두 기기 화면이 아니라 저장된 게임 상태로 확인 */
+const roomState = async (c) => {
+  const res = await fetch(`${SB_URL}/rest/v1/diplomacy_rooms?code=eq.${c}&select=state`, {
+    headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
+  });
+  const rows = await res.json();
+  return rows?.[0]?.state ?? null;
+};
+const sumRoom = (room) => {
+  const g = room?.game;
+  if (!g) return null;
+  return {
+    round: g.round,
+    turnIndex: g.turnIndex,
+    pending: g.pendingDeal ? { from: g.pendingDeal.fromId, to: g.pendingDeal.toId, chain: g.pendingDeal.chain } : null,
+    proposals: g.proposals.length,
+    players: g.players.map((p) => ({ id: p.id, res: p.res, stars: p.stars, trades: p.stats.trades, ally: p.allyId })),
+  };
+};
+
 const A = await make();
 await goOnline(A, '한국');
 await A.getByRole('button', { name: /새 방 만들기/ }).click();
@@ -402,6 +424,17 @@ if (got) {
   await shot(A, 'v6-100-online-alliance-done');
 }
 
+const room = await roomState(code);
+console.log('저장된 방 상태', JSON.stringify(sumRoom(room)));
+console.log(
+  '검증',
+  JSON.stringify({
+    pendingCleared: room?.game?.pendingDeal === null,
+    proposalsEmpty: room?.game?.proposals.length === 0,
+    tradeRecorded: room?.game?.players.every((p) => p.stats.trades === 0) === false,
+    alliance: room?.game?.players.filter((p) => p.allyId).length,
+  }),
+);
 const inbox = await A.locator('.bt-offer, .inbox').count();
 console.log('편지함 UI 잔재', inbox);
 }
