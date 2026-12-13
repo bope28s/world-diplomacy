@@ -281,8 +281,10 @@ button {
   width: 110px;
   height: 110px;
   border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--cc) 28%, transparent), transparent 70%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--cc) 18%, transparent), transparent 70%);
+  opacity: 0.55;
   pointer-events: none;
+  z-index: 0;
 }
 .country-card:active {
   transform: scale(0.985);
@@ -290,6 +292,10 @@ button {
 .country-card.is-selected {
   border-color: var(--cc);
   box-shadow: 0 6px 16px color-mix(in srgb, var(--cc) 32%, transparent);
+}
+.country-card > * {
+  position: relative;
+  z-index: 1;
 }
 .country-card .cc-top {
   display: flex;
