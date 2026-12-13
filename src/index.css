@@ -218,6 +218,7 @@ button {
 }
 
 .hero-map {
+  flex: 0 0 auto;
   margin-top: 2px;
   border-radius: var(--r-lg);
   overflow: hidden;
