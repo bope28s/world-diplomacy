@@ -109,7 +109,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
   }, [incoming, game.round, autoOfferRound]);
 
   const runAction = (a: Action) => {
-    const result = applyAction({ ...game, activeId: game.myId }, a);
+    const result = applyAction(game, a);
     if (!result.ok) {
       sfx.fail();
       showToast(result.message);
