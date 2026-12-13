@@ -5,6 +5,19 @@
 export const RULES = {
   maxRounds: 10,
   apPerTurn: 2,
+  matchSize: 4,
+
+  /** 행동별 AP 소모 */
+  apCost: {
+    industry: 1,
+    research: 1,
+    market: 1,
+    trade: 0,
+    alliancePropose: 1,
+    tariff: 1,
+    blockade: 2,
+    aid: 1,
+  },
 
   /** 라운드마다 모든 나라가 받는 기본 생산(국가 생산량에 더해짐) */
   baseProduction: 1,
@@ -35,8 +48,8 @@ export const RULES = {
   /** 관세: 대상 무역 수익 감소, 내 보호무역 수익, 신뢰도 하락 */
   tariff: { trust: -8, myMoney: 2, theirLoss: 2, max: 2 },
 
-  /** 해상 봉쇄: 자금·기술 소모, 1라운드 무역 차단 */
-  blockade: { money: 6, tech: 2, trust: -12, allyDefense: 0.5 },
+  /** 해상 봉쇄: 자금·기술 소모, 1라운드 무역 차단, 게임당 2회 */
+  blockade: { money: 6, tech: 2, trust: -12, allyDefense: 0.5, maxPerGame: 2 },
 
   /** 무역 항로가 열린 두 나라가 매 라운드 받는 수익 */
   routeIncome: 2,
@@ -44,6 +57,19 @@ export const RULES = {
   /** 신뢰도 기본/최대 */
   trustStart: 50,
   trustMax: 100,
+
+  /** 지원 난이도(어린이·초보자) */
+  support: {
+    startMoney: 1.3,
+    costRate: 0.8,
+    bonusEach: 1,
+  },
+
+  /** 다음 라운드 경제 예보 적중률 */
+  forecast: { accuracy: 0.8 },
+
+  /** 국가 간 신뢰도 */
+  pairTrustStart: 50,
 
   /** 세계 안정도 — 관세·봉쇄 남발 시 붕괴, 협력 시 호황 */
   stability: {
@@ -59,6 +85,15 @@ export const RULES = {
     bustAt: 35,
     boomBonus: 4,
     bustPenalty: 4,
+    /** 호황 무역 수익 배율 */
+    boomRoute: 1.2,
+    /** 불황 생산 배율 */
+    bustProduce: 0.75,
+    /** 긴급 정상회담 */
+    emergencyAt: 20,
+    emergencyApprove: 3,
+    emergencyShare: 6,
+    emergencyRestore: 20,
   },
 
   /** 5라운드 세계 정상회담 */

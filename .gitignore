@@ -7,3 +7,5 @@ screens
 .env*.local
 .DS_Store
 *.local
+dist/emoji.ttf
+dist/emoji-mono.woff2

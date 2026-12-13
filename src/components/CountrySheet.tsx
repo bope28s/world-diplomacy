@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { GameState, Player, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL } from '../data/rules';
-import { canPay, isAllied, relationOf, type Action } from '../engine/game';
+import { canPay, isAllied, relationOf, tradeHint, type Action } from '../engine/game';
 import { RelationBadges } from './DomesticSheet';
 import Modal from './Modal';
 import { sfx } from '../audio/sound';
@@ -103,7 +103,7 @@ export default function CountrySheet({ state, me, targetId, onAction, onClose }:
             >
               <span className="oico">🔁</span>
               <span className="omain">
-                <b>무역 협상 · 1AP</b>
+                <b>무역 협상 · 0AP</b>
                 <span>수량을 직접 조절해 자원을 교환하고 항로를 엽니다.</span>
               </span>
               <span className="pgo">›</span>
@@ -154,7 +154,12 @@ export default function CountrySheet({ state, me, targetId, onAction, onClose }:
             <button
               type="button"
               className="option"
-              disabled={apLeft <= 0 || !canPay(me, RULES.blockade)}
+              disabled={
+                apLeft < RULES.apCost.blockade ||
+                !canPay(me, RULES.blockade) ||
+                me.blockadeCount >= RULES.blockade.maxPerGame ||
+                target.blockadeImmuneUntil >= state.round
+              }
               onClick={() => {
                 sfx.select();
                 onAction({ type: 'blockade', target: target.id });
@@ -163,8 +168,11 @@ export default function CountrySheet({ state, me, targetId, onAction, onClose }:
             >
               <span className="oico">🚢</span>
               <span className="omain">
-                <b>해상 봉쇄 · 1AP</b>
-                <span>다음 라운드 무역 차단. 동맹국이 있으면 효과가 줄어듭니다.</span>
+                <b>해상 봉쇄 · 2AP</b>
+                <span>
+                  다음 라운드 무역 차단 · 게임당 {RULES.blockade.maxPerGame}회 중 {me.blockadeCount}회 사용
+                  {target.blockadeImmuneUntil >= state.round ? ' · 재봉쇄 면역 중' : ''}
+                </span>
               </span>
               <span className="ocost">
                 💰{RULES.blockade.money} · 🔬{RULES.blockade.tech}
@@ -229,6 +237,8 @@ export default function CountrySheet({ state, me, targetId, onAction, onClose }:
               ))}
             </select>
           </div>
+
+          <div className="trade-hint">🧭 {tradeHint(state, me, { [giveRes]: giveQty }, { [wantRes]: wantQty })}</div>
 
           <div className="field">
             <label>내가 받는 것 — {RESOURCE_LABEL[wantRes].icon} {wantQty}개</label>

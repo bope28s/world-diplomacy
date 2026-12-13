@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameState, Player, SummitChoice } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL } from '../data/rules';
-import { applyAction, endTurn, myPlayer, type Action } from '../engine/game';
+import { advisorTip, applyAction, endTurn, myPlayer, type Action } from '../engine/game';
+import { goalDef } from '../data/goals';
 import WorldMap from './WorldMap';
 import DomesticSheet from './DomesticSheet';
 import CountrySheet from './CountrySheet';
@@ -32,16 +33,41 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
   const [menuOpen, setMenuOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(true);
   const [summitDismissed, setSummitDismissed] = useState<number | null>(null);
+  const [tradeFx, setTradeFx] = useState<{ key: number; a: string; b: string } | null>(null);
+  const [floats, setFloats] = useState<{ id: number; icon: string; n: number }[]>([]);
   const lastRound = useRef(0);
   const timer = useRef<number | null>(null);
+  const prevRes = useRef(me.res);
 
   useEffect(() => {
     if (game.round !== lastRound.current) {
+      const prev = prevRes.current;
+      const gained = RES_ORDER.map((r) => ({ r, d: me.res[r] - (prev[r] ?? 0) })).filter((x) => x.d > 0);
+      prevRes.current = me.res;
+      if (gained.length && game.round > 1) {
+        setFloats(gained.map((g, i) => ({ id: Date.now() + i, icon: RESOURCE_LABEL[g.r].icon, n: g.d })));
+        window.setTimeout(() => setFloats([]), 1600);
+      }
       lastRound.current = game.round;
       if (game.round > 1) setRoundModal({ round: game.round });
       else setShowIntro(true);
     }
-  }, [game.round]);
+    prevRes.current = me.res;
+  }, [game.round, me]);
+
+  const lastTier = useRef<'boom' | 'bust' | 'normal'>('normal');
+  useEffect(() => {
+    const tier = game.stability >= RULES.stability.boomAt ? 'boom' : game.stability <= RULES.stability.bustAt ? 'bust' : 'normal';
+    if (tier !== lastTier.current) {
+      if (tier === 'boom') sfx.boom();
+      if (tier === 'bust') sfx.bust();
+      lastTier.current = tier;
+    }
+  }, [game.stability]);
+
+  useEffect(() => {
+    if (game.phase === 'summit') sfx.summit();
+  }, [game.phase]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -55,6 +81,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
       sfx.fail();
       showToast(result.message);
       return;
+    }
+    if (a.type === 'trade' && result.ok) {
+      setTradeFx({ key: Date.now(), a: game.myId, b: a.target });
+      window.setTimeout(() => setTradeFx(null), 1100);
     }
     setGame(result.state);
     if (result.message) {
@@ -84,6 +114,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
   const stability = Math.round(game.stability);
   const stState = stability >= RULES.stability.boomAt ? '호황' : stability <= RULES.stability.bustAt ? '불황' : '보통';
   const summitOpen = game.phase === 'summit' || (!!game.summit?.resolved && summitDismissed !== game.round);
+  const phaseIsAction = game.phase === 'action';
+  const isMyTurn = game.activeId === game.myId;
 
   return (
     <div className="game">
@@ -124,14 +156,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
             {me.ap} AP
           </span>
         </div>
-        <div className="res-row">
-          {RES_ORDER.map((r) => (
-            <span key={r} className="res">
-              <span>{RESOURCE_LABEL[r].icon}</span>
-              <b>{me.res[r]}</b>
-            </span>
-          ))}
-        </div>
         <div className={`stability is-${stState === '호황' ? 'boom' : stState === '불황' ? 'bust' : 'normal'}`}>
           <span>🌍 세계 안정도</span>
           <span className="bar">
@@ -140,7 +164,26 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <b>{stability}</b>
           <span className="st-state">{stState}</span>
         </div>
+        {game.forecast && (
+          <div className="forecast-line">
+            <span>📈 다음 라운드 예보</span>
+            <b>
+              {RESOURCE_LABEL[game.forecast.resource].icon} {RESOURCE_LABEL[game.forecast.resource].name}{' '}
+              {game.forecast.direction === 'up' ? '상승' : '하락'} 예상
+            </b>
+            <span className="dim">적중률 {Math.round(RULES.forecast.accuracy * 100)}%</span>
+          </div>
+        )}
       </div>
+
+      {me.advisor && phaseIsAction && (
+        <div className="advisor-line">
+          <span>🧭</span>
+          <span>
+            <b>참모</b> · {advisorTip(game, me)}
+          </span>
+        </div>
+      )}
 
       <div className="map-zone">
         <div className="map-tools">
@@ -154,7 +197,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           </button>
         </div>
         <div className="map-frame">
-          <WorldMap state={game} onSelect={setTargetId} />
+          <WorldMap state={game} onSelect={setTargetId} stability={game.stability} tradeFx={tradeFx} />
         </div>
         <div className="map-legend">
           <span>
@@ -197,16 +240,41 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
 
       <div className="log-line">{recent[0]?.text ?? '라운드가 시작되었습니다.'}</div>
 
+      <div className="bottom-panel">
+        <div className="res-row">
+          {RES_ORDER.map((r) => (
+            <span key={r} className={`res ${r === 'money' ? 'key' : ''}`}>
+              <span>{RESOURCE_LABEL[r].icon}</span>
+              <b>{me.res[r]}</b>
+            </span>
+          ))}
+          <span className="res trust">
+            <span>🤝</span>
+            <b>{Math.round(me.trust)}</b>
+          </span>
+        </div>
+
       <div className="action-bar">
-        <button type="button" className="btn btn-ghost" onClick={() => setDomesticOpen(true)}>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={!isMyTurn || !phaseIsAction}
+          onClick={() => setDomesticOpen(true)}
+        >
           <span className="ab-ico">🏭</span>국내 투자
         </button>
-        <button type="button" className="btn btn-primary" onClick={() => setDiplomacyOpen(true)}>
-          <span className="ab-ico">🤝</span>외교
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!isMyTurn || !phaseIsAction}
+          onClick={() => setDiplomacyOpen(true)}
+        >
+          <span className="ab-ico">🤝</span>{isMyTurn ? '외교' : '상대 차례'}
         </button>
-        <button type="button" className="btn btn-end" onClick={finishTurn}>
+        <button type="button" className="btn btn-end" disabled={!isMyTurn || !phaseIsAction} onClick={finishTurn}>
           턴 종료
         </button>
+      </div>
       </div>
 
       {domesticOpen && (
@@ -306,7 +374,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
         />
       )}
 
-      {(roundModal || showIntro) && !summitOpen && (
+      {(roundModal || showIntro) && !summitOpen && game.phase !== 'goal' && game.phase !== 'emergency' && game.phase !== 'summit' && (
         <Modal
           onClose={() => {
             setRoundModal(null);
@@ -372,6 +440,82 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           </div>
         </Modal>
       )}
+
+      {game.phase === 'goal' && (
+        <Modal onClose={() => {}} title="비밀 목표">
+          <span className="eyebrow">Secret Objective</span>
+          <h3 style={{ marginTop: 6 }}>🎯 이번 판의 비밀 목표를 고르세요</h3>
+          <p>둘 중 하나를 고릅니다. 다른 나라에는 공개되지 않고, 게임이 끝나면 전원에게 공개되며 달성 시 보너스 점수를 받습니다.</p>
+          <div style={{ marginTop: 12 }}>
+            {me.goals.map((gid) => {
+              const g = goalDef(gid);
+              if (!g) return null;
+              return (
+                <button
+                  key={gid}
+                  type="button"
+                  className="goal-card"
+                  onClick={() => {
+                    sfx.select();
+                    runAction({ type: 'setGoal', goal: g.id });
+                  }}
+                >
+                  <b>{g.label}</b>
+                  <span>{g.hint}</span>
+                  <span className="gbonus">달성 +{g.bonus}점</span>
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+
+      {game.phase === 'emergency' && game.emergency && (
+        <Modal onClose={() => {}} title="긴급 정상회담">
+          <span className="eyebrow">Emergency Summit</span>
+          <h3 style={{ marginTop: 6 }}>🚨 세계 경제가 흔들립니다</h3>
+          <p>
+            안정도가 20 이하로 떨어졌습니다. 4개국 중 3개국이 찬성하면 모든 관세·봉쇄를 풀고, 각국이 자금{' '}
+            {RULES.stability.emergencyShare}을 분담해 안정도를 {RULES.stability.emergencyRestore}까지 회복합니다.
+          </p>
+          {game.emergency.resolved === null ? (
+            <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ flex: 1 }}
+                onClick={() => runAction({ type: 'emergencyVote', approve: false })}
+              >
+                반대
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1.2 }}
+                onClick={() => runAction({ type: 'emergencyVote', approve: true })}
+              >
+                찬성 (구제 동참)
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="proposal-box">
+                <div className="pb-row">
+                  <span>결과</span>
+                  <b>{game.emergency.resolved ? '가결 — 관세·봉쇄 해제' : '부결 — 현상 유지'}</b>
+                </div>
+              </div>
+              <p className="tiny-note">표결이 끝나면 자동으로 게임이 이어집니다.</p>
+            </>
+          )}
+        </Modal>
+      )}
+
+      {floats.map((f, i) => (
+        <div key={f.id} className="float-gain" style={{ right: `${18 + i * 54}px`, bottom: '132px' }}>
+          {f.icon} +{f.n}
+        </div>
+      ))}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

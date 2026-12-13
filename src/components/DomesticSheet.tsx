@@ -29,8 +29,8 @@ export default function DomesticSheet({ state, me, onAction, onClose }: Props) {
   const [res, setRes] = useState<ResourceKey>('food');
   const [qty, setQty] = useState(2);
 
-  const ind = industryCost(me);
-  const rnd = researchCost(me);
+  const ind = industryCost(me, state);
+  const rnd = researchCost(me, state);
   const buyPrice = marketBuyPrice(state, res);
   const sellPrice = marketSellPrice(state, res);
   const disabled = me.ap <= 0;

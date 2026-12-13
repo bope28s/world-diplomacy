@@ -8,7 +8,8 @@ import Modal from './Modal';
 import { sfx } from '../audio/sound';
 
 interface Props {
-  onStart: (my: CountryId, rivals: CountryId[]) => void;
+  onStart: (my: CountryId, rivals: CountryId[], support: boolean, advisor: boolean) => void;
+  onOnline: () => void;
   onResume?: () => void;
   hasSave: boolean;
   muted: boolean;
@@ -24,11 +25,13 @@ function pickRivals(mine: CountryId, count = MATCH_SIZE - 1): CountryId[] {
   return rest.slice(0, count);
 }
 
-export default function Home({ onStart, onResume, hasSave, muted, onToggleMute }: Props) {
+export default function Home({ onStart, onOnline, onResume, hasSave, muted, onToggleMute }: Props) {
   const [selected, setSelected] = useState<CountryId>('KR');
   const [rivals, setRivals] = useState<CountryId[]>(() => pickRivals('KR'));
   const [mode, setMode] = useState<'ai' | 'online'>('ai');
   const [help, setHelp] = useState(false);
+  const [support, setSupport] = useState(false);
+  const [advisor, setAdvisor] = useState(true);
 
   const demo = useMemo(
     () => createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 7 }),
@@ -147,6 +150,42 @@ export default function Home({ onStart, onResume, hasSave, muted, onToggleMute }
 
       <section>
         <div className="section-head">
+          <h2>난이도·도움말</h2>
+        </div>
+        <div className="mode-row">
+          <button
+            type="button"
+            className={`mode-card ${!support ? 'is-on' : ''}`}
+            onClick={() => {
+              sfx.tap();
+              setSupport(false);
+            }}
+          >
+            <span className="mode-ico">🎯</span>
+            <b>일반</b>
+            <span>정석 규칙으로 겨루는 기본 난이도</span>
+          </button>
+          <button
+            type="button"
+            className={`mode-card ${support ? 'is-on' : ''}`}
+            onClick={() => {
+              sfx.tap();
+              setSupport(true);
+            }}
+          >
+            <span className="mode-ico">🧸</span>
+            <b>지원 (초보·어린이)</b>
+            <span>시작 자금 130% · 투자비 80% · 매 라운드 자원 +1</span>
+          </button>
+        </div>
+        <label className="toggle-line">
+          <input type="checkbox" checked={advisor} onChange={(e) => setAdvisor(e.target.checked)} />
+          <span>외교 참모 한 줄 추천 받기</span>
+        </label>
+      </section>
+
+      <section>
+        <div className="section-head">
           <h2>대전 방식</h2>
         </div>
         <div className="mode-row">
@@ -193,16 +232,17 @@ export default function Home({ onStart, onResume, hasSave, muted, onToggleMute }
           className="btn btn-primary"
           onClick={() => {
             sfx.success();
-            onStart(selected, rivals);
+            if (mode === 'online') onOnline();
+            else onStart(selected, rivals, support, advisor);
           }}
         >
-          {def.flag} {def.name}(으)로 시작
+          {mode === 'online' ? '🌐 온라인 대전 시작' : `${def.flag} ${def.name}(으)로 시작`}
         </button>
       </div>
 
       <div className="home-foot">
         <span>
-          {RULES.maxRounds}라운드 · {RULES.apPerTurn}AP · 자원 4종 · 세계 안정도
+          {RULES.maxRounds}라운드 · {RULES.apPerTurn}AP · 7개국 중 4개국
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">

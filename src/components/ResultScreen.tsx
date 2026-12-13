@@ -1,6 +1,7 @@
 import type { GameState } from '../types';
 import { country } from '../data/countries';
-import { isAllied } from '../engine/game';
+import { computeTitles, isAllied } from '../engine/game';
+import { goalDef } from '../data/goals';
 import { sfx } from '../audio/sound';
 import { useEffect } from 'react';
 
@@ -16,20 +17,40 @@ export default function ResultScreen({ game, onRestart }: Props) {
   const iWon = winner.id === game.myId;
 
   useEffect(() => {
-    sfx.win();
-  }, []);
+    const mine = game.goalResults?.[game.myId];
+    if (mine) window.setTimeout(() => sfx.goal(), 260);
+    window.setTimeout(() => sfx.win(), mine ? 700 : 120);
+  }, [game.goalResults, game.myId]);
 
   const myAlliances = game.players.filter((p2) => p2.id !== game.myId && isAllied(game, game.myId, p2.id)).length;
+  const titles = computeTitles(game);
+  const titleOf = (id: string | null) => (id ? game.players.find((p) => p.id === id) : undefined);
 
   return (
     <div className="result">
       <div className="result-hero">
         <span className="eyebrow">Final · {game.maxRounds} 라운드</span>
-        <h1>{iWon ? '🏆 우승!' : `${winner ? country(winner.country).name : ''} 우승`}</h1>
+        <h1>
+          {game.collapsed ? '🌍 세계 경제 붕괴' : iWon ? '🏆 우승!' : `${winner ? country(winner.country).name : ''} 우승`}
+        </h1>
         <p>
-          {winner ? country(winner.country).flag : ''} {winner ? country(winner.country).name : ''} · 번영도{' '}
-          {winner?.prosperity}
+          {game.collapsed
+            ? '안정도가 0이 되어 모든 나라가 함께 패배했습니다.'
+            : `${winner ? country(winner.country).flag : ''} ${winner ? country(winner.country).name : ''} · 번영도 ${winner?.prosperity}`}
         </p>
+        <div className="title-chips">
+          {(['economy', 'diplomacy', 'tech'] as const).map((k) => {
+            const who = titleOf(titles[k]);
+            if (!who) return null;
+            const label = k === 'economy' ? '경제왕' : k === 'diplomacy' ? '외교왕' : '기술왕';
+            return (
+              <span key={k} className="title-chip">
+                {k === 'economy' ? '👑' : k === 'diplomacy' ? '🕊️' : '🔬'} {label} · {country(who.country).flag}{' '}
+                {country(who.country).short}
+              </span>
+            );
+          })}
+        </div>
       </div>
 
       <div className="rank-card">
@@ -46,6 +67,25 @@ export default function ResultScreen({ game, onRestart }: Props) {
                 </span>
               </span>
               <span className="rscore">{p.prosperity}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="goal-reveal">
+        <span className="eyebrow">비밀 목표 공개</span>
+        {game.players.map((p) => {
+          const g = goalDef(p.goal);
+          if (!g) return null;
+          const done = !!game.goalResults?.[p.id];
+          return (
+            <div key={p.id} className="grow">
+              <span>{country(p.country).flag}</span>
+              <b>{country(p.country).short}</b>
+              <span className={done ? 'ok' : 'no'}>{g.label}</span>
+              <span className="dim" style={{ marginLeft: 'auto' }}>
+                +{g.bonus}
+              </span>
             </div>
           );
         })}

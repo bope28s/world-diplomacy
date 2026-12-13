@@ -1,0 +1,330 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CountryId, GameState } from '../types';
+import { COUNTRIES, DEFAULT_POOL, country } from '../data/countries';
+import { createGame } from '../engine/game';
+import {
+  closeRoom,
+  createRoom,
+  joinRoom,
+  leaveRoom,
+  newSeat,
+  subscribeRoom,
+  updateRoom,
+  type RoomData,
+  type Seat,
+} from '../net/room';
+import GameScreen from './GameScreen';
+import { sfx } from '../audio/sound';
+
+interface Props {
+  onExit: () => void;
+  muted: boolean;
+  onToggleMute: () => void;
+}
+
+export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
+  const [phase, setPhase] = useState<'entry' | 'lobby' | 'playing'>('entry');
+  const [name, setName] = useState('나');
+  const [countryId, setCountryId] = useState<CountryId>('KR');
+  const [support, setSupport] = useState(false);
+  const [code, setCode] = useState('');
+  const [room, setRoom] = useState<RoomData | null>(null);
+  const [seat, setSeat] = useState<Seat | null>(null);
+  const [game, setGame] = useState<GameState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const channel = useRef<ReturnType<typeof subscribeRoom> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      channel.current?.unsubscribe();
+    };
+  }, []);
+
+  const attach = (r: RoomData, mySeat: Seat) => {
+    setRoom(r);
+    setSeat(mySeat);
+    channel.current?.unsubscribe();
+    channel.current = subscribeRoom(r.code, (next) => {
+      setRoom(next);
+      if (next.game) {
+        setGame({ ...next.game, myId: mySeat.id });
+        setPhase(next.status === 'playing' || next.status === 'finished' ? 'playing' : 'lobby');
+      }
+    });
+    if (r.game) {
+      setGame({ ...r.game, myId: mySeat.id });
+      setPhase('playing');
+    } else {
+      setPhase('lobby');
+    }
+  };
+
+  const handleCreate = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const mySeat = newSeat(name, countryId, support, support);
+      const r = await createRoom(mySeat, Date.now());
+      attach(r, mySeat);
+      sfx.success();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '방을 만들지 못했어요.');
+      sfx.fail();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleJoin = async () => {
+    if (!/^\d{4}$/.test(code)) {
+      setError('4자리 숫자 방 코드를 입력해 주세요.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const mySeat = newSeat(name, countryId, support, support);
+      const r = await joinRoom(code, mySeat);
+      attach(r, mySeat);
+      sfx.success();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '입장하지 못했어요.');
+      sfx.fail();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startGame = async () => {
+    if (!room || !seat) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const seats = room.seats.map((s) => ({
+        id: s.id,
+        name: s.name,
+        country: s.country,
+        support: s.support,
+        advisor: s.advisor,
+      }));
+      const g = createGame({ myCountry: seat.country, seats, seed: Date.now(), myId: seat.id });
+      const next = await updateRoom(room.code, (r) => ({ ...r, status: 'playing', game: g }));
+      const mine = { ...(next.game as GameState), myId: seat.id };
+      setGame(mine);
+      setRoom(next);
+      setPhase('playing');
+      sfx.event();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '시작하지 못했어요.');
+      sfx.fail();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const syncGame = useCallback(
+    (next: GameState) => {
+      if (!room || !seat) return;
+      setGame({ ...next, myId: seat.id });
+      updateRoom(room.code, (r) => ({
+        ...r,
+        status: next.phase === 'finished' ? 'finished' : r.status,
+        game: { ...next, myId: seat.id },
+      }))
+        .then((r) => {
+          setRoom(r);
+          if (r.game) setGame({ ...r.game, myId: seat.id });
+        })
+        .catch((e) => setError(e instanceof Error ? e.message : '동기화 실패'));
+    },
+    [room, seat],
+  );
+
+  const exitAll = async () => {
+    if (room) {
+      if (room.game?.phase === 'finished' || room.status === 'finished') await closeRoom(room.code);
+      else await leaveRoom(room.code, seat?.id ?? '');
+    }
+    channel.current?.unsubscribe();
+    onExit();
+  };
+
+  if (phase === 'playing' && game) {
+    return (
+      <div className="app">
+        <OnlineBanner room={room} seat={seat} game={game} />
+        <GameScreen
+          game={game}
+          setGame={syncGame}
+          onExit={exitAll}
+          muted={muted}
+          onToggleMute={onToggleMute}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="home">
+      <header className="home-hero">
+        <span className="eyebrow">Online · 2~4인</span>
+        <h1>
+          온라인 <span>대전</span>
+        </h1>
+        <p>4자리 방 코드로 친구·가족과 실시간으로 겨룹니다. 빈 자리는 AI가 채웁니다.</p>
+      </header>
+
+      {phase === 'entry' ? (
+        <>
+          <div className="card" style={{ padding: 14 }}>
+            <div className="field">
+              <label>이름</label>
+              <input
+                className="text-input"
+                value={name}
+                maxLength={10}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="플레이어 이름"
+              />
+            </div>
+            <div className="field">
+              <label>내 나라</label>
+              <div className="rival-row">
+                {DEFAULT_POOL.map((id) => {
+                  const c = COUNTRIES[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`rival ${countryId === id ? 'is-on' : ''}`}
+                      style={{ ['--cc' as string]: c.color }}
+                      onClick={() => setCountryId(id)}
+                    >
+                      <span>{c.flag}</span>
+                      <b>{c.short}</b>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <label className="toggle-line">
+              <input type="checkbox" checked={support} onChange={(e) => setSupport(e.target.checked)} />
+              <span>지원 모드(초보·어린이)로 참가</span>
+            </label>
+          </div>
+
+          <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={handleCreate}>
+            🌐 새 방 만들기
+          </button>
+
+          <div className="card" style={{ padding: 14 }}>
+            <div className="field" style={{ marginBottom: 8 }}>
+              <label>방 코드로 참가</label>
+              <div className="row">
+                <input
+                  className="text-input code-input"
+                  value={code}
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="0000"
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                />
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={handleJoin}>
+                  참가
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {error && <p className="crisis-note">{error}</p>}
+          <button type="button" className="btn btn-quiet" onClick={onExit}>
+            ← 홈으로
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="room-code-card">
+            <span className="eyebrow">방 코드</span>
+            <b>{room?.code}</b>
+            <span className="dim small">친구에게 이 4자리를 알려 주세요</span>
+          </div>
+
+          <div className="card" style={{ padding: 12 }}>
+            <div className="section-head" style={{ marginBottom: 6 }}>
+              <h2>참가자 {room?.seats.length ?? 0} / 4</h2>
+              <span className="hint">빈 자리는 AI가 채웁니다</span>
+            </div>
+            <div className="pick-list">
+              {room?.seats.map((s) => {
+                const c = country(s.country);
+                return (
+                  <div key={s.id} className="pick">
+                    <span className="pflag">{c.flag}</span>
+                    <span className="pmain">
+                      <b>
+                        {s.name} {s.id === room.hostId ? '· 방장' : ''}
+                      </b>
+                      <span>
+                        {c.name} · {s.support ? '지원' : '일반'}
+                      </span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {room?.hostId === seat?.id ? (
+            <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={startGame}>
+              게임 시작 ({4 - (room?.seats.length ?? 1)}자리 AI)
+            </button>
+          ) : (
+            <p className="tiny-note">방장이 시작하기를 기다리는 중입니다…</p>
+          )}
+
+          {error && <p className="crisis-note">{error}</p>}
+          <button type="button" className="btn btn-quiet" onClick={exitAll}>
+            방 나가기
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function OnlineBanner({
+  room,
+  seat,
+  game,
+}: {
+  room: RoomData | null;
+  seat: Seat | null;
+  game: GameState;
+}) {
+  const [copied, setCopied] = useState(false);
+  const myTurn = game.activeId === game.myId;
+  const active = game.players.find((p) => p.id === game.activeId);
+  return (
+    <div className="online-banner">
+      <button
+        type="button"
+        className="ob-code"
+        onClick={() => {
+          if (room) {
+            navigator.clipboard?.writeText(room.code).catch(() => {});
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1400);
+          }
+        }}
+      >
+        방 {room?.code} · {copied ? '복사됨' : '탭하여 복사'}
+      </button>
+      <span className={`ob-turn ${myTurn ? 'is-mine' : ''}`}>
+        {myTurn ? '내 차례' : `${active ? country(active.country).short : ''} 차례`}
+        {seat ? ` · ${seat.name}` : ''}
+      </span>
+      {game.phase === 'goal' && <span className="ob-goal">목표 선택</span>}
+    </div>
+  );
+}

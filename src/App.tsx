@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import type { CountryId, GameState } from './types';
 import Home from './components/Home';
 import GameScreen from './components/GameScreen';
+import OnlinePlay from './components/OnlinePlay';
 import { createGame } from './engine/game';
 import { clearGame, loadGame, saveGame } from './persist';
 import { isMuted, loadMuted, setMuted as applyMuted } from './audio/sound';
 
 export default function App() {
   const [game, setGame] = useState<GameState | null>(null);
+  const [online, setOnline] = useState(false);
   const [saved, setSaved] = useState<GameState | null>(() => loadGame());
   const [muted, setMuted] = useState(() => loadMuted());
 
@@ -30,8 +32,8 @@ export default function App() {
     if (game) saveGame(game);
   }, [game]);
 
-  const start = useCallback((c: CountryId, rivals: CountryId[]) => {
-    const g = createGame({ myCountry: c, aiCountries: rivals });
+  const start = useCallback((c: CountryId, rivals: CountryId[], support: boolean, advisor: boolean) => {
+    const g = createGame({ myCountry: c, aiCountries: rivals, support, advisor });
     setGame(g);
     setSaved(g);
   }, []);
@@ -51,6 +53,10 @@ export default function App() {
     setGame(null);
   }, [game]);
 
+  if (online) {
+    return <OnlinePlay onExit={() => setOnline(false)} muted={muted} onToggleMute={toggleMute} />;
+  }
+
   if (game) {
     return (
       <div className="app">
@@ -69,6 +75,7 @@ export default function App() {
     <div className="app">
       <Home
         onStart={start}
+        onOnline={() => setOnline(true)}
         hasSave={!!saved && saved.phase !== 'finished'}
         onResume={() => saved && setGame(saved)}
         muted={muted}

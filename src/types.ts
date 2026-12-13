@@ -57,6 +57,18 @@ export interface Player {
   /** 라운드 시작 시 확정된 번영도(누적) */
   banked: number;
   stats: PlayerStats;
+  /** 지원 난이도(어린이·초보자) */
+  support: boolean;
+  /** 외교 참모 한 줄 추천 표시 */
+  advisor: boolean;
+  /** 배정된 비밀 목표 후보 2장 */
+  goals: string[];
+  /** 선택한 비밀 목표 */
+  goal: string | null;
+  /** 사용한 해상 봉쇄 횟수(게임당 2회) */
+  blockadeCount: number;
+  /** 이 라운드까지 재봉쇄 면역 */
+  blockadeImmuneUntil: number;
 }
 
 export interface Relation {
@@ -68,6 +80,14 @@ export interface Relation {
   tariff: number;
   /** 이 라운드까지 해상 봉쇄 */
   blockedUntil: number;
+  /** 국가 간 신뢰도 0~100 (초기 50) */
+  trust: number;
+  /** 같은 라운드에 무역 보너스를 이미 받은 라운드 */
+  lastBonusRound: number;
+  /** 관세를 부과한 쪽(방향 표시) */
+  tariffBy?: string;
+  /** 봉쇄를 건 쪽(방향 표시) */
+  blockadeBy?: string;
 }
 
 export type LogKind = 'info' | 'trade' | 'alliance' | 'tariff' | 'blockade' | 'event' | 'invest' | 'result';
@@ -99,7 +119,7 @@ export interface GlobalEvent {
   trust?: number;
 }
 
-export type Phase = 'action' | 'summit' | 'roundEnd' | 'finished';
+export type Phase = 'goal' | 'action' | 'summit' | 'emergency' | 'roundEnd' | 'finished';
 
 export type SummitChoice = 'free' | 'protect';
 
@@ -107,6 +127,17 @@ export interface SummitState {
   round: number;
   votes: Record<string, SummitChoice>;
   resolved: SummitChoice | null;
+}
+
+export interface EmergencyState {
+  votes: Record<string, boolean>;
+  resolved: boolean | null;
+}
+
+export interface Forecast {
+  resource: ResourceKey;
+  direction: 'up' | 'down';
+  forRound: number;
 }
 
 export interface Proposal {
@@ -145,4 +176,14 @@ export interface GameState {
   summit: SummitState | null;
   /** 정상회담 결정이 이후 라운드에 미치는 효과 */
   tradeRegime: SummitChoice | null;
+  /** 긴급 정상회담(게임당 1회) */
+  emergency: EmergencyState | null;
+  emergencyUsed: boolean;
+  /** 다음 라운드 경제 예보 */
+  forecast: Forecast | null;
+  forecastHit?: boolean;
+  /** 세계 경제 붕괴(전원 패배) */
+  collapsed: boolean;
+  /** 최종 목표 달성 여부 */
+  goalResults?: Record<string, boolean>;
 }
