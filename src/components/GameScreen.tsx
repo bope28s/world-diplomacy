@@ -439,7 +439,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           </button>
           <button type="button" className="gact gact-end" disabled={!isAction || me.done || !isMyTurn} onClick={() => runAction({ type: 'endTurn' })}>
             <span>⏭</span>
-            {me.done ? '정산 중' : !isMyTurn ? `${activeHuman ? country(activeHuman.country).short : ''} 차례` : '턴 종료'}
+            {me.done
+              ? isOnline
+                ? '턴 종료함'
+                : '정산 중'
+              : !isMyTurn
+                ? `${activeHuman ? country(activeHuman.country).short : ''} 차례`
+                : '턴 종료'}
           </button>
         </div>
       </div>

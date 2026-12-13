@@ -3022,7 +3022,6 @@ button {
   padding: 4px 12px 6px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 5px;
 }
 .intel-card {
