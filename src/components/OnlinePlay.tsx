@@ -5,6 +5,7 @@ import { createGame } from '../engine/game';
 import {
   closeRoom,
   createRoom,
+  fetchRoom,
   joinRoom,
   leaveRoom,
   newSeat,
