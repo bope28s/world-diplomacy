@@ -88,9 +88,11 @@ const dismissBidResult = async () => {
   }
 };
 // AI가 협상 창을 띄웠으면 거절하고 계속 진행
+let dealShots = 0;
 const clearDeal = async () => {
   if (await p.locator('.overlay[aria-label*="협상"]').count()) {
-    await shot('11b-deal-during-play');
+    dealShots += 1;
+    if (dealShots <= 4) await shot(`11b-deal-during-play-${dealShots}`);
     const rej = p.locator('.overlay[aria-label*="협상"] .btn-quiet', { hasText: '거절' });
     if (await rej.count()) await rej.first().click().catch(() => {});
     else await p.locator('.overlay[aria-label*="협상"] .btn-primary').first().click().catch(() => {});
@@ -225,6 +227,8 @@ const sBetray = await state();
 const meB = sBetray.players.find((x) => x.id === sBetray.myId);
 console.log('배신 후 =', { betrayCount: meB.betrayCount, ally: meB.allyId, starBreak: meB.starBreak, retaliation: !!meB.retaliationChoice });
 await shot('11-after-betray');
+await clearDeal();
+await wait(200);
 
 // 속보 우선순위 — 마지막 중요 속보가 1줄에 떠 있는지
 await wait(300);
