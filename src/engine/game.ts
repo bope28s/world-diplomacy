@@ -521,9 +521,9 @@ function sellPriceFor(state: GameState, p: Player, r: ResourceKey): number {
 /* ───────────── 행동 ───────────── */
 
 /** 행동 1회 적용 */
-export function applyAction(state: GameState, action: Action): ActionResult {
+export function applyAction(state: GameState, action: Action, actorId?: string): ActionResult {
   let next: GameState = structuredClone(state);
-  const actor = playerOf(next, next.activeId);
+  const actor = playerOf(next, actorId ?? next.activeId);
   const fail = (msg: string): ActionResult => ({ ok: false, state, message: msg });
   const okResult = (msg: string): ActionResult => ({ ok: true, state: checkEmergency(next), message: msg });
 
