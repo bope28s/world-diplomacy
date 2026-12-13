@@ -8,7 +8,7 @@ export interface ContractDef {
   detail: string;
 }
 
-/** 매 라운드 하나씩 열리는 국제 특별 계약 풀 */
+/** 라운드마다 하나씩 열리는 국제 특별 계약 풀 */
 export const CONTRACT_POOL: ContractDef[] = [
   {
     id: 'world-food',
@@ -19,7 +19,7 @@ export const CONTRACT_POOL: ContractDef[] = [
   },
   {
     id: 'energy-grid',
-    title: '에너지 인프라 건설',
+    title: '에너지 인프라',
     icon: '⚡',
     resource: 'energy',
     detail: '대륙을 잇는 송전망을 깝니다. 에너지를 가장 많이 투입한 나라가 수주합니다.',
@@ -79,6 +79,20 @@ export const CONTRACT_POOL: ContractDef[] = [
     icon: '🎡',
     resource: 'money',
     detail: '세계 관광 캠페인을 엽니다. 자금 최다 출자국이 수주합니다.',
+  },
+  {
+    id: 'chip-alliance',
+    title: '반도체 동맹',
+    icon: '💠',
+    resource: 'tech',
+    detail: '세계 반도체 공급망을 묶습니다. 기술 최다 투입국이 수주합니다.',
+  },
+  {
+    id: 'green-deal',
+    title: '그린 뉴딜',
+    icon: '🌱',
+    resource: 'energy',
+    detail: '재생에너지 전환 사업입니다. 에너지 최다 투입국이 수주합니다.',
   },
 ];
 

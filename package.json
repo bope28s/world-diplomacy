@@ -9,8 +9,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "geo": "node scripts/build-geo.mjs",
-    "sim": "tsx scripts/sim1000.ts 1000",
-    "check": "tsx scripts/engine-check.ts"
+    "sim": "tsx scripts/sim.ts 50",
+    "check": "tsx scripts/check.ts",
+    "live": "tsx scripts/live-verify.mjs",
+    "live:online": "tsx scripts/live-online.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

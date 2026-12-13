@@ -1,6 +1,6 @@
 import type { GameState } from './types';
 
-const KEY = 'wd.game.v3';
+const KEY = 'wd.game.v4';
 
 export function saveGame(state: GameState | null) {
   try {
@@ -20,7 +20,7 @@ export function loadGame(): GameState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as GameState;
     if (!parsed?.players?.length || parsed.phase === 'finished') return null;
-    if (parsed.version !== 3) return null;
+    if (parsed.version !== 4) return null;
     return parsed;
   } catch {
     return null;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CountryId, GameState } from '../types';
 import { COUNTRIES, DEFAULT_POOL, country } from '../data/countries';
-import { createGame } from '../engine/game';
+import { createGame, runAITurns } from '../engine/game';
 import {
   closeRoom,
   createRoom,
@@ -152,28 +152,30 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       if (!room || !seat) return;
       setGame({ ...next, myId: seat.id });
       updateRoom(room.code, (r) => {
-        let merged = next;
         const remote = r.game;
-        if (remote) {
-          // 다른 기기가 더 앞선 라운드면 내 낡은 상태를 쓰지 않는다
-          if (remote.round > next.round) return r;
-          if (remote.round === next.round) {
-            // 목표 선택은 서로 덮어쓰지 않게 병합
-            merged = {
-              ...next,
-              players: next.players.map((p) => ({
-                ...p,
-                goal: p.goal ?? remote.players.find((x) => x.id === p.id)?.goal ?? null,
-              })),
-            };
-            if (merged.phase === 'goal' && merged.players.filter((p) => !p.isAI).every((p) => p.goal)) {
-              merged = { ...merged, phase: 'action' };
+        let merged = next;
+        if (remote && remote.phase === 'goal' && next.phase === 'goal') {
+          // 두 기기가 동시에 목표를 고를 때 서로 덮어쓰지 않게 병합
+          merged = {
+            ...next,
+            players: next.players.map((p) => ({
+              ...p,
+              goal: p.goal ?? remote.players.find((x) => x.id === p.id)?.goal ?? null,
+            })),
+          };
+          if (merged.players.filter((p) => !p.isAI).every((p) => p.goal)) {
+            merged.phase = 'play';
+            if (merged.players.find((p) => p.id === merged.activeId)?.isAI) {
+              merged = runAITurns(merged);
             }
           }
+        } else if (remote && remote.turnSerial > next.turnSerial) {
+          // 다른 기기가 더 최신 상태면 내 낡은 상태를 쓰지 않는다
+          return r;
         }
         return {
           ...r,
-          status: merged.phase === 'finished' ? 'finished' : r.status,
+          status: merged.phase === 'finished' ? 'finished' : r.status === 'finished' ? 'finished' : r.status,
           game: { ...merged, myId: seat.id },
         };
       })
@@ -205,6 +207,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           onExit={exitAll}
           muted={muted}
           onToggleMute={onToggleMute}
+          online={{ code: room?.code ?? '', mine: game.activeId === game.myId }}
         />
       </div>
     );
@@ -341,9 +344,8 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
 function OnlineBanner({ room, game }: { room: RoomData | null; seat: Seat | null; game: GameState }) {
   const [copied, setCopied] = useState(false);
   const humans = game.players.filter((p) => !p.isAI);
-  const doneCount = humans.filter((p) => p.done).length;
-  const me = game.players.find((p) => p.id === game.myId);
-  const myTurn = !me?.done;
+  const active = game.players.find((p) => p.id === game.activeId);
+  const myTurn = game.activeId === game.myId;
   return (
     <div className="online-banner">
       <button
@@ -360,7 +362,8 @@ function OnlineBanner({ room, game }: { room: RoomData | null; seat: Seat | null
         방 {room?.code} · {copied ? '복사됨' : '탭하여 복사'}
       </button>
       <span className={`ob-turn ${myTurn ? 'is-mine' : ''}`}>
-        {myTurn ? '내 행동 차례' : `턴 종료함 · ${doneCount}/${humans.length} 완료`}
+        {myTurn ? '내 차례' : `${active ? country(active.country).short : ''} 차례`}
+        {` · ${humans.length}인`}
       </span>
       {game.phase === 'goal' && <span className="ob-goal">목표 선택</span>}
     </div>
