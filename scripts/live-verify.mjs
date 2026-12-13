@@ -125,17 +125,6 @@ while (guard < 90) {
       }
     }
   }
-  if (!acted && (await p.locator('.bt-offer').count())) {
-    await p.locator('.bt-offer').first().click();
-    await wait(400);
-    const accept = p.locator('.inbox-card .btn-primary').first();
-    if ((await accept.count()) && (await accept.isEnabled())) {
-      await accept.click();
-      acted = true;
-    } else {
-      await closeSheet();
-    }
-  }
   if (!acted && (await p.locator('.bt-pass').count())) {
     await p.locator('.bt-pass').click();
     acted = true;
