@@ -42,13 +42,15 @@ export interface PlayerStats {
   bids: number;
 }
 
-/** 별 획득 내역 — 이 다섯 갈래가 전부다 */
+/** 별 획득 내역 — 이 여섯 갈래가 전부다 */
 export interface StarBreak {
   dev: number;
   trade: number;
   contract: number;
   upkeep: number;
   goal: number;
+  /** 종료 시 자원 환산 가치(경제력) 1위 +1 */
+  economy: number;
 }
 
 export interface Player {
@@ -86,7 +88,7 @@ export interface Player {
   betrayUsed: boolean;
   /** 이 라운드까지 재동맹 금지(배신 직후 2라운드) */
   noAllyUntil: number;
-  /** 배신 피해국의 무료 보복 결정 대기 */
+  /** 배신 피해국의 보복 결정 대기 — 보복 단행은 자기 차례 1턴을 쓴다 */
   retaliationChoice: { betrayerId: string; round: number } | null;
   /** 보복으로 배신국 특화 생산이 줄어드는 라운드 */
   retaliationPenalty: { round: number; resource: ResourceKey; amount: number } | null;
@@ -241,6 +243,8 @@ export interface GameState {
   roundReport: RoundReport | null;
   /** 이번 라운드 8칸 순서(4개국 × 2순환) */
   turnOrder: string[];
+  /** 1라운드 선공 자리 — 게임마다 무작위 */
+  startSeat: number;
   turnIndex: number;
   activeId: string;
   /** 모든 상태 변경마다 +1 — 온라인 동기화 순서 판단 */
@@ -250,6 +254,10 @@ export interface GameState {
   endedReason?: 'stars' | 'rounds';
   /** 비밀 목표 달성 여부(게임 종료 시 공개) */
   goalResults?: Record<string, boolean>;
+  /** 종료 시 별이 같아 경제력으로 우승이 갈린 경우 */
+  tiebreak?: { reason: 'economy'; ids: string[] } | null;
+  /** 종료 시 각국 경제력(자원 환산 가치) */
+  economyFinal?: Record<string, number>;
   /** 목표 점수 */
   targetStars: number;
   /** 이번 라운드 각국 생산량(표시용) */

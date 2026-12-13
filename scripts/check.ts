@@ -4,6 +4,7 @@
 import {
   applyAction,
   createGame,
+  economyWorth,
   playerOf,
   startRound,
   settleRound,
@@ -70,7 +71,7 @@ function run(s: GameState, a: Action, id = s.myId) {
 {
   const g = base(2);
   const r = startRound(clone(g), 2);
-  eq(r.turnOrder[0], r.players[1].id, 'R2는 2번국 시작');
+  eq(r.turnOrder[0], r.players[(g.startSeat + 1) % r.players.length].id, 'R2는 다음 자리 시작');
   eq(r.turnOrder.length, 8, '2순환 유지');
 }
 
@@ -436,15 +437,18 @@ function run(s: GameState, a: Action, id = s.myId) {
   g.maxRounds = 10;
   const me = g.players[0];
   me.goal = 'economy';
-  me.res.money = 30;
   g.players.forEach((p) => {
     p.stars = 10;
+    p.res = { money: 0, food: 2, energy: 0, tech: 0 };
   });
+  me.res.money = 30; // 30
+  g.players[1].res.tech = 10; // 40 — 경제 보너스는 이쪽으로
   const r = settleRound(g);
   eq(r.phase, 'finished', '10라운드 종료');
   eq(r.endedReason, 'rounds', '종료 사유 라운드');
   ok(!!r.goalResults?.[me.id], '목표 달성 공개');
-  if (r.goalResults?.[me.id]) eq(playerOf(r, me.id).stars, 13, '비밀 목표 ⭐+3');
+  eq(playerOf(r, g.players[1].id).starBreak.economy, 1, '경제력 1위 +1');
+  if (r.goalResults?.[me.id]) eq(playerOf(r, me.id).stars, 13, '비밀 목표 ⭐+3 (경제 보너스는 타국)');
   eq(goalDef('economy')?.bonus, 3, '목표 보너스 3');
 }
 
@@ -469,6 +473,135 @@ function run(s: GameState, a: Action, id = s.myId) {
   ok(r.ok, '목표 선택 성공', r.message);
   eq(r.state.phase, 'play', '모두 고르면 플레이');
   ok(r.state.players.every((p) => !!p.goal), '모든 나라 목표 보유');
+}
+
+
+/* 21. 경제력 — 환산 가치 · 종료 +1 · 동점 타이브레이커 */
+{
+  const g = base(31);
+  for (const p of g.players) {
+    p.goal = null;
+    p.stars = 0;
+    p.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  }
+  eq(economyWorth({ money: 1, food: 2, energy: 3, tech: 4 }), 30, '경제력 환산 💰1 🌾2 ⚡3 🔬4');
+  eq(economyWorth({ money: 0, food: 0, energy: 0, tech: 0 }), 0, '경제력 0');
+
+  // (a) 별 동점 + 경제력 동점 → 공동 우승
+  const a = clone(g);
+  const [p1, p2, p3, p4] = a.players;
+  p1.stars = 10;
+  p2.stars = 10;
+  p3.stars = 2;
+  p4.stars = 1;
+  p1.res.money = 20; // 20
+  p2.res.food = 10; // 20
+  const finA = finishGame(a, 'rounds');
+  eq(
+    finA.players.map((p) => p.starBreak.economy),
+    [1, 1, 0, 0],
+    '경제력 공동 1위 모두 +1',
+  );
+  eq(finA.winnerIds.length, 2, '경제력까지 같으면 공동 우승', JSON.stringify(finA.winnerIds));
+  eq(finA.tiebreak, null, '타이브레이크 없음');
+
+  // (b) 별 동점 + 경제력 차이 → 경제력 우위 단독 우승
+  const b = clone(g);
+  const [q1, q2, q3, q4] = b.players;
+  q1.stars = 10;
+  q2.stars = 11;
+  q3.stars = 3;
+  q4.stars = 2;
+  q1.res.tech = 5; // 20
+  q2.res.energy = 4; // 12
+  const finB = finishGame(b, 'rounds');
+  eq(playerOf(finB, q1.id).starBreak.economy, 1, '경제력 1위 +1');
+  eq(playerOf(finB, q2.id).starBreak.economy, 0, '2위는 보너스 없음');
+  eq(playerOf(finB, q1.id).stars, 11, '보너스 합산 별');
+  eq(finB.winnerIds, [q1.id], '별 동점 → 경제력 우위 단독 우승', JSON.stringify(finB.winnerIds));
+  eq(finB.tiebreak?.reason, 'economy', '경제력 타이브레이크 기록');
+  ok(finB.starLog.some((e) => e.source === 'economy' && e.playerId === q1.id), '별 내역에 경제 항목');
+  ok(finB.economyFinal?.[q1.id] === 20, '경제력 최종값 기록');
+}
+
+/* 22. 10라운드 배신 금지 */
+{
+  const g = base(32);
+  const me = g.players[0];
+  const rival = g.players[1];
+  g.round = g.maxRounds;
+  me.allyId = rival.id;
+  rival.allyId = me.id;
+  g.activeId = me.id;
+  const r = run(g, { type: 'betray', target: rival.id }, me.id);
+  ok(!r.ok, '마지막 라운드 배신 불가', r.message);
+  ok(/마지막 라운드/.test(r.message), '마지막 라운드 안내 문구', r.message);
+  eq(playerOf(g, rival.id).allyId, me.id, '동맹 유지(배신 미발생)');
+
+  const g2 = base(33);
+  const me2 = g2.players[0];
+  const rival2 = g2.players[1];
+  g2.round = g2.maxRounds - 1;
+  me2.allyId = rival2.id;
+  rival2.allyId = me2.id;
+  g2.activeId = me2.id;
+  const r2 = run(g2, { type: 'betray', target: rival2.id }, me2.id);
+  ok(r2.ok || !/마지막 라운드/.test(r2.message), '9라운드 배신은 허용', r2.message);
+}
+
+/* 23. 최초 턴 순서 무작위 셔플 */
+{
+  const seats = new Set<number>();
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const g = base(seed);
+    seats.add(g.startSeat);
+    eq(g.turnOrder[0], g.players[g.startSeat].id, `R1 선공 = startSeat (seed ${seed})`);
+  }
+  ok(seats.size >= 3, '게임마다 선공 자리가 달라진다', `${seats.size}가지`);
+}
+
+/* 24. 라운드 경계에서 제안이 사라지지 않는다 */
+{
+  const g = base(34);
+  const a = g.players[0];
+  const b = g.players[1];
+  g.round = 1;
+  g.proposals = [
+    {
+      id: 'pr-1',
+      round: 1,
+      fromId: a.id,
+      toId: b.id,
+      kind: 'trade',
+      give: { money: 1 },
+      want: { food: 1 },
+      originId: a.id,
+      chain: 0,
+      note: '',
+    },
+  ];
+  const r2 = clone(g);
+  r2.round = 1;
+  const next = startRound(r2, 2);
+  eq(next.proposals.length, 1, 'R2로 넘어가도 제안 유지');
+  const r3 = clone(next);
+  const after = startRound(r3, 3);
+  eq(after.proposals.length, 0, '두 라운드 뒤 만료');
+}
+
+/* 25. 비공개 입찰 금액은 로그에 남지 않는다 */
+{
+  const g = base(35);
+  g.round = 3;
+  g.contract = { ...g.contract, round: 3, resolved: false, bids: {}, submitted: [], resource: 'food', minBid: 4 };
+  const me = g.players[0];
+  g.activeId = me.id;
+  me.res.food = 9;
+  const r = run(g, { type: 'bid', qty: 7 }, me.id);
+  ok(r.ok, '입찰 성공', r.message);
+  const line = r.state.log.filter((l) => l.text.includes('비공개 입찰')).pop();
+  ok(!!line && !/7/.test(line.text), '로그에 입찰 수량 없음', line?.text ?? '없음');
+  ok(r.state.contract.bids[me.id] === 7, '내 입찰가는 상태에 보관');
 }
 
 /* 결과 */

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
-import { starRank } from '../engine/game';
+import { economyWorth, starRank } from '../engine/game';
 import { goalDef } from '../data/goals';
 import { sfx } from '../audio/sound';
 
@@ -16,6 +16,7 @@ const SOURCES: { key: keyof Player['starBreak']; label: string }[] = [
   { key: 'contract', label: '계약' },
   { key: 'upkeep', label: '식량' },
   { key: 'goal', label: '목표' },
+  { key: 'economy', label: '경제' },
 ];
 
 export default function ResultScreen({ game, onRestart }: Props) {
@@ -43,6 +44,15 @@ export default function ResultScreen({ game, onRestart }: Props) {
           {winners.length > 1 ? '공동 우승 — ' : ''}
           {winners.map((p) => `${country(p.country).flag} ${country(p.country).name} ⭐${p.stars}`).join(' · ')}
         </p>
+        {game.tiebreak?.reason === 'economy' && (
+          <p className="tiebreak-note">
+            ⚖️ 최종 별 동점 — 경제력(자원 환산) 우위로{' '}
+            {game.tiebreak.ids
+              .map((id) => `${country(game.players.find((p) => p.id === id)?.country ?? 'KR').short}`)
+              .join(' · ')}{' '}
+            우승
+          </p>
+        )}
         <div className="title-chips">
           <span className="title-chip">⭐ 목표 {game.targetStars}</span>
           <span className="title-chip">🏭 내 발전 Lv.{me?.dev ?? 1}</span>
@@ -70,6 +80,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
                       {p.starBreak[s.key]}
                     </em>
                   ))}
+                  <em className="econ">💠 {game.economyFinal?.[p.id] ?? economyWorth(p.res)}</em>
                 </span>
               </span>
               <span className="rscore">⭐{p.stars}</span>
@@ -113,6 +124,10 @@ export default function ResultScreen({ game, onRestart }: Props) {
         <div>
           <span>무역 성사</span>
           <b>{me?.stats.trades ?? 0}</b>
+        </div>
+        <div className="is-econ">
+          <span>💠 경제력 (자원 환산)</span>
+          <b>{me ? (game.economyFinal?.[me.id] ?? economyWorth(me.res)) : 0}</b>
         </div>
       </div>
 

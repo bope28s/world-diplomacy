@@ -90,13 +90,20 @@ export function totalRes(r: Resources): number {
   return r.money + r.food + r.energy + r.tech;
 }
 
+/** 경제력 — 시장 매도가 기준 환산 가치 (💰1 🌾2 ⚡3 🔬4) */
+export function economyWorth(r: Resources): number {
+  let sum = 0;
+  for (const k of RES_KEYS) sum += (r[k] ?? 0) * RULES.economy.value[k];
+  return sum;
+}
+
 export function starRank(state: GameState): Player[] {
   return [...state.players].sort(
     (a, b) =>
       b.stars - a.stars ||
+      economyWorth(b.res) - economyWorth(a.res) ||
       b.dev - a.dev ||
-      b.stats.contracts - a.stats.contracts ||
-      totalRes(b.res) - totalRes(a.res),
+      b.stats.contracts - a.stats.contracts,
   );
 }
 
@@ -301,7 +308,7 @@ export function createPlayer(
     pendingBonus: {},
     prodBonus: zeroRes(),
     stars: 0,
-    starBreak: { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0 },
+    starBreak: { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0, economy: 0 },
     stats: { devs: 0, trades: 0, tradeOffers: 0, tradeSuccess: 0, contracts: 0, alliances: 0, betrayals: 0, bids: 0 },
     support,
     advisor: support,
@@ -373,6 +380,7 @@ export function createGame(opts: CreateOptions): GameState {
     starLog: [],
     roundReport: null,
     turnOrder: [],
+    startSeat: 0,
     turnIndex: 0,
     activeId: players[0]?.id ?? '',
     turnSerial: 0,
@@ -387,6 +395,8 @@ export function createGame(opts: CreateOptions): GameState {
       start.relations[relKey(players[i].id, players[j].id)] = emptyRelation();
     }
   }
+  // 1라운드 선공 자리 — 시드 기반이지만 게임마다 달라진다
+  start.startSeat = Math.floor(mulberry32(seed + 91)() * players.length);
   const rand = mulberry32(seed + 13);
   for (const p of players) {
     p.goals = drawGoals(rand, p.country, 2);
@@ -466,7 +476,7 @@ function addStars(state: GameState, p: Player, source: keyof StarBreak, delta: n
 
 export function turnOrderFor(state: GameState, round: number): string[] {
   const n = state.players.length;
-  const start = (round - 1) % n;
+  const start = (state.startSeat + round - 1) % n;
   const one: string[] = [];
   for (let i = 0; i < n; i += 1) one.push(state.players[(start + i) % n].id);
   return [...one, ...one];
@@ -483,7 +493,8 @@ export function startRound(state: GameState, round: number): GameState {
   const next: GameState = structuredClone(state);
   next.round = round;
   next.phase = 'play';
-  next.proposals = [];
+  // 지난 라운드에 온 제안은 이번 라운드까지 응답할 수 있다(라운드 전환으로 사라지지 않게)
+  next.proposals = (state.proposals ?? []).filter((p) => round - p.round <= 1);
   next.turnOrder = turnOrderFor(next, round);
   next.turnIndex = -1;
   next.activeId = next.turnOrder[0];
@@ -517,6 +528,9 @@ export function startRound(state: GameState, round: number): GameState {
   }
 
   log(next, 'event', `R${round} 시작`);
+  if (next.proposals.length) {
+    news(next, '📨', `지난 라운드 제안 ${next.proposals.length}건 — 이번 라운드까지 응답할 수 있습니다`, 'plain');
+  }
   if (next.event) {
     news(next, next.event.icon, `R${round} ${next.event.title} — ${next.event.detail}`, next.event.tone);
   }
@@ -636,8 +650,44 @@ export function finishGame(state: GameState, reason: 'stars' | 'rounds'): GameSt
     next.goalResults[p.id] = done;
     if (done && def) addStars(next, p, 'goal', RULES.stars.goal, `비밀 목표: ${def.label}`);
   }
+  // 경제력(자원 환산 가치) 1위 ⭐+1 — 동률이면 해당 국가 모두
+  next.economyFinal = {};
+  for (const p of next.players) next.economyFinal[p.id] = economyWorth(p.res);
+  const econMax = Math.max(...Object.values(next.economyFinal));
+  const econLeaders = next.players.filter((p) => next.economyFinal?.[p.id] === econMax).map((p) => p.id);
+  for (const id of econLeaders) {
+    const p = playerOf(next, id);
+    addStars(
+      next,
+      p,
+      'economy',
+      RULES.economy.bonus,
+      econLeaders.length > 1 ? `경제력 공동 1위 ${econMax}` : `경제력 1위 ${econMax}`,
+    );
+  }
+
   const max = Math.max(...next.players.map((p) => p.stars));
-  next.winnerIds = next.players.filter((p) => p.stars === max).map((p) => p.id);
+  let top = next.players.filter((p) => p.stars === max);
+  // 최종 별 동점 → 경제력이 높은 나라가 단독 우승 (경제력까지 같아야 공동 우승)
+  if (top.length > 1) {
+    const best = Math.max(...top.map((p) => next.economyFinal?.[p.id] ?? 0));
+    const refined = top.filter((p) => (next.economyFinal?.[p.id] ?? 0) === best);
+    if (refined.length < top.length) {
+      top = refined;
+      next.tiebreak = { reason: 'economy', ids: refined.map((p) => p.id) };
+      const names = refined
+        .map((p) => `${country(p.country).flag}${country(p.country).short}`)
+        .join(' · ');
+      log(next, 'result', `최종 별 동점 — 경제력 우위 ${names} 우승`);
+      news(next, '⚖️', `최종 별 동점 — 경제력 우위 ${names} 우승`, 'good');
+    } else {
+      next.tiebreak = null;
+    }
+  } else {
+    next.tiebreak = null;
+  }
+  const winnerIdSet = new Set(top.map((p) => p.id));
+  next.winnerIds = next.players.filter((p) => winnerIdSet.has(p.id)).map((p) => p.id);
   next.phase = 'finished';
   next.endedReason = reason;
   const names = next.winnerIds.map(
@@ -894,7 +944,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       c.bids[actor.id] = qty;
       c.submitted.push(actor.id);
       actor.stats.bids += 1;
-      log(s, 'contract', `${actor.name} ${c.title} 비공개 입찰 ${RES_ICON[c.resource]}${qty}`);
+      log(s, 'contract', `${actor.name} ${c.title} 비공개 입찰 완료`);
       news(s, '🔒', `${country(actor.country).flag} ${country(actor.country).short}, ${c.title} 입찰 완료`, 'plain');
       return {
         ok: true,
@@ -957,6 +1007,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (!target) return fail(s, '상대를 찾을 수 없습니다.');
       if (actor.allyId !== target.id) return fail(s, '동맹 중인 나라만 배신할 수 있습니다.');
       if (actor.betrayUsed) return fail(s, '배신은 게임당 1회뿐입니다.');
+      if (s.round >= s.maxRounds) return fail(s, '마지막 라운드에는 배신할 수 없습니다.');
 
       const spec = country(target.country).specialty;
       const steal = Math.min(RULES.betray.plunder, Math.max(0, target.res[spec]));

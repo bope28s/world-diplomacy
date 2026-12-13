@@ -41,10 +41,14 @@ interface Stats {
   winnerStars: number[];
   bidders: number[];
   ties: number;
-  winBreak: { dev: number; trade: number; contract: number; upkeep: number; goal: number };
+  winBreak: { dev: number; trade: number; contract: number; upkeep: number; goal: number; economy: number };
   devCounts: number[];
   winnerCount: number;
-  styleBreak: Record<string, { dev: number; trade: number; contract: number; upkeep: number; goal: number; contracts: number }>;
+  /** 최종 별 동점 → 경제력으로 우승이 갈린 판 */
+  tiebreaks: number;
+  /** 경제력 1위 보너스를 받은 횟수(참가자 기준) */
+  econBonuses: number;
+  styleBreak: Record<string, { dev: number; trade: number; contract: number; upkeep: number; goal: number; economy: number; contracts: number }>;
 }
 
 function blank(): Stats {
@@ -67,9 +71,11 @@ function blank(): Stats {
     winnerStars: [],
     bidders: [],
     ties: 0,
-    winBreak: { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0 },
+    winBreak: { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0, economy: 0 },
     devCounts: [],
     winnerCount: 0,
+    tiebreaks: 0,
+    econBonuses: 0,
     styleBreak: {},
   };
 }
@@ -120,6 +126,7 @@ function play(countries: CountryId[], styles: Strategy[], seed: number, stats: S
   stats.winnerStars.push(Math.max(...g.players.map((p) => p.stars)));
   if (g.round < g.maxRounds) stats.early += 1;
   if (g.winnerIds.length > 1) stats.ties += 1;
+  if (g.tiebreak?.reason === 'economy') stats.tiebreaks += 1;
   const winnerIds = new Set(g.winnerIds);
   const share = 1 / Math.max(1, g.winnerIds.length);
   stats.winnerCount += g.winnerIds.length;
@@ -130,18 +137,21 @@ function play(countries: CountryId[], styles: Strategy[], seed: number, stats: S
     stats.winBreak.contract += p.starBreak.contract;
     stats.winBreak.upkeep += p.starBreak.upkeep;
     stats.winBreak.goal += p.starBreak.goal;
+    stats.winBreak.economy += p.starBreak.economy;
     stats.devCounts.push(p.dev);
   }
   for (const p of g.players) {
     add(stats.plays, p.style);
     add(stats.starSum, p.style, p.stars);
     if (winnerIds.has(p.id)) add(stats.wins, p.style, share);
-    const sb = (stats.styleBreak[p.style] ??= { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0, contracts: 0 });
+    const sb = (stats.styleBreak[p.style] ??= { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0, economy: 0, contracts: 0 });
     sb.dev += p.starBreak.dev;
     sb.trade += p.starBreak.trade;
     sb.contract += p.starBreak.contract;
     sb.upkeep += p.starBreak.upkeep;
     sb.goal += p.starBreak.goal;
+    sb.economy += p.starBreak.economy;
+    if (p.starBreak.economy > 0) stats.econBonuses += 1;
     sb.contracts += p.stats.contracts;
     stats.devs += p.stats.devs;
     stats.trades += p.stats.trades;
@@ -207,7 +217,10 @@ console.log(
   `계약 입찰 참여 ${avg(stats.bidders)}개국 · 비밀 목표 달성 ${pct(stats.goals, stats.games * 4)} · 공동 우승 ${pct(stats.ties, stats.games)} · 우승자 발전 Lv ${avg(stats.devCounts)}`,
 );
 console.log(
-  `우승자 별 구성 — 발전 ${(stats.winBreak.dev / Math.max(1, stats.winnerCount)).toFixed(1)} · 교역 ${(stats.winBreak.trade / Math.max(1, stats.winnerCount)).toFixed(1)} · 계약 ${(stats.winBreak.contract / Math.max(1, stats.winnerCount)).toFixed(1)} · 식량 ${(stats.winBreak.upkeep / Math.max(1, stats.winnerCount)).toFixed(1)} · 목표 ${(stats.winBreak.goal / Math.max(1, stats.winnerCount)).toFixed(1)}`,
+  `경제력 보너스 ${(stats.econBonuses / Math.max(1, stats.games)).toFixed(2)}개/판 · 경제력 타이브레이크로 우승 결정 ${stats.tiebreaks}판 (${pct(stats.tiebreaks, stats.games)})`,
+);
+console.log(
+  `우승자 별 구성 — 발전 ${(stats.winBreak.dev / Math.max(1, stats.winnerCount)).toFixed(1)} · 교역 ${(stats.winBreak.trade / Math.max(1, stats.winnerCount)).toFixed(1)} · 계약 ${(stats.winBreak.contract / Math.max(1, stats.winnerCount)).toFixed(1)} · 식량 ${(stats.winBreak.upkeep / Math.max(1, stats.winnerCount)).toFixed(1)} · 목표 ${(stats.winBreak.goal / Math.max(1, stats.winnerCount)).toFixed(1)} · 경제 ${(stats.winBreak.economy / Math.max(1, stats.winnerCount)).toFixed(1)}`,
 );
 
 console.log('\n[전략별] 승률 / 평균 별');
@@ -217,13 +230,13 @@ for (const s of STYLES) {
   );
 }
 
-console.log('\n[전략별 별 구성] 발전/교역/계약/식량/목표 · 계약 수주');
+console.log('\n[전략별 별 구성] 발전/교역/계약/식량/목표/경제 · 계약 수주');
 for (const st of STYLES) {
   const b = stats.styleBreak[st];
   const n = Math.max(1, stats.plays[st] ?? 1);
   if (!b) continue;
   console.log(
-    `${st.padEnd(10)} ${(b.dev / n).toFixed(2)} / ${(b.trade / n).toFixed(2)} / ${(b.contract / n).toFixed(2)} / ${(b.upkeep / n).toFixed(2)} / ${(b.goal / n).toFixed(2)} · 계약 ${(b.contracts / n).toFixed(2)}`,
+    `${st.padEnd(10)} ${(b.dev / n).toFixed(2)} / ${(b.trade / n).toFixed(2)} / ${(b.contract / n).toFixed(2)} / ${(b.upkeep / n).toFixed(2)} / ${(b.goal / n).toFixed(2)} / ${(b.economy / n).toFixed(2)} · 계약 ${(b.contracts / n).toFixed(2)}`,
   );
 }
 

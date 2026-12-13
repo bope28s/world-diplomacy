@@ -134,7 +134,7 @@ export function TradeSheet({
       <div className="sheet-head">
         <div>
           <h3>🤝 무역 · 국제시장</h3>
-          <p>제안·응답은 규칙상 무료, <b>제안하면 1턴 소모</b>. 시장 거래도 1턴.</p>
+          <p>제안·응답은 규칙상 무료, <b>제안하면 1턴 소모</b>. 시장 거래도 1턴. 지난 라운드에 온 제안도 이번 라운드까지 응답할 수 있습니다.</p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
@@ -155,6 +155,7 @@ export function TradeSheet({
                   </b>
                   <span className={`rel rel-${rel}`}>{REL_ICON[rel]}</span>
                   {p.chain > 0 && <em className="mini">역제안</em>}
+                  {p.round < game.round && <em className="mini">지난 라운드</em>}
                 </div>
                 <div className="ib-terms">
                   <span className="give">{resToText(p.give)}</span>
@@ -341,9 +342,15 @@ export function TradeSheet({
             고정가 즉시 거래 — 한 번에 여러 자원을 사고팔 수 있고, 전체 1턴을 씁니다. 자원별 매수는 라운드당 {RULES.market.limitPerRound}개까지.
           </p>
           <div className="market-grid">
-            <div className="mg-head">자원</div>
-            <div className="mg-head">사기</div>
-            <div className="mg-head">팔기</div>
+            <div className="mg-header">
+              <span>자원</span>
+              <span>
+                사기 <em>−💰</em>
+              </span>
+              <span>
+                팔기 <em>+💰</em>
+              </span>
+            </div>
             {GOODS.map((k) => {
               const left = RULES.market.limitPerRound - (me.marketBought[k] ?? 0);
               return (
@@ -357,7 +364,9 @@ export function TradeSheet({
                     </span>
                   </div>
                   <div className="mg-side">
-                    <em>💰{marketBuyPrice(game, me, k)}</em>
+                    <span className="mg-cap">
+                      사기 <em>−💰{marketBuyPrice(game, me, k)}</em>
+                    </span>
                     <Stepper
                       label={`${RESOURCE_LABEL[k].name} 사기`}
                       value={buys[k]}
@@ -366,7 +375,9 @@ export function TradeSheet({
                     />
                   </div>
                   <div className="mg-side">
-                    <em>+💰{marketSellPrice(game, me, k)}</em>
+                    <span className="mg-cap">
+                      팔기 <em>+💰{marketSellPrice(game, me, k)}</em>
+                    </span>
                     <Stepper
                       label={`${RESOURCE_LABEL[k].name} 팔기`}
                       value={sells[k]}
@@ -645,6 +656,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               <b>
                 {country(from.country).flag} {country(from.country).short}
               </b>
+              {p.round < game.round && <em className="mini">지난 라운드</em>}
               <em className="mini">동맹 제안</em>
             </div>
             <p className="ib-note">{p.note}</p>
@@ -709,12 +721,15 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={!myTurn || me.betrayUsed}
+                disabled={!myTurn || me.betrayUsed || game.round >= game.maxRounds}
                 onClick={() => setConfirm('betray')}
               >
-                {me.betrayUsed ? '배신 사용됨' : '배신'}
+                {me.betrayUsed ? '배신 사용됨' : game.round >= game.maxRounds ? '마지막 라운드 배신 불가' : '배신'}
               </button>
             </div>
+          )}
+          {game.round >= game.maxRounds && !me.betrayUsed && (
+            <p className="tiny-note">마지막 라운드에는 배신할 수 없습니다 — 보복할 다음 라운드가 없기 때문입니다.</p>
           )}
 
           {confirm === 'release' && (

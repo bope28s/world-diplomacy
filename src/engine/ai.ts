@@ -296,6 +296,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     if (
       loot >= 2 &&
       state.round >= 5 &&
+      state.round < state.maxRounds &&
       (allyAhead || behind) &&
       (allyAhead || hungry) &&
       chance(state, `betray-${ai.id}`, 0.55)

@@ -67,8 +67,17 @@ export const RULES = {
     hostileScore: -6,
   },
 
-  /** 보복 — 배신 직후 피해국 1회 무료, 배신국 특화 생산 −2(다음 라운드) */
+  /** 보복 — 피해국이 자기 차례 1턴을 써서 단행, 배신국 특화 생산 −2(다음 라운드) */
   retaliation: { prodPenalty: 2 },
+
+  /**
+   * 경제력 — 시장 매도가 기준 자원 환산 가치.
+   * 종료 시 합계 1위 ⭐+1, 최종 별 동점이면 경제력이 높은 나라가 단독 우승.
+   */
+  economy: {
+    value: { money: 1, food: 2, energy: 3, tech: 4 } as Record<ResourceKey, number>,
+    bonus: 1,
+  },
 
   /** 지원 모드(어린이·초보) */
   support: { startMoney: 1.3, food: 1, devCost: 0.8 },
