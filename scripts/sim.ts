@@ -3,6 +3,7 @@
  *  - 8개국 중 4개국 70조합 × N판 (기본 40판 = 2,800판, 국가별 1,400회 참가)
  *  - 5가지 전략(경제/발전/경쟁/외교/균형) 고른 경쟁력
  *  - 무역 성공률·동맹·배신·평균 종료 라운드·오류 0건
+ *  - `SEED0=90000 npm run sim 40` 처럼 시드 시작점을 바꾸면 독립 표본으로 한 번 더 검증된다.
  */
 import { applyAction, createGame, playerOf, starRank } from '../src/engine/game';
 import { chooseAIAction } from '../src/engine/ai';
@@ -182,7 +183,7 @@ const stats = blank();
 const countryStats = blank();
 const detail: Record<string, { stars: number; dev: number; contracts: number; trades: number; betrayal: number }> = {};
 const t0 = Date.now();
-let gseed = 1;
+let gseed = Number(process.env.SEED0 ?? 1);
 
 for (const combo of all) {
   for (let i = 0; i < PER_COMBO; i += 1) {
