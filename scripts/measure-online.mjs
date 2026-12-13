@@ -181,6 +181,14 @@ for (const [tag, p] of [
   ['online-A', A],
   ['online-B', B],
 ]) {
+  // 캐처 직전에 협상 창을 닫아 보드가 보이게 한다
+  for (let k = 0; k < 3; k += 1) {
+    const rej = p.locator('.overlay[aria-label*="협상"] .btn-quiet', { hasText: '거절' });
+    if (await rej.count()) await rej.first().click().catch(() => {});
+    if (await p.locator('.overlay').count()) await p.keyboard.press('Escape').catch(() => {});
+    await p.waitForTimeout(900);
+    if (!(await p.locator('.overlay').count())) break;
+  }
   const m = await measure(p);
   report(tag, m);
   await p.screenshot({ path: `${OUT}/${tag}-${w}x${h}.png` });
