@@ -317,15 +317,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   );
 }
 
-function OnlineBanner({
-  room,
-  seat,
-  game,
-}: {
-  room: RoomData | null;
-  seat: Seat | null;
-  game: GameState;
-}) {
+function OnlineBanner({ room, game }: { room: RoomData | null; seat: Seat | null; game: GameState }) {
   const [copied, setCopied] = useState(false);
   const myTurn = game.activeId === game.myId;
   const active = game.players.find((p) => p.id === game.activeId);
@@ -346,7 +338,6 @@ function OnlineBanner({
       </button>
       <span className={`ob-turn ${myTurn ? 'is-mine' : ''}`}>
         {myTurn ? '내 차례' : `${active ? country(active.country).short : ''} 차례`}
-        {seat ? ` · ${seat.name}` : ''}
       </span>
       {game.phase === 'goal' && <span className="ob-goal">목표 선택</span>}
     </div>
