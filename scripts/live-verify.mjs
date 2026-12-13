@@ -143,6 +143,11 @@ while (guard < 90) {
   if (!acted) await closeSheet();
   await wait(450);
   if (await p.locator('.overlay').count()) await closeSheet();
+  if (guard % 10 === 0) {
+    const st = await state();
+    console.log('…', guard, 'R', st?.round, 'turn', st?.turnIndex, 'active', st?.activeId === st?.myId, 'overlay', await p.locator('.overlay').count());
+    await shot(`live-debug-${guard}`);
+  }
 }
 await wait(600);
 const final = await state();

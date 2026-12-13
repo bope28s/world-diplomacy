@@ -315,17 +315,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             );
           })}
         </div>
-        <div className="bf-head">📜 외교 피드</div>
-        {game.log
-          .filter((l) => ['trade', 'alliance', 'sanction', 'betray', 'dev', 'contract', 'event', 'result', 'market'].includes(l.kind))
-          .slice(-4)
-          .reverse()
-          .map((l, i) => (
-            <div key={i} className={`bf-row kind-${l.kind}`}>
-              <span className="bf-r">R{l.round}</span>
-              <span className="bf-t">{l.text}</span>
-            </div>
-          ))}
       </div>
 
       {me.advisor && game.phase === 'play' && <div className="bd-advisor">🧭 {advisorText(game, me, myTurn)}</div>}

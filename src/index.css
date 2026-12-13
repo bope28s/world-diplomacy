@@ -4808,3 +4808,48 @@ button {
   padding: 12px 10px;
   white-space: nowrap;
 }
+
+/* 상단 바 줄바꿈 방지 */
+.bd-id {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.bd-id b {
+  white-space: nowrap;
+}
+.bd-round {
+  flex: 0 0 auto;
+}
+.bd-stars {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+  overflow: hidden;
+}
+.bd-stars b,
+.bd-stars span {
+  white-space: nowrap;
+}
+.bd-stars em {
+  flex-basis: 100%;
+  margin-left: 0;
+  min-width: 0;
+  font-size: 9px;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bd .icon-btn {
+  flex: 0 0 auto;
+}
+@media (max-width: 360px) {
+  .bd-id em {
+    display: none;
+  }
+  .bd {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
