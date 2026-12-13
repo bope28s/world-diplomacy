@@ -2,6 +2,7 @@
   "name": "world-diplomacy",
   "private": true,
   "version": "0.1.0",
+  "description": "작은 지구: 세계 외교 대전",
   "type": "module",
   "scripts": {
     "dev": "vite",

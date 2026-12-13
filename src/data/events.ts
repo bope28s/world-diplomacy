@@ -15,6 +15,7 @@ export const EVENT_POOL: GlobalEvent[] = [
     icon: '🛢️',
     detail: '에너지 시세가 폭등합니다. 에너지 수출국은 웃고 수입국은 웁니다.',
     price: { energy: 1.8, money: 0.9 },
+    crisis: true,
   },
   {
     id: 'good-harvest',
@@ -60,6 +61,7 @@ export const EVENT_POOL: GlobalEvent[] = [
     detail: '식량이 무기입니다. 식량 시세 급등, 신뢰도가 흔들립니다.',
     price: { food: 1.6 },
     trust: -3,
+    crisis: true,
   },
   {
     id: 'climate-hit',
@@ -68,6 +70,7 @@ export const EVENT_POOL: GlobalEvent[] = [
     detail: '흉작과 물류 차질. 식량 생산이 줄고 모두가 타격을 받습니다.',
     produce: { food: -2 },
     trust: -2,
+    crisis: true,
   },
   {
     id: 'tourism-boom',

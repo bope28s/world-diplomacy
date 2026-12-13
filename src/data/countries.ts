@@ -113,10 +113,49 @@ export const COUNTRIES: Record<string, CountryDef> = {
     labelDx: 30,
     labelDy: 14,
   },
+  CN: {
+    id: 'CN',
+    name: '중국',
+    short: '중국',
+    flag: '🇨🇳',
+    capital: '베이징',
+    lon: 116.4,
+    lat: 39.9,
+    color: '#ff5f6d',
+    specialty: '제조·물량',
+    tagline: '물량으로 밀어붙이는 제조 대국',
+    blurb: '모든 자원을 고르게 많이 생산합니다. 산업 투자 단가가 싸서 판을 빠르게 키웁니다.',
+    produce: { money: 3, food: 3, energy: 2, tech: 2 },
+    start: { money: 13, food: 9, energy: 6, tech: 2 },
+    perks: ['산업 투자 비용 −1', '전 자원 고른 생산'],
+    labelDx: -8,
+    labelDy: -32,
+  },
+  ZA: {
+    id: 'ZA',
+    name: '남아프리카공화국',
+    short: '남아공',
+    flag: '🇿🇦',
+    capital: '프리토리아',
+    lon: 28.2,
+    lat: -25.7,
+    color: '#ffb03a',
+    specialty: '희귀자원',
+    tagline: '아프리카의 광물·거점 강국',
+    blurb: '희귀자원에서 나오는 기술·에너지가 강점입니다. 아프리카 거점으로 남반구 무역을 주도합니다.',
+    produce: { money: 2, food: 2, energy: 3, tech: 2 },
+    start: { money: 12, food: 7, energy: 7, tech: 3 },
+    perks: ['희귀자원(기술·에너지) 생산 +', '아프리카 거점 무역 보너스'],
+    labelDx: 18,
+    labelDy: 26,
+  },
 };
 
-/** 지도·선택지에 노출할 국가 순서 (기본안) */
-export const DEFAULT_POOL: CountryId[] = ['KR', 'US', 'DE', 'BR', 'SA', 'JP'];
+/** 후보 7개국 — 한 판에 4개국이 겨룬다 */
+export const DEFAULT_POOL: CountryId[] = ['KR', 'US', 'CN', 'DE', 'BR', 'SA', 'ZA'];
+
+/** 한 판 참가국 수 */
+export const MATCH_SIZE = 4;
 
 export function country(id: CountryId): CountryDef {
   const def = COUNTRIES[id];

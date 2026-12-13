@@ -30,8 +30,8 @@ export default function App() {
     if (game) saveGame(game);
   }, [game]);
 
-  const start = useCallback((c: CountryId) => {
-    const g = createGame({ myCountry: c });
+  const start = useCallback((c: CountryId, rivals: CountryId[]) => {
+    const g = createGame({ myCountry: c, aiCountries: rivals });
     setGame(g);
     setSaved(g);
   }, []);

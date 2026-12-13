@@ -1374,3 +1374,115 @@ button {
   font-size: 19px;
   font-variant-numeric: tabular-nums;
 }
+
+/* ───────── 상대 선택·안정도 ───────── */
+.rival-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.rival-row::-webkit-scrollbar {
+  display: none;
+}
+.rival {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.rival.is-on {
+  border-color: var(--cc);
+  background: color-mix(in srgb, var(--cc) 18%, transparent);
+  color: var(--text);
+}
+.rival b {
+  font-weight: 600;
+}
+
+.stability {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 11px;
+  color: var(--muted);
+}
+.stability .bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: #1b2c48;
+  overflow: hidden;
+  position: relative;
+}
+.stability .bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff7f6e, #e8c170 55%, #4dd4ac);
+  transition: width 0.4s ease;
+}
+.stability b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.stability .st-state {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.stability.is-boom .st-state {
+  color: var(--green);
+}
+.stability.is-bust .st-state {
+  color: var(--red);
+}
+
+.title-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.title-chip {
+  font-size: 11.5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 193, 112, 0.4);
+  background: rgba(232, 193, 112, 0.1);
+  color: #f3dfae;
+}
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.slider-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--gold);
+  height: 24px;
+}
+.slider-row .qty {
+  flex: 0 0 auto;
+}
+
+.hero-sub {
+  margin: -2px 0 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink-2);
+  letter-spacing: -0.01em;
+}

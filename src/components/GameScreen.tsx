@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { GameState, Player } from '../types';
+import type { GameState, Player, SummitChoice } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL } from '../data/rules';
 import { applyAction, endTurn, myPlayer, type Action } from '../engine/game';
 import WorldMap from './WorldMap';
 import DomesticSheet from './DomesticSheet';
 import CountrySheet from './CountrySheet';
+import DiplomacyBoard from './DiplomacyBoard';
 import Modal from './Modal';
 import ResultScreen from './ResultScreen';
 import { sfx } from '../audio/sound';
@@ -23,19 +24,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
   const me = myPlayer(game);
   const [domesticOpen, setDomesticOpen] = useState(false);
   const [targetId, setTargetId] = useState<string | null>(null);
+  const [diplomacyOpen, setDiplomacyOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
-  const [roundModal, setRoundModal] = useState<{ round: number; prevRound: number } | null>(null);
+  const [roundModal, setRoundModal] = useState<{ round: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [diplomacyOpen, setDiplomacyOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(true);
+  const [summitDismissed, setSummitDismissed] = useState<number | null>(null);
   const lastRound = useRef(0);
   const timer = useRef<number | null>(null);
 
   useEffect(() => {
     if (game.round !== lastRound.current) {
       lastRound.current = game.round;
-      if (game.round > 1) setRoundModal({ round: game.round, prevRound: game.round - 1 });
+      if (game.round > 1) setRoundModal({ round: game.round });
       else setShowIntro(true);
     }
   }, [game.round]);
@@ -54,21 +57,22 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
       return;
     }
     setGame(result.state);
-    if (result.message) showToast(result.message);
-    if (result.message) sfx.success();
+    if (result.message) {
+      showToast(result.message);
+      sfx.success();
+    }
   };
 
   const finishTurn = () => {
-    const finished = endTurn(game);
-    setGame(finished);
+    if (game.phase === 'summit') {
+      showToast('정상회담 표결을 먼저 마쳐 주세요.');
+      return;
+    }
+    setGame(endTurn(game));
     sfx.event();
   };
 
-  const proposals = useMemo(
-    () => game.proposals.filter((p) => p.toId === game.myId || p.fromId === game.myId),
-    [game.proposals, game.myId],
-  );
-  const incoming = proposals.find((p) => p.toId === game.myId);
+  const incoming = useMemo(() => game.proposals.find((p) => p.toId === game.myId), [game.proposals, game.myId]);
   const target: Player | undefined = targetId ? game.players.find((p) => p.id === targetId) : undefined;
 
   if (game.phase === 'finished') {
@@ -77,6 +81,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
 
   const event = game.event;
   const recent = game.log.slice(-6).reverse();
+  const stability = Math.round(game.stability);
+  const stState = stability >= RULES.stability.boomAt ? '호황' : stability <= RULES.stability.bustAt ? '불황' : '보통';
+  const summitOpen = game.phase === 'summit' || (!!game.summit?.resolved && summitDismissed !== game.round);
 
   return (
     <div className="game">
@@ -84,7 +91,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
         <div className="round-badge">
           <b>
             R{game.round}
-            <span className="dim"> / {game.maxRounds}</span>
+            <span> / {game.maxRounds}</span>
           </b>
           <span>ROUND</span>
         </div>
@@ -125,15 +132,30 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
             </span>
           ))}
         </div>
+        <div className={`stability is-${stState === '호황' ? 'boom' : stState === '불황' ? 'bust' : 'normal'}`}>
+          <span>🌍 세계 안정도</span>
+          <span className="bar">
+            <i style={{ width: `${stability}%` }} />
+          </span>
+          <b>{stability}</b>
+          <span className="st-state">{stState}</span>
+        </div>
       </div>
 
       <div className="map-zone">
         <div className="map-tools">
-          <button type="button" className="btn-quiet small" onClick={() => setMapOpen(true)}>
+          <div className="left">
+            <button type="button" className="map-pill" onClick={() => setBoardOpen(true)}>
+              🗺️ 외교 관계도
+            </button>
+          </div>
+          <button type="button" className="map-pill" onClick={() => setMapOpen(true)}>
             ⤢ 크게 보기
           </button>
         </div>
-        <WorldMap state={game} onSelect={setTargetId} />
+        <div className="map-frame">
+          <WorldMap state={game} onSelect={setTargetId} />
+        </div>
         <div className="map-legend">
           <span>
             <i className="lg lg-trade" /> 무역
@@ -177,10 +199,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
 
       <div className="action-bar">
         <button type="button" className="btn btn-ghost" onClick={() => setDomesticOpen(true)}>
-          🏭 국내 투자
+          <span className="ab-ico">🏭</span>국내 투자
         </button>
         <button type="button" className="btn btn-primary" onClick={() => setDiplomacyOpen(true)}>
-          🤝 외교
+          <span className="ab-ico">🤝</span>외교
         </button>
         <button type="button" className="btn btn-end" onClick={finishTurn}>
           턴 종료
@@ -197,7 +219,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <div className="sheet-head">
             <div>
               <h3>어느 나라와 협상할까요?</h3>
-              <p>국가를 고르면 무역·동맹·관세·봉쇄를 제안할 수 있습니다.</p>
+              <p>무역·동맹·관세·봉쇄·원조를 제안할 수 있습니다.</p>
             </div>
             <button type="button" className="icon-btn" onClick={() => setDiplomacyOpen(false)} aria-label="닫기">
               ✕
@@ -231,6 +253,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
                 );
               })}
           </div>
+          <button type="button" className="btn btn-ghost btn-block" style={{ marginTop: 8 }} onClick={() => { setDiplomacyOpen(false); setBoardOpen(true); }}>
+            🗺️ 외교 관계도 열기
+          </button>
         </Modal>
       )}
 
@@ -243,6 +268,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           onClose={() => setTargetId(null)}
         />
       )}
+
+      {boardOpen && <DiplomacyBoard state={game} onClose={() => setBoardOpen(false)} />}
 
       {mapOpen && (
         <Modal onClose={() => setMapOpen(false)} title="세계지도">
@@ -257,22 +284,29 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
             </button>
           </div>
           <div className="bigmap">
-            <WorldMap state={game} detailed onSelect={(id) => { setMapOpen(false); setTargetId(id); }} />
+            <WorldMap
+              state={game}
+              detailed
+              onSelect={(id) => {
+                setMapOpen(false);
+                setTargetId(id);
+              }}
+            />
           </div>
         </Modal>
       )}
 
-      {incoming && (
-        <ProposalModal
+      {incoming && <ProposalModal state={game} proposalId={incoming.id} onAction={runAction} />}
+
+      {summitOpen && (
+        <SummitModal
           state={game}
-          proposalId={incoming.id}
-          onAction={(a) => {
-            runAction(a);
-          }}
+          onVote={(choice) => runAction({ type: 'summitVote', choice })}
+          onClose={() => setSummitDismissed(game.round)}
         />
       )}
 
-      {(roundModal || showIntro) && (
+      {(roundModal || showIntro) && !summitOpen && (
         <Modal
           onClose={() => {
             setRoundModal(null);
@@ -361,9 +395,7 @@ function ProposalModal({
   return (
     <Modal onClose={() => onAction({ type: 'reject', proposalId })} title="외교 제안">
       <span className="eyebrow">{def.name}의 제안</span>
-      <h3 style={{ marginTop: 6 }}>
-        {proposal.kind === 'alliance' ? '🤝 동맹 제안' : '🔁 무역 제안'}
-      </h3>
+      <h3 style={{ marginTop: 6 }}>{proposal.kind === 'alliance' ? '🤝 동맹 제안' : '🔁 무역 제안'}</h3>
       <p>{proposal.note}</p>
       {proposal.kind === 'trade' && (
         <div className="proposal-box">
@@ -412,6 +444,75 @@ function ProposalModal({
           수락
         </button>
       </div>
+    </Modal>
+  );
+}
+
+function SummitModal({
+  state,
+  onVote,
+  onClose,
+}: {
+  state: GameState;
+  onVote: (c: SummitChoice) => void;
+  onClose: () => void;
+}) {
+  const summit = state.summit;
+  if (!summit) return null;
+  const votes = summit.votes ?? {};
+  const myVote = votes[state.myId];
+  const resolved = summit.resolved;
+
+  return (
+    <Modal onClose={resolved ? onClose : () => {}} title="세계 정상회담">
+      <span className="eyebrow">Round {RULES.summitRound} · 세계 정상회담</span>
+      <h3 style={{ marginTop: 6 }}>🌐 앞으로의 무역 질서를 정합니다</h3>
+      <p>4개국의 표로 결정됩니다. 다수결이 이후 라운드의 무역 수익과 관세 효과를 바꿉니다.</p>
+
+      {!resolved ? (
+        <>
+          <button
+            type="button"
+            className="option"
+            style={{ marginTop: 12 }}
+            disabled={!!myVote}
+            onClick={() => onVote('free')}
+          >
+            <span className="oico">🕊️</span>
+            <span className="omain">
+              <b>자유무역 {myVote === 'free' ? '· 투표함' : ''}</b>
+              <span>모든 나라 무역 수익 +{RULES.summit.freeRouteBonus}, 세계 안정도 +{RULES.stability.summitFree}</span>
+            </span>
+          </button>
+          <button type="button" className="option" disabled={!!myVote} onClick={() => onVote('protect')}>
+            <span className="oico">🛡️</span>
+            <span className="omain">
+              <b>보호무역 {myVote === 'protect' ? '· 투표함' : ''}</b>
+              <span>관세 효과 +{Math.round(RULES.summit.protectTariffBonus * 100)}%, 무역 수익 −1, 안정도 {RULES.stability.summitProtect}</span>
+            </span>
+          </button>
+          <p className="tiny-note">표가 모이면 자동으로 개표됩니다.</p>
+        </>
+      ) : (
+        <>
+          <div className="proposal-box" style={{ marginTop: 12 }}>
+            <div className="pb-row">
+              <span>결과</span>
+              <b>{resolved === 'free' ? '🕊️ 자유무역' : '🛡️ 보호무역'}</b>
+            </div>
+            <div className="pb-row">
+              <span>표</span>
+              <b>
+                자유 {Object.values(votes).filter((v) => v === 'free').length} · 보호{' '}
+                {Object.values(votes).filter((v) => v === 'protect').length}
+              </b>
+            </div>
+          </div>
+          <button type="button" className="btn btn-primary btn-block" onClick={onClose}>
+            회담장 나가기
+          </button>
+        </>
+      )}
     </Modal>
   );
 }

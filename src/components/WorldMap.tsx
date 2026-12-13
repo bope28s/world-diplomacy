@@ -10,6 +10,7 @@ export interface WorldMapProps {
   onSelect?: (id: string) => void;
   /** true면 라벨이 붙은 큰 지도(전체화면) */
   detailed?: boolean;
+  tone?: 'bright' | 'dark';
   className?: string;
 }
 
@@ -50,7 +51,14 @@ function offsetCurve(a: [number, number], b: [number, number], bend: number, shi
   return `M${x1.toFixed(1)} ${y1.toFixed(1)}Q${(mx + nx * off).toFixed(1)} ${(my + ny * off).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
-export default function WorldMap({ state, selectedId, onSelect, detailed = false, className }: WorldMapProps) {
+export default function WorldMap({
+  state,
+  selectedId,
+  onSelect,
+  detailed = false,
+  tone = 'bright',
+  className,
+}: WorldMapProps) {
   const markers = useMemo<Marker[]>(
     () =>
       state.players.map((p) => {
@@ -94,18 +102,18 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
   }, [markers, state]);
 
   return (
-    <div className={`worldmap ${detailed ? 'is-detailed' : ''} ${className ?? ''}`}>
+    <div className={`worldmap tone-${tone} ${detailed ? 'is-detailed' : ''} ${className ?? ''}`}>
       <div className="worldmap-stage">
         <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="worldmap-svg" role="img" aria-label="세계지도">
           <defs>
-            <radialGradient id="ocean" cx="50%" cy="42%" r="75%">
-              <stop offset="0%" stopColor="#132a4d" />
-              <stop offset="60%" stopColor="#0c1b34" />
-              <stop offset="100%" stopColor="#081226" />
+            <radialGradient id="ocean" cx="50%" cy="38%" r="80%">
+              <stop offset="0%" stopColor="var(--sea-1)" />
+              <stop offset="65%" stopColor="var(--sea-2)" />
+              <stop offset="100%" stopColor="var(--sea-3)" />
             </radialGradient>
             <linearGradient id="landFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#27476f" />
-              <stop offset="100%" stopColor="#1b3355" />
+              <stop offset="0%" stopColor="var(--land-1)" />
+              <stop offset="100%" stopColor="var(--land-2)" />
             </linearGradient>
             <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
               <feGaussianBlur stdDeviation="3.2" result="b" />
@@ -115,13 +123,13 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
               </feMerge>
             </filter>
             <pattern id="grid" width="55.55" height="55.55" patternUnits="userSpaceOnUse">
-              <path d="M55.55 0H0V55.55" fill="none" stroke="#2b4a75" strokeOpacity="0.35" strokeWidth="0.5" />
+              <path d="M55.55 0H0V55.55" fill="none" stroke="var(--grid)" strokeOpacity="0.35" strokeWidth="0.5" />
             </pattern>
           </defs>
 
           <rect width={MAP_W} height={MAP_H} fill="url(#ocean)" />
           <rect width={MAP_W} height={MAP_H} fill="url(#grid)" opacity="0.7" />
-          <path d={LAND_PATH} fill="url(#landFill)" stroke="#31567f" strokeWidth="0.5" strokeLinejoin="round" />
+          <path d={LAND_PATH} fill="url(#landFill)" stroke="var(--coast)" strokeWidth="0.6" strokeLinejoin="round" />
 
           {state.players.map((p) => {
             const d = COUNTRY_PATHS[p.country];

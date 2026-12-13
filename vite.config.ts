@@ -12,9 +12,9 @@ export default defineConfig({
       devOptions: { enabled: false, type: 'module' },
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: '글로벌 디플로마시: 세계 무역·외교 대전',
-        short_name: '세계외교대전',
-        description: '6개국 중 한 나라를 골라 10라운드 무역·외교 전략 대전',
+        name: '작은 지구: 세계 외교 대전',
+        short_name: '작은 지구',
+        description: '작은 지구에서 벌이는 10라운드 세계 무역·외교 대전',
         lang: 'ko',
         start_url: '/',
         scope: '/',

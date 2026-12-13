@@ -29,6 +29,19 @@ export interface CountryDef {
   labelDy?: number;
 }
 
+export interface PlayerStats {
+  /** 다른 나라에 원조한 횟수 */
+  aid: number;
+  /** 맺은 동맹 수 */
+  alliances: number;
+  /** 부과한 관세 횟수 */
+  tariffs: number;
+  /** 해상 봉쇄 횟수 */
+  blockades: number;
+  /** 성사시킨 무역 건수 */
+  trades: number;
+}
+
 export interface Player {
   id: string;
   country: CountryId;
@@ -43,6 +56,7 @@ export interface Player {
   prosperity: number;
   /** 라운드 시작 시 확정된 번영도(누적) */
   banked: number;
+  stats: PlayerStats;
 }
 
 export interface Relation {
@@ -77,13 +91,23 @@ export interface GlobalEvent {
   title: string;
   icon: string;
   detail: string;
+  /** 위기 이벤트 — 원조가 특별한 효과를 낸다 */
+  crisis?: boolean;
   /** 라운드 한정 시세·생산 보정 */
   price?: Partial<MarketPrice>;
   produce?: Partial<Record<ResourceKey, number>>;
   trust?: number;
 }
 
-export type Phase = 'action' | 'roundEnd' | 'finished';
+export type Phase = 'action' | 'summit' | 'roundEnd' | 'finished';
+
+export type SummitChoice = 'free' | 'protect';
+
+export interface SummitState {
+  round: number;
+  votes: Record<string, SummitChoice>;
+  resolved: SummitChoice | null;
+}
 
 export interface Proposal {
   id: string;
@@ -115,4 +139,10 @@ export interface GameState {
   proposals: Proposal[];
   winnerId: string | null;
   startedAt: number;
+  /** 세계 안정도 0~100 */
+  stability: number;
+  /** 5라운드 세계 정상회담 */
+  summit: SummitState | null;
+  /** 정상회담 결정이 이후 라운드에 미치는 효과 */
+  tradeRegime: SummitChoice | null;
 }

@@ -45,6 +45,34 @@ export const RULES = {
   trustStart: 50,
   trustMax: 100,
 
+  /** 세계 안정도 — 관세·봉쇄 남발 시 붕괴, 협력 시 호황 */
+  stability: {
+    start: 65,
+    tariff: -7,
+    blockade: -12,
+    alliance: 6,
+    aidCrisis: 8,
+    aidNormal: 2,
+    summitFree: 10,
+    summitProtect: -6,
+    boomAt: 80,
+    bustAt: 35,
+    boomBonus: 4,
+    bustPenalty: 4,
+  },
+
+  /** 5라운드 세계 정상회담 */
+  summitRound: 5,
+  summit: {
+    freeTitle: '자유무역',
+    protectTitle: '보호무역',
+    freeRouteBonus: 2,
+    protectTariffBonus: 0.5,
+  },
+
+  /** 위기 원조 */
+  aid: { trustCrisis: 12, trustNormal: 3, targetTrustCrisis: 6, targetTrustNormal: 1 },
+
   /** 번영도: 라운드 말 정산 */
   prosperity: {
     industry: 2,
