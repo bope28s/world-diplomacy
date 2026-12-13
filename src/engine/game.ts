@@ -1734,7 +1734,7 @@ export function advisorTip(state: GameState, me: Player): string {
     return `🤝 ${country(fresh[0].country).short}와(과) 처음 거래하면 양국 ⭐+2 — 신규 교역을 노려 보세요.`;
   }
   if (!me.allyId) return '🌐 영구 동맹은 다음 라운드부터 상대 특화 자원 +1. 배신은 게임당 1회.';
-  return '🏆 계약과 발전을 저울질하세요. 12별을 먼저 모으면 그 라운드에 끝납니다.';
+  return `🏆 계약과 발전을 저울질하세요. ${state.targetStars}별을 먼저 모으면 그 라운드에 끝납니다.`;
 }
 
 export function tradeHint(state: GameState, me: Player, give: Partial<Resources>, want: Partial<Resources>): string {

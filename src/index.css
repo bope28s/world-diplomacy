@@ -5682,3 +5682,221 @@ button {
 .sheet-cta.is-row .btn {
   flex: 1;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v5.4 — 모바일 컴팩트 보드 · 겹침/잘림 방지 · 내 차례 연출
+   ═══════════════════════════════════════════════════════════ */
+
+/* 보드는 뷰포트 폭을 넘지 않는다(가로 스크롤·좌우 잘림 방지) */
+.bd.v51 {
+  min-width: 0;
+  gap: 6px;
+  padding: 7px 10px calc(8px + env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+.bd.v51 .bd-top {
+  min-width: 0;
+  min-height: 40px;
+  gap: 5px;
+}
+.bd.v51 .bd-id {
+  min-width: 0;
+}
+.bd.v51 .bd-id b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bd.v51 .bd-id em {
+  flex: 0 0 auto;
+}
+
+/* 하단 4대 버튼 — 96px(2줄 192px)는 작은 폰에서 넘쳤다 → 72px */
+.bd.v51 .bd-actions {
+  gap: 6px;
+}
+.bd.v51 .bact {
+  height: 72px;
+  padding: 0 12px;
+  gap: 10px;
+}
+.bd.v51 .bact-ico {
+  font-size: 23px;
+}
+.bd.v51 .bact-tx b {
+  font-size: 14px;
+}
+.bd.v51 .bact-tx em {
+  font-size: 10px;
+}
+
+/* 무대 — 남는 높이만 쓰고, 모자라면 지도가 먼저 줄어든다.
+   (지도/속보가 자원 바·조언 위로 흘러넘쳐 덮는 문제 방지) */
+.v51-stage {
+  overflow: hidden;
+  gap: 6px;
+}
+.v51-map-wrap {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.bd.v51 .bd-map {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.bd.v51 .bd-map .worldmap {
+  height: 100%;
+}
+.bd.v51 .bd-map .worldmap-stage {
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+/* 하단 조작 덱 */
+.v51-deck {
+  gap: 5px;
+}
+.bd.v51 .bd-advisor {
+  font-size: 9.5px;
+  line-height: 1.28;
+}
+.bd.v51 .bd-turn {
+  height: 38px;
+  padding: 3px 8px;
+  gap: 5px;
+}
+
+/* 온라인 방 코드 — 배너 한 줄 대신 턴 줄 안의 작은 칩(탭하면 복사) */
+.bt-room {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: rgba(120, 185, 255, 0.14);
+  border: 1px solid rgba(120, 185, 255, 0.32);
+  color: #cfe3f5;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.bt-room:active {
+  transform: scale(0.96);
+}
+
+/* 내 차례 — 화면 중앙 플래시(1.2초, 클릭 방해 없음) */
+.turn-flash {
+  position: fixed;
+  left: 50%;
+  top: 44%;
+  z-index: 90;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  padding: 11px 20px;
+  border-radius: 15px;
+  background: linear-gradient(100deg, #ffd77a, #fff0c4);
+  color: #3b2a06;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  animation: turnFlash 1.2s ease-out both;
+}
+@keyframes turnFlash {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.88);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.03);
+  }
+  24% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+}
+
+/* 내 차례 동안 조작 덱에 은은한 골드 펄스 */
+.bd.v51.is-my-turn .v51-deck {
+  border-radius: 14px;
+  animation: deckPulse 2.2s ease-in-out infinite;
+}
+@keyframes deckPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(255, 215, 122, 0), 0 0 12px rgba(255, 215, 122, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 1.5px rgba(255, 215, 122, 0.5), 0 0 18px rgba(255, 215, 122, 0.26);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-flash,
+  .bd.v51.is-my-turn .v51-deck {
+    animation: none;
+  }
+}
+
+/* 화면이 낮을수록 더 컴팩트하게 — 어떤 높이에서도 겹치지 않게 */
+@media (max-height: 780px) {
+  .bd.v51 .bact {
+    height: 64px;
+  }
+  .bd.v51 .bact-ico {
+    font-size: 22px;
+  }
+  .bd.v51 .bd-rank .bc {
+    min-height: 60px;
+  }
+  .bd.v51 .bd-advisor {
+    display: block;
+    font-size: 9px;
+  }
+  .bd.v51 .bd-turn {
+    height: 36px;
+  }
+}
+@media (max-height: 700px) {
+  .bd.v51 {
+    gap: 5px;
+  }
+  .bd.v51 .bd-top {
+    min-height: 38px;
+  }
+  .bd.v51 .bd-rank .bc {
+    min-height: 54px;
+  }
+  .bd.v51 .bact {
+    height: 58px;
+  }
+  .bd.v51 .bd-news {
+    height: 28px;
+  }
+}
+@media (max-height: 600px) {
+  .bd.v51 .bd-advisor {
+    display: none;
+  }
+  .bd.v51 .bact {
+    height: 52px;
+  }
+}
+/* 아주 작은 화면은 겹치는 대신 자연스럽게 세로 스크롤 */
+@media (max-height: 540px) {
+  .bd.v51 {
+    overflow-y: auto;
+  }
+  .v51-stage {
+    min-height: 140px;
+  }
+}

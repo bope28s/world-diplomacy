@@ -45,10 +45,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const [tradeFx, setTradeFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [betrayFx, setBetrayFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [starFloat, setStarFloat] = useState<number | null>(null);
+  const [turnFlash, setTurnFlash] = useState<number | null>(null);
+  const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
   const prevStars = useRef(me.stars);
   const prevRound = useRef(game.round);
   const prevSerial = useRef(game.turnSerial);
+  const prevMyTurn = useRef(game.activeId === game.myId && game.phase === 'play');
+  const flashTimer = useRef<number | null>(null);
   const prevBetray = useRef(game.lastBetrayal?.serial ?? -1);
   const seenNews = useRef<Set<string>>(new Set(game.news.map((n) => n.id)));
   /** 3·6·9R 입찰 결과 모달 — 라운드당 한 번만 */
@@ -117,12 +121,32 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     window.setTimeout(() => setBetrayFx(null), 2000);
   }, [game.lastBetrayal]);
 
+  // 내 차례 전환 — 화면 중앙 플래시 + 골드 펄스 + 차임 (약 1.2초)
+  const myTurnNow = game.activeId === game.myId && game.phase === 'play';
+  useEffect(() => {
+    const wasMine = prevMyTurn.current;
+    prevMyTurn.current = myTurnNow;
+    if (wasMine || !myTurnNow) return;
+    const no = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
+    setTurnFlash(no);
+    sfx.turn();
+    if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setTurnFlash(null), 1200);
+  }, [myTurnNow, game.turnOrder, game.turnIndex, game.myId]);
+
   if (game.phase === 'finished') {
     return <ResultScreen game={game} onRestart={onExit} />;
   }
 
   const info = rankInfo(game, game.myId);
   const myTurn = game.activeId === game.myId && game.phase === 'play';
+
+  const copyRoom = () => {
+    if (!online?.code) return;
+    navigator.clipboard?.writeText(online.code).catch(() => {});
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1400);
+  };
   const active = game.players.find((p) => p.id === game.activeId);
   const up = upkeepGap(game, me);
   const upkeepNeed = upkeepForRound(game.round);
@@ -190,7 +214,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   };
 
   return (
-    <div className="bd v51">
+    <div className={`bd v51 ${myTurn ? 'is-my-turn' : ''}`}>
       <header className="bd-top">
         <div className="bd-id">
           <span>{country(me.country).flag}</span>
@@ -363,6 +387,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               📨 {incoming.length}
             </button>
           )}
+          {online?.code && (
+            <button type="button" className="bt-room" onClick={copyRoom} aria-label={`방 코드 ${online.code} 복사`}>
+              {copied ? '복사됨' : `방 ${online.code}`}
+              {!copied && isOnline ? ` · ${humans.length}인` : ''}
+            </button>
+          )}
           {myTurn && (
             <button type="button" className="bt-pass" onClick={() => run({ type: 'pass' })}>
               패스
@@ -416,10 +446,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </button>
         </div>
 
-        {online && (
-          <div className="bd-online">
-            방 {online.code} · {online.mine ? '내 차례' : '상대 차례 대기'}
-            {isOnline ? ` · ${humans.length}인` : ''}
+        {turnFlash !== null && (
+          <div className="turn-flash" role="status" aria-live="polite">
+            ⚡ 내 차례입니다! ({turnFlash}/2)
           </div>
         )}
       </div>
@@ -594,7 +623,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <div className="sb-row total">
               <span>
                 <b>목표</b>
-                <em>20별 조기 종료 또는 10라운드 최고점 · 동점은 경제력 우위</em>
+                <em>{game.targetStars}별 조기 종료 또는 10라운드 최고점 · 동점은 경제력 우위</em>
               </span>
               <strong>
                 ⭐{me.stars}/{game.targetStars}

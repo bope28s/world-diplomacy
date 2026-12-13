@@ -114,6 +114,12 @@ export const sfx = {
     woody(311.13, 0.2, 0.03, 0, 'sine');
     woody(246.94, 0.22, 0.024, 0.09, 'sine');
   },
+  /** 내 차례 시작 — 부드러운 2음 차임 */
+  turn() {
+    if (!throttle('turn')) return;
+    chime(587.33, 0.28, 0.03);
+    chime(880, 0.34, 0.028, 0.11);
+  },
   /** 라운드 시작 등 주요 전환 */
   event() {
     if (!throttle('event')) return;

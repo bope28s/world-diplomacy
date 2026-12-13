@@ -200,7 +200,6 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   if (phase === 'playing' && game) {
     return (
       <div className="app">
-        <OnlineBanner room={room} seat={seat} game={game} />
         <GameScreen
           game={game}
           setGame={syncGame}
@@ -337,35 +336,6 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           </button>
         </>
       )}
-    </div>
-  );
-}
-
-function OnlineBanner({ room, game }: { room: RoomData | null; seat: Seat | null; game: GameState }) {
-  const [copied, setCopied] = useState(false);
-  const humans = game.players.filter((p) => !p.isAI);
-  const active = game.players.find((p) => p.id === game.activeId);
-  const myTurn = game.activeId === game.myId;
-  return (
-    <div className="online-banner">
-      <button
-        type="button"
-        className="ob-code"
-        onClick={() => {
-          if (room) {
-            navigator.clipboard?.writeText(room.code).catch(() => {});
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1400);
-          }
-        }}
-      >
-        방 {room?.code} · {copied ? '복사됨' : '탭하여 복사'}
-      </button>
-      <span className={`ob-turn ${myTurn ? 'is-mine' : ''}`}>
-        {myTurn ? '내 차례' : `${active ? country(active.country).short : ''} 차례`}
-        {` · ${humans.length}인`}
-      </span>
-      {game.phase === 'goal' && <span className="ob-goal">목표 선택</span>}
     </div>
   );
 }
