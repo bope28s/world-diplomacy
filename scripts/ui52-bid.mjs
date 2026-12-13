@@ -13,7 +13,7 @@ const errors = [];
 p.on('pageerror', (e) => errors.push(`pageerror: ${e.message.slice(0, 160)}`));
 p.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 160)}`); });
 const wait = (ms) => p.waitForTimeout(ms);
-const state = () => p.evaluate(() => { const raw = localStorage.getItem('wd.game.v5'); return raw ? JSON.parse(raw) : null; });
+const state = () => p.evaluate(() => { const raw = localStorage.getItem('wd.game.v6'); return raw ? JSON.parse(raw) : null; });
 fs.mkdirSync(`screens/${PREFIX}`, { recursive: true });
 
 await p.goto(URL ?? 'http://127.0.0.1:4181/', { waitUntil: 'networkidle' });

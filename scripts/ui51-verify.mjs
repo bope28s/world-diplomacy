@@ -52,7 +52,7 @@ const shot = async (name) => {
   console.log('shot', name);
 };
 const state = () => p.evaluate(() => {
-  const raw = localStorage.getItem('wd.game.v5');
+  const raw = localStorage.getItem('wd.game.v6');
   return raw ? JSON.parse(raw) : null;
 });
 const closeSheet = async () => {

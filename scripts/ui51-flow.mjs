@@ -104,7 +104,7 @@ await p.locator('.bact.act-dev').click();
 await wait(400);
 await p.locator('.btn-primary', { hasText: '발전하기' }).click();
 await wait(1500);
-const st = await p.evaluate(() => JSON.parse(localStorage.getItem('wd.game.v5') ?? '{}'));
+const st = await p.evaluate(() => JSON.parse(localStorage.getItem('wd.game.v6') ?? '{}'));
 console.log('after dev:', { round: st.round, dev: st.players?.find((x) => x.id === st.myId)?.dev, turnIndex: st.turnIndex });
 
 // 배너 큐 동작: 1.5초 후 사라지는지

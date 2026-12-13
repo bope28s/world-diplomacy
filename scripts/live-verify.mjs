@@ -20,7 +20,7 @@ p.on('console', (m) => {
 
 const state = () =>
   p.evaluate(() => {
-    const raw = localStorage.getItem('wd.game.v5');
+    const raw = localStorage.getItem('wd.game.v6');
     return raw ? JSON.parse(raw) : null;
   });
 const wait = (ms) => p.waitForTimeout(ms);
