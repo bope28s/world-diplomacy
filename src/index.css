@@ -5041,3 +5041,27 @@ button {
   display: block;
   margin-top: 4px;
 }
+
+/* v5 피드: 지도는 비율 고정, 피드가 남는 공간을 채운다 */
+.bd-map {
+  flex: 0 0 auto;
+  max-height: none;
+  display: block;
+}
+.bd-feed {
+  flex: 1 1 auto;
+  min-height: 48px;
+}
+.bf-news {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
+}
+.bf-row.tone-good .bf-t {
+  color: #8fe0b8;
+}
+.bf-row.tone-bad .bf-t,
+.bf-row.tone-warn .bf-t {
+  color: #ffb09f;
+}

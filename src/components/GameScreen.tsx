@@ -108,7 +108,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const incoming = game.proposals.filter((p) => p.toId === game.myId);
   const incomingTrade = incoming.filter((p) => p.kind === 'trade').length;
   const incomingAlly = incoming.filter((p) => p.kind === 'alliance').length;
-  const actionNo = (game.turnIndex % Math.max(1, game.players.length)) + 1;
+  const actionNo = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
   const latestNews = game.news[game.news.length - 1];
   const report = game.roundReport;
   const showReport = !!report && report.round < game.round && reportSeen !== report.round;
@@ -335,6 +335,38 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               })}
             </div>
           ))}
+        </div>
+        <div className="bf-board">
+          <div className="bfo-head">전황</div>
+          {starRank(game).map((p) => {
+            const d = country(p.country);
+            const ally = p.allyId ? playerOf(game, p.allyId) : null;
+            return (
+              <div key={p.id} className={`bfb-row ${p.id === game.myId ? 'is-me' : ''}`}>
+                <span className="bfb-flag">{d.flag}</span>
+                <b>{d.short}</b>
+                <em>⭐{p.stars}</em>
+                <em>Lv{p.dev}</em>
+                <em className={foodGap(game, p) > 0 ? 'bad' : ''}>🌾{p.res.food}</em>
+                <em>🏆{p.stats.contracts}</em>
+                <em>{ally ? `🤝${country(ally.country).short}` : ''}</em>
+              </div>
+            );
+          })}
+        </div>
+        <div className="bf-news">
+          <div className="bfo-head">최근 속보</div>
+          {[...game.news]
+            .reverse()
+            .slice(0, 3)
+            .map((n) => (
+              <div key={n.id} className={`bf-row kind-plain tone-${n.tone}`}>
+                <span className="bf-r">R{n.round}</span>
+                <span className="bf-t">
+                  {n.icon} {n.text}
+                </span>
+              </div>
+            ))}
         </div>
       </div>
 
