@@ -27,7 +27,7 @@ p.on('pageerror', (e) => errors.push(String(e.message).slice(0, 120)));
 await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
 await p.evaluate((s) => {
   localStorage.clear();
-  localStorage.setItem('wd.game.v5', JSON.stringify(s));
+  localStorage.setItem('wd.game.v6', JSON.stringify(s));
 }, state);
 await p.reload({ waitUntil: 'networkidle' });
 await p.waitForTimeout(700);

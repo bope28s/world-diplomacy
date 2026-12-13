@@ -34,6 +34,18 @@ const closeSheet = async () => {
     await wait(200);
   }
 };
+/** AI 즉시 협상 창(v5.3) — 거절하고 진행 */
+const dismissDeal = async () => {
+  const box = p.locator('.overlay[aria-label*="협상"]');
+  if (await box.count()) {
+    const rej = p.locator('.overlay[aria-label*="협상"] .btn-quiet', { hasText: '거절' });
+    if (await rej.count()) await rej.first().click().catch(() => {});
+    await wait(350);
+    return true;
+  }
+  return false;
+};
+
 /** 3·6·9R 입찰 결과 모달 — [확인]으로 닫고 진행 */
 const dismissBidResult = async () => {
   const btn = p.locator('.overlay[aria-label$="입찰 결과"] .btn-primary');
@@ -70,6 +82,7 @@ let acts = 0;
 while (guard < 160) {
   guard += 1;
   if (await p.locator('.result').count()) break;
+  if (await dismissDeal()) continue;
   await dismissBidResult();
   const s = await state();
   if (!s) {
@@ -93,6 +106,7 @@ while (guard < 160) {
     }
   }
   await dismissBidResult();
+  if (await dismissDeal()) continue;
   if (s.activeId !== s.myId) {
     await wait(200);
     continue;
