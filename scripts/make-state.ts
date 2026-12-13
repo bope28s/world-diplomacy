@@ -1,0 +1,11 @@
+import { writeFileSync } from 'node:fs';
+import { createGame, applyAction, endTurn, myPlayer } from '../src/engine/game';
+import type { GameState } from '../src/types';
+let g: GameState = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 3 });
+g = applyAction(g, { type: 'setGoal', goal: myPlayer(g).goals[0] as never }).state;
+writeFileSync('raw/state-r1.json', JSON.stringify(g));
+for (let i = 0; i < 3; i += 1) g = endTurn(g);
+writeFileSync('raw/state-r4.json', JSON.stringify(g));
+g = endTurn(g);
+writeFileSync('raw/state-r5.json', JSON.stringify(g));
+console.log('rounds', g.round, 'phase', g.phase);

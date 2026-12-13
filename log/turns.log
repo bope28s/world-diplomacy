@@ -1,0 +1,21 @@
+turn 1 round R1 / 10
+  end enabled true
+turn 2 round R2 / 10
+  end enabled true
+turn 3 round R3 / 10
+  end enabled true
+turn 4 round R4 / 10
+  end enabled true
+turn 5 round R5 / 10
+  end enabled false
+node:internal/modules/run_main:122
+    triggerUncaughtException(
+    ^
+
+page.waitForTimeout: Target page, context or browser has been closed
+    at dismiss (/workspace/work/world-diplomacy/scripts/turns-test.mjs:19:79)
+    at async file:///workspace/work/world-diplomacy/scripts/turns-test.mjs:28:3 {
+  log: []
+}
+
+Node.js v22.14.0
