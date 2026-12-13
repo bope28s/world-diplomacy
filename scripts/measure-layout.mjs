@@ -29,7 +29,7 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = process.env.WD_URL ?? `http://127.0.0.1:${PORT}/`;
 
 const VIEWPORTS = (process.argv.slice(2).length ? process.argv.slice(2) : ['360x680', '390x720', '390x844']).map((s) => {
   const [w, h] = s.split('x').map(Number);

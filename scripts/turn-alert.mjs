@@ -18,6 +18,7 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+const LIVE = process.env.WD_URL;
 const [w, h] = (process.argv[2] ?? '390x844').split('x').map(Number);
 const OUT = 'screens/turn-alert';
 fs.mkdirSync(OUT, { recursive: true });
@@ -30,7 +31,7 @@ const ctx = await browser.newContext({ viewport: { width: w, height: h }, device
 const p = await ctx.newPage();
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
-await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
+await p.goto(LIVE ?? `http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
 await p.evaluate(() => localStorage.clear());
 await p.reload({ waitUntil: 'networkidle' });
 await p.waitForTimeout(500);
