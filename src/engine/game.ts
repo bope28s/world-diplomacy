@@ -1,34 +1,44 @@
 import type {
+  ContractState,
   CountryId,
   GameState,
   GlobalEvent,
   LogEntry,
   MarketPrice,
+  NewsItem,
   Player,
   Proposal,
   Relation,
   ResourceKey,
   Resources,
+  StarBreak,
+  StarEntry,
+  Strategy,
   SummitChoice,
 } from '../types';
+import { CONTRACT_POOL } from '../data/contracts';
 import { country, DEFAULT_POOL } from '../data/countries';
 import { EVENT_POOL } from '../data/events';
 import { GOALS, type GoalId } from '../data/goals';
-import { RULES } from '../data/rules';
-import { mulberry32 } from './rng';
+import { RULES, contractReward } from '../data/rules';
+import { mulberry32, shuffle } from './rng';
 
 export type Action =
   | { type: 'industry' }
   | { type: 'research' }
   | { type: 'market'; resource: ResourceKey; qty: number; side: 'buy' | 'sell' }
   | { type: 'trade'; target: string; give: Partial<Resources>; want: Partial<Resources> }
+  | { type: 'counter'; proposalId: string; give: Partial<Resources>; want: Partial<Resources> }
   | { type: 'alliance'; target: string }
+  | { type: 'betray'; target: string; mode: 'tariff' | 'blockade' }
   | { type: 'tariff'; target: string }
   | { type: 'blockade'; target: string }
   | { type: 'aid'; target: string; give: Partial<Resources> }
+  | { type: 'bid'; qty: number }
   | { type: 'summitVote'; choice: SummitChoice }
   | { type: 'emergencyVote'; approve: boolean }
   | { type: 'setGoal'; goal: GoalId }
+  | { type: 'endTurn' }
   | { type: 'pass' }
   | { type: 'accept'; proposalId: string }
   | { type: 'reject'; proposalId: string };
@@ -42,6 +52,11 @@ export interface ActionResult {
 const RES_KEYS: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
 const RES_ICON: Record<ResourceKey, string> = { money: '💰', food: '🌾', energy: '⚡', tech: '🔬' };
 const RES_NAME: Record<ResourceKey, string> = { money: '자금', food: '식량', energy: '에너지', tech: '기술' };
+const NEED_KEYS: ResourceKey[] = ['food', 'energy', 'tech'];
+
+export function zeroRes(): Resources {
+  return { money: 0, food: 0, energy: 0, tech: 0 };
+}
 
 export function relKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
@@ -76,18 +91,94 @@ export function myPlayer(state: GameState): Player {
   return playerOf(state, state.myId);
 }
 
-function randResources(rand: () => number, max = 2): Partial<Resources> {
-  const out: Partial<Resources> = {};
-  for (const k of RES_KEYS) if (rand() < 0.5) out[k] = 1 + Math.floor(rand() * max);
-  return out;
+/* ───────────── 유지비 · 별 순위 ───────────── */
+
+export function needOf(p: Player): Resources {
+  const extra = p.industry >= RULES.upkeep.industryStepAt ? 1 : 0;
+  const mods = country(p.country).mods;
+  const food = Math.max(1, RULES.upkeep.foodBase + extra + (mods?.foodUpkeep ?? 0));
+  const energy = Math.max(1, RULES.upkeep.energyBase + extra + (mods?.energyUpkeep ?? 0));
+  return { money: 0, food, energy, tech: RULES.upkeep.techBase };
 }
+
+export interface UpkeepLine {
+  key: ResourceKey;
+  have: number;
+  need: number;
+  short: number;
+}
+
+export function upkeepLines(_state: GameState, p: Player): UpkeepLine[] {
+  const need = needOf(p);
+  return NEED_KEYS.map((k) => ({
+    key: k,
+    have: p.res[k],
+    need: need[k],
+    short: Math.max(0, need[k] - p.res[k]),
+  }));
+}
+
+export function upkeepOk(p: Player): boolean {
+  const need = needOf(p);
+  return NEED_KEYS.every((k) => p.res[k] >= need[k]);
+}
+
+function tieScore(p: Player): number {
+  return (p.industry + p.research) * 100 + p.res.money + p.res.food + p.res.energy + p.res.tech;
+}
+
+/** 별 순위 — 별이 같으면 성장(산업+연구), 그다음 보유 자원 */
+export function starRank(state: GameState): Player[] {
+  return [...state.players].sort((a, b) => b.stars - a.stars || tieScore(b) - tieScore(a));
+}
+
+export function rankOf(state: GameState, id: string): number {
+  return starRank(state).findIndex((p) => p.id === id) + 1;
+}
+
+export interface RankInfo {
+  rank: number;
+  total: number;
+  leaderId: string;
+  leaderStars: number;
+  gap: number;
+}
+
+export function rankInfo(state: GameState, id: string): RankInfo {
+  const rank = starRank(state);
+  const idx = rank.findIndex((p) => p.id === id);
+  const me = rank[idx] ?? rank[0];
+  const leader = rank[0];
+  return {
+    rank: idx + 1,
+    total: rank.length,
+    leaderId: leader?.id ?? id,
+    leaderStars: leader?.stars ?? 0,
+    gap: Math.max(0, (leader?.stars ?? 0) - (me?.stars ?? 0)),
+  };
+}
+
+export function contractLeader(state: GameState): { id: string; qty: number } | null {
+  const c = state.contract;
+  if (!c) return null;
+  let best: { id: string; qty: number } | null = null;
+  for (const [id, qty] of Object.entries(c.bids)) {
+    if (qty <= 0) continue;
+    if (!best || qty > best.qty || (qty === best.qty && rankOf(state, id) > rankOf(state, best.id))) {
+      best = { id, qty };
+    }
+  }
+  return best;
+}
+
+/* ───────────── 생성 ───────────── */
 
 export function createPlayer(
   id: string,
   countryId: CountryId,
   name: string,
   isAI: boolean,
-  aiStyle: Player['aiStyle'],
+  strategy: Strategy,
   support = false,
 ): Player {
   const def = country(countryId);
@@ -98,21 +189,26 @@ export function createPlayer(
     country: countryId,
     name,
     isAI,
-    aiStyle,
+    strategy,
     res: start,
+    locked: zeroRes(),
     trust: RULES.trustStart,
     industry: 1,
     research: 1,
     ap: RULES.apPerTurn,
-    prosperity: 0,
-    banked: 0,
-    stats: { aid: 0, alliances: 0, tariffs: 0, blockades: 0, trades: 0 },
+    stars: 0,
+    starBreak: { upkeep: 0, industry: 0, research: 0, contract: 0, goal: 0 },
+    stats: { aid: 0, alliances: 0, tariffs: 0, blockades: 0, trades: 0, betrayals: 0, contracts: 0 },
     support,
     advisor: support,
     goals: [],
     goal: null,
+    allyId: null,
+    betrayalUsed: false,
+    retaliateRound: 0,
     blockadeCount: 0,
     blockadeImmuneUntil: 0,
+    done: false,
   };
 }
 
@@ -136,16 +232,26 @@ export interface CreateOptions {
   seats?: HumanSeat[];
   /** 내 플레이어 id(온라인) */
   myId?: string;
+  /** 시뮬레이션: 4개국 모두 AI */
+  simulation?: boolean;
+  strategies?: Strategy[];
+  countries?: CountryId[];
 }
 
 export function createGame(opts: CreateOptions): GameState {
   const seed = opts.seed ?? Math.floor(Math.random() * 1_000_000_000);
-  const styles: Player['aiStyle'][] = ['trader', 'hegemon', 'pragmatist'];
+  const styles: Strategy[] = ['trade', 'attack', 'balance'];
   const players: Player[] = [];
 
-  if (opts.seats?.length) {
+  if (opts.simulation) {
+    const countries = opts.countries ?? shuffle(mulberry32(seed + 77), DEFAULT_POOL).slice(0, RULES.matchSize);
+    countries.slice(0, RULES.matchSize).forEach((c, i) => {
+      const strategy = opts.strategies?.[i] ?? styles[i % styles.length];
+      players.push(createPlayer(`ai-${i + 1}`, c, country(c).name, true, strategy));
+    });
+  } else if (opts.seats?.length) {
     for (const s of opts.seats) {
-      const p = createPlayer(s.id, s.country, s.name, false, 'pragmatist', !!s.support);
+      const p = createPlayer(s.id, s.country, s.name, false, 'balance', !!s.support);
       p.advisor = s.advisor ?? !!s.support;
       players.push(p);
     }
@@ -161,7 +267,7 @@ export function createGame(opts: CreateOptions): GameState {
     const aiCountries =
       opts.aiCountries ?? DEFAULT_POOL.filter((c) => c !== opts.myCountry).slice(0, RULES.matchSize - 1);
     players.push(
-      createPlayer('me', opts.myCountry, opts.myName?.trim() || '나', false, 'pragmatist', !!opts.support),
+      createPlayer('me', opts.myCountry, opts.myName?.trim() || '나', false, 'balance', !!opts.support),
     );
     if (players[0].support && opts.advisor === false) players[0].advisor = false;
     aiCountries.forEach((c, i) => {
@@ -172,32 +278,36 @@ export function createGame(opts: CreateOptions): GameState {
   const rand = mulberry32(seed);
   for (const p of players) {
     p.goals = drawGoals(rand, p.country, 2);
-    p.goal = p.isAI ? p.goals[0] : null;
+    p.goal = p.isAI ? (p.goals[0] as GoalId) : null;
   }
 
   const state: GameState = {
-    version: 2,
+    version: 3,
     seed,
     round: 0,
     maxRounds: opts.maxRounds ?? RULES.maxRounds,
     phase: 'action',
     players,
     relations: {},
-    activeId: players[0].id,
+    activeId: opts.myId ?? players[0].id,
     myId: opts.myId ?? players[0].id,
     log: [],
+    news: [],
+    starLog: [],
     event: null,
     prices: { ...RULES.basePrice },
     proposals: [],
+    contract: null,
     winnerId: null,
     startedAt: Date.now(),
     stability: RULES.stability.start,
     summit: null,
+    summitDone: false,
     emergency: null,
     emergencyUsed: false,
     tradeRegime: null,
-    forecast: null,
     collapsed: false,
+    roundReport: null,
   };
   for (let i = 0; i < players.length; i += 1) {
     for (let j = i + 1; j < players.length; j += 1) {
@@ -205,8 +315,7 @@ export function createGame(opts: CreateOptions): GameState {
     }
   }
   const started = startRound(state, 1);
-  // 비밀 목표 선택 전에는 행동을 잠근다.
-  started.phase = 'goal';
+  started.phase = opts.simulation ? 'action' : 'goal';
   return started;
 }
 
@@ -220,8 +329,30 @@ function drawGoals(rand: () => number, c: CountryId, n: number): GoalId[] {
   return out;
 }
 
+/* ───────────── 로그 · 속보 ───────────── */
+
 function log(state: GameState, kind: LogEntry['kind'], text: string) {
   state.log.push({ round: state.round, kind, text });
+  if (state.log.length > 200) state.log.splice(0, state.log.length - 200);
+}
+
+function news(state: GameState, text: string, tone: NewsItem['tone'] = 'plain') {
+  state.news.push({
+    id: `n-${state.round}-${state.news.length}-${Math.random().toString(36).slice(2, 6)}`,
+    round: state.round,
+    text,
+    tone,
+  });
+  if (state.news.length > 40) state.news.splice(0, state.news.length - 40);
+}
+
+function addStars(p: Player, source: keyof StarBreak, delta: number, note: string, state: GameState) {
+  p.stars += delta;
+  p.starBreak[source] += delta;
+  const entry: StarEntry = { round: state.round, source, delta, note };
+  state.starLog.push(entry);
+  if (state.starLog.length > 80) state.starLog.splice(0, state.starLog.length - 80);
+  if (delta !== 0) log(state, 'star', `${country(p.country).flag} ${country(p.country).short} ⭐${delta > 0 ? '+' : ''}${delta} (${note})`);
 }
 
 function clamp(v: number, lo = 0, hi = RULES.trustMax) {
@@ -244,11 +375,29 @@ function randEvent(rand: () => number, round: number): GlobalEvent {
   return EVENT_POOL[Math.floor(rand() * EVENT_POOL.length)];
 }
 
+function makeContract(seed: number, round: number): ContractState {
+  const order = shuffle(mulberry32(seed + 424242), CONTRACT_POOL);
+  const def = order[(round - 1) % order.length];
+  return {
+    id: def.id,
+    round,
+    title: def.title,
+    icon: def.icon,
+    resource: def.resource,
+    reward: contractReward(round),
+    detail: def.detail,
+    bids: {},
+  };
+}
+
+/* ───────────── 라운드 시작 ───────────── */
+
 export function startRound(state: GameState, round: number): GameState {
   const next: GameState = structuredClone(state);
   next.round = round;
   next.phase = 'action';
   next.proposals = next.proposals.filter((p) => p.round >= round - 1);
+  next.roundReport = state.roundReport;
 
   const rand = mulberry32(next.seed + round * 7919);
   const event = randEvent(rand, round);
@@ -259,133 +408,79 @@ export function startRound(state: GameState, round: number): GameState {
     const ev = event.price?.[k] ?? 1;
     prices[k] = Math.round(RULES.basePrice[k] * ev * (0.9 + rand() * 0.25) * 100) / 100;
   }
-
-  // 지난 라운드 예보 적중 처리(적중률 80%)
-  if (next.forecast && next.forecast.forRound === round) {
-    const f = next.forecast;
-    const prev = state.prices[f.resource] ?? RULES.basePrice[f.resource];
-    const dir = prices[f.resource] >= prev ? 'up' : 'down';
-    let hit = dir === f.direction;
-    if (!hit && rand() < RULES.forecast.accuracy) {
-      prices[f.resource] = Math.round(prev * (f.direction === 'up' ? 1.18 : 0.84) * 100) / 100;
-      hit = true;
-    }
-    next.forecastHit = hit;
-    log(
-      next,
-      'event',
-      `경제 예보 ${hit ? '적중' : '빗나감'} — ${RES_NAME[f.resource]} ${f.direction === 'up' ? '상승' : '하락'} 예상`,
-    );
-  }
   next.prices = prices;
-
-  // 다음 라운드 예보 생성(모두에게 공개)
-  const forecastResource = RES_KEYS[Math.floor(rand() * RES_KEYS.length)];
-  next.forecast = {
-    resource: forecastResource,
-    direction: rand() < 0.5 ? 'up' : 'down',
-    forRound: round + 1,
-  };
+  next.contract = makeContract(next.seed, round);
 
   for (const p of next.players) {
     const def = country(p.country);
+    const income: Resources = {
+      money: def.produce.money + Math.ceil(p.industry / 2),
+      food: def.produce.food,
+      energy: def.produce.energy,
+      tech: def.produce.tech + p.research,
+    };
     for (const k of RES_KEYS) {
-      let amount = def.produce[k] + RULES.baseProduction;
-      if (k === 'money') amount += p.industry;
-      if (k === 'food') amount += Math.floor(p.industry / 2);
-      if (k === 'energy') amount += Math.floor(p.industry / 2);
-      if (k === 'tech') amount += p.research;
-      amount += event.produce?.[k] ?? 0;
+      let amount = income[k] + (event.produce?.[k] ?? 0);
       if (isBust(next)) amount = Math.round(amount * RULES.stability.bustProduce);
-      if (p.support) amount += RULES.support.bonusEach;
+      if (p.support && k === 'food') amount += RULES.support.food;
+      if (isBoom(next) && k === 'money') amount += RULES.stability.boomMoney;
       p.res[k] += Math.max(0, amount);
     }
 
-    // 무역 항로 수익
+    // 무역 항로 수익 (관세는 부과받은 쪽만 깎인다)
     for (const other of next.players) {
       if (other.id === p.id) continue;
       const rel = relationOf(next, p.id, other.id);
-      if (rel.trade && rel.blockedUntil < round) {
-        let income = RULES.routeIncome - rel.tariff;
-        if (next.tradeRegime === 'free') income += RULES.summit.freeRouteBonus;
-        if (next.tradeRegime === 'protect') income -= 1;
-        if (isBoom(next)) income = Math.round(income * RULES.stability.boomRoute);
-        if (p.country === 'JP') income = Math.round(income * 1.15);
-        if (p.country === 'ZA' && country(other.country).lon > -30 && country(other.country).lon < 60) income += 1;
-        p.res.money += Math.max(0, income);
-      }
+      if (!rel.trade || rel.blockedUntil >= round) continue;
+      let incomeMoney: number = RULES.routeIncome;
+      if (next.tradeRegime === 'free') incomeMoney += RULES.summit.freeRouteBonus;
+      if (next.tradeRegime === 'protect') incomeMoney -= 1;
+      if (isBoom(next)) incomeMoney = Math.round(incomeMoney * RULES.stability.boomRoute);
+      if (rel.tariff > 0 && rel.tariffBy && rel.tariffBy !== p.id) incomeMoney -= rel.tariff;
+      p.res.money += Math.max(0, incomeMoney);
     }
 
-    // 식량 유지비
-    const upkeep = RULES.foodUpkeep;
-    if (p.res.food >= upkeep) {
-      p.res.food -= upkeep;
-    } else {
-      p.res.food = 0;
-      if (p.country !== 'BR') {
-        p.trust = Math.max(0, p.trust - 6);
-        log(next, 'event', `${def.name} 기근 — 식량이 모자라 신뢰도가 흔들립니다.`);
-      }
-    }
-    if (event.trust) p.trust = clamp(p.trust + event.trust);
-
-    // 번영도 정산
-    let alliances = 0;
-    for (const other of next.players) {
-      if (other.id !== p.id && isAllied(next, p.id, other.id)) alliances += 1;
-    }
-    const w = RULES.prosperity;
-    const delta =
-      p.industry * w.industry +
-      p.research * w.research +
-      p.trust * w.trustPer +
-      alliances * w.alliance +
-      p.res.money * w.moneyPer +
-      p.res.food * w.foodPer +
-      p.res.energy * w.energyPer +
-      p.res.tech * w.techPer;
-    p.banked += Math.round(delta);
-    p.prosperity = p.banked;
+    p.locked = zeroRes();
     p.ap = RULES.apPerTurn;
+    p.done = false;
+    if (p.retaliateRound && p.retaliateRound < round) p.retaliateRound = 0;
   }
 
-  // 봉쇄 만료 정리 + 재봉쇄 면역
   for (const rel of Object.values(next.relations)) {
-    if (rel.blockedUntil && rel.blockedUntil < round) {
-      rel.blockedUntil = 0;
+    if (rel.blockedUntil && rel.blockedUntil < round) rel.blockedUntil = 0;
+    if (rel.allianceUntil && rel.allianceUntil < round) {
+      rel.allianceUntil = 0;
     }
   }
   for (const p of next.players) {
+    if (p.allyId && !isAllied(next, p.id, p.allyId)) p.allyId = null;
     if (p.blockadeImmuneUntil && p.blockadeImmuneUntil < round) p.blockadeImmuneUntil = 0;
   }
 
-  next.activeId = next.players[0].id;
+  next.activeId = next.myId;
   log(next, 'event', `R${round} · ${event.icon} ${event.title} — ${event.detail}`);
+  news(next, `R${round} ${event.icon} ${event.title}`, 'plain');
 
-  if (round === RULES.summitRound && !next.tradeRegime && !next.summit) {
+  if (round === RULES.summitRound && !next.summitDone) {
     next.phase = 'summit';
     next.summit = { round, votes: {}, resolved: null };
     log(next, 'event', `R${round} 세계 정상회담 — 자유무역 vs 보호무역을 표결합니다.`);
   }
-
-  if (next.stability <= 0) {
-    next.phase = 'finished';
-    next.collapsed = true;
-    next.winnerId = null;
-    log(next, 'result', '세계 경제 붕괴 — 모든 나라가 함께 패배했습니다.');
-  }
   return next;
 }
 
+/* ───────────── 비용 ───────────── */
+
 export function industryCost(p: Player, state?: GameState) {
-  const discount = p.country === 'CN' ? 1 : 0;
+  const discount = (p.country === 'CN' ? 1 : 0) - (country(p.country).mods?.industryMoney ?? 0);
   const base = Math.max(1, RULES.industry.moneyBase + p.industry * RULES.industry.moneyStep - discount);
   return { money: applySupportCost(base, p, state), tech: RULES.industry.tech };
 }
 
 export function researchCost(p: Player, state?: GameState) {
-  const base = RULES.research.moneyBase + p.research * RULES.research.moneyStep;
-  return { money: applySupportCost(base, p, state), energy: RULES.research.energy };
+  const discount = (p.country === 'KR' ? 1 : 0) - (country(p.country).mods?.researchMoney ?? 0);
+  const base = Math.max(1, RULES.research.moneyBase + p.research * RULES.research.moneyStep - discount);
+  return { money: applySupportCost(base, p, state), tech: RULES.research.tech };
 }
 
 function applySupportCost(v: number, p: Player, state?: GameState) {
@@ -407,12 +502,23 @@ function gain(p: Player, amount: Partial<Resources>) {
 }
 
 export function marketBuyPrice(state: GameState, r: ResourceKey): number {
-  return Math.round(state.prices[r] * RULES.marketBuy * 10) / 10;
+  const rate = RULES.marketBuyBy[r] ?? RULES.marketBuy;
+  return Math.round(state.prices[r] * rate * 10) / 10;
 }
 
 export function marketSellPrice(state: GameState, r: ResourceKey): number {
-  return Math.round(state.prices[r] * RULES.marketSell * 10) / 10;
+  const rate = RULES.marketSellBy[r] ?? RULES.marketSell;
+  return Math.round(state.prices[r] * rate * 10) / 10;
 }
+
+function sellPriceFor(state: GameState, p: Player, r: ResourceKey): number {
+  let rate = RULES.marketSellBy[r] ?? RULES.marketSell;
+  if (p.country === 'SA' && r === 'energy') rate *= 1.2;
+  if (p.country === 'KR' && r === 'tech') rate *= 1.2;
+  return Math.round(state.prices[r] * rate * 10) / 10;
+}
+
+/* ───────────── 행동 ───────────── */
 
 /** 행동 1회 적용 */
 export function applyAction(state: GameState, action: Action): ActionResult {
@@ -439,26 +545,34 @@ export function applyAction(state: GameState, action: Action): ActionResult {
 
   switch (action.type) {
     case 'industry': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
+      if (actor.ap < RULES.apCost.industry) return fail('행동력이 부족합니다.');
       if (actor.industry >= RULES.industry.max) return fail('산업 레벨이 최대입니다.');
       const cost = industryCost(actor, next);
       if (!canPay(actor, cost)) return fail('자금·기술이 부족합니다.');
       pay(actor, cost);
       actor.industry += 1;
-      actor.ap -= 1;
-      log(next, 'invest', `${actor.name} 산업 투자 → Lv.${actor.industry}`);
-      return okResult('산업 레벨이 올랐습니다.');
+      actor.ap -= RULES.apCost.industry;
+      addStars(actor, 'industry', RULES.stars.industry, `산업 Lv.${actor.industry}`, next);
+      log(next, 'invest', `${actor.name} 산업 투자 → Lv.${actor.industry} ⭐+${RULES.stars.industry}`);
+      return okResult(`산업 Lv.${actor.industry} · ⭐+${RULES.stars.industry}`);
     }
     case 'research': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
+      if (actor.ap < RULES.apCost.research) return fail('행동력이 부족합니다.');
       if (actor.research >= RULES.research.max) return fail('연구 레벨이 최대입니다.');
       const cost = researchCost(actor, next);
-      if (!canPay(actor, cost)) return fail('자금·에너지가 부족합니다.');
+      if (!canPay(actor, cost)) return fail('자금·기술이 부족합니다.');
       pay(actor, cost);
       actor.research += 1;
-      actor.ap -= 1;
-      log(next, 'invest', `${actor.name} 기술 연구 → Lv.${actor.research}`);
-      return okResult('연구 레벨이 올랐습니다.');
+      actor.ap -= RULES.apCost.research;
+      addStars(actor, 'research', RULES.stars.research, `연구 Lv.${actor.research}`, next);
+      log(next, 'invest', `${actor.name} 기술 연구 → Lv.${actor.research} ⭐+${RULES.stars.research}`);
+      return okResult(`연구 Lv.${actor.research} · ⭐+${RULES.stars.research}`);
     }
     case 'market': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
+      if (actor.ap < RULES.apCost.market) return fail('행동력이 부족합니다.');
       const { resource, qty, side } = action;
       if (qty <= 0 || !Number.isInteger(qty)) return fail('수량을 확인해 주세요.');
       if (side === 'buy') {
@@ -469,18 +583,57 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       } else {
         if (actor.res[resource] < qty) return fail('가진 자원이 부족합니다.');
         actor.res[resource] -= qty;
-        actor.res.money += Math.round(marketSellPrice(next, resource) * qty);
+        actor.res.money += Math.round(sellPriceFor(next, actor, resource) * qty);
       }
       actor.res.money = Math.round(actor.res.money);
-      actor.ap -= 1;
+      actor.ap -= RULES.apCost.market;
       log(next, 'trade', `${actor.name} 시장에서 ${RES_NAME[resource]} ${qty} ${side === 'buy' ? '매수' : '매도'}`);
       return okResult('거래를 마쳤습니다.');
     }
+    case 'bid': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
+      const c = next.contract;
+      if (!c) return fail('이번 라운드 계약이 없습니다.');
+      const qty = Math.max(0, Math.floor(action.qty));
+      const cur = c.bids[actor.id] ?? 0;
+      const first = cur <= 0 && qty > 0;
+      if (first && actor.ap < RULES.apCost.bid) return fail('입찰 참여에 행동력 1이 필요합니다.');
+      const delta = qty - cur;
+      if (delta > 0 && actor.res[c.resource] < delta) {
+        return fail(`${RES_NAME[c.resource]}이(가) 부족합니다.`);
+      }
+      if (delta !== 0) {
+        actor.res[c.resource] -= delta;
+        actor.locked[c.resource] += delta;
+      }
+      if (qty > 0) c.bids[actor.id] = qty;
+      else delete c.bids[actor.id];
+      if (first) actor.ap -= RULES.apCost.bid;
+      const lead = contractLeader(next);
+      if (lead?.id === actor.id) {
+        news(
+          next,
+          `${country(actor.country).flag} ${country(actor.country).short}, ${c.icon}${qty}개 입찰 선두`,
+          'plain',
+        );
+      }
+      log(
+        next,
+        'contract',
+        `${actor.name} ${c.title}에 ${RES_ICON[c.resource]}${qty} 입찰${first ? ' (1AP)' : ' (수정 0AP)'}`,
+      );
+      return okResult(qty > 0 ? `${c.title}에 ${qty}개 입찰` : '입찰을 취소했습니다.');
+    }
     case 'trade': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
       const target = next.players.find((p) => p.id === action.target);
       if (!target) return fail('상대를 찾을 수 없습니다.');
+      const rel = next.relations[relKey(actor.id, target.id)] ?? emptyRelation();
+      if (rel.blockedUntil >= next.round) return fail('해상 봉쇄 중에는 무역할 수 없습니다.');
       if (!canPay(actor, action.give)) return fail('내줄 자원이 부족합니다.');
-      if (!canPay(target, action.want)) return fail('상대에게 요청한 자원이 부족합니다.');
+      if (Object.values(action.give).every((v) => !v)) return fail('내놓을 자원을 정해 주세요.');
+      if (Object.values(action.want).every((v) => !v)) return fail('받을 자원을 정해 주세요.');
+
       if (!target.isAI) {
         next.proposals.push({
           id: `p-${next.round}-${actor.id}-${target.id}-${next.proposals.length}`,
@@ -491,44 +644,108 @@ export function applyAction(state: GameState, action: Action): ActionResult {
           want: action.want,
           round: next.round,
           note: '자원을 교환하고 항로를 열자는 제안입니다.',
+          originId: actor.id,
+          feePaid: false,
+          chain: 0,
         });
         log(next, 'trade', `${actor.name}이(가) ${target.name}에게 무역을 제안했습니다.`);
-        return okResult(`${target.name}에게 무역을 제안했습니다.`);
+        return okResult(`${target.name}에게 무역을 제안했습니다. (성사 시 1AP)`);
       }
-      if (!aiAcceptsTrade(next, actor, target, action.give, action.want)) {
-        log(next, 'trade', `${target.name}이(가) ${actor.name}의 무역 제안을 거절했습니다.`);
-        return okResult(`${target.name}이(가) 제안을 거절했습니다.`);
+
+      const verdict = aiTradeVerdict(next, target, actor, action.give, action.want);
+      if (verdict.verdict === 'accept') {
+        if (actor.ap < RULES.apCost.tradeFinalize) return fail('행동력이 부족합니다(성사 1AP).');
+        finalizeTrade(next, actor, target, action.give, action.want);
+        actor.ap -= RULES.apCost.tradeFinalize;
+        news(next, `${country(actor.country).flag}${country(actor.country).short} ↔ ${country(target.country).flag}${country(target.country).short} 무역 성사`, 'good');
+        return okResult(`${target.name}와(과) 무역 성사! (1AP)`);
       }
-      const rel = (next.relations[relKey(actor.id, target.id)] ??= emptyRelation());
-      pay(actor, action.give);
-      gain(actor, action.want);
-      pay(target, action.want);
-      gain(target, action.give);
-      rel.trade = true;
-      const firstThisRound = rel.lastBonusRound !== next.round;
-      if (firstThisRound) {
-        const bonus = rel.allianceUntil >= next.round ? RULES.tradeBonus * 2 : RULES.tradeBonus;
-        actor.res.money += bonus;
-        target.res.money += bonus;
-        rel.trust = clamp(rel.trust + 6);
-        actor.trust = clamp(actor.trust + 3);
-        rel.lastBonusRound = next.round;
-        actor.stats.trades += 1;
-        next.stability = clampStability(next.stability + 1);
+      if (verdict.verdict === 'counter') {
+        next.proposals.push({
+          id: `p-${next.round}-${target.id}-${actor.id}-c${next.proposals.length}`,
+          fromId: target.id,
+          toId: actor.id,
+          kind: 'trade',
+          give: verdict.give ?? {},
+          want: verdict.want ?? {},
+          round: next.round,
+          note: verdict.note ?? '조건을 조금 바꿔 다시 제안합니다.',
+          originId: actor.id,
+          feePaid: false,
+          chain: 1,
+          counter: true,
+        });
+        log(next, 'trade', `${target.name}이(가) ${actor.name}에게 역제안했습니다.`);
+        return okResult(`${target.name}의 역제안: ${verdict.note ?? ''}`);
       }
-      actor.ap = Math.max(0, actor.ap - RULES.apCost.trade);
-      log(
-        next,
-        'trade',
-        `${actor.name} ↔ ${target.name} 무역 성사 (항로 개설${firstThisRound ? ', 양측 보너스' : ''})`,
-      );
-      return okResult(`${target.name}와(과) 무역했습니다.`);
+      log(next, 'trade', `${target.name}이(가) ${actor.name}의 무역 제안을 거절했습니다.`);
+      return okResult(`${target.name}이(가) 거절했습니다. 제안은 0AP.`);
+    }
+    case 'counter': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
+      const idx = next.proposals.findIndex((p) => p.id === action.proposalId);
+      if (idx < 0) return fail('제안을 찾을 수 없습니다.');
+      const proposal = next.proposals[idx];
+      if (proposal.toId !== actor.id) return fail('내게 온 제안이 아닙니다.');
+      if (proposal.chain >= 2) return fail('역제안은 두 번까지입니다.');
+      next.proposals.splice(idx, 1);
+      const other = playerOf(next, proposal.fromId);
+      const counterNote = '조건을 바꿔 다시 제안합니다.';
+
+      if (!other.isAI) {
+        next.proposals.push({
+          ...proposal,
+          id: `${proposal.id}-c${next.proposals.length}`,
+          fromId: actor.id,
+          toId: other.id,
+          give: action.give,
+          want: action.want,
+          chain: proposal.chain + 1,
+          counter: true,
+          note: counterNote,
+        });
+        return okResult('역제안을 보냈습니다.');
+      }
+      if (!canPay(actor, action.give)) return fail('내줄 자원이 부족합니다.');
+      const verdict = aiTradeVerdict(next, other, actor, action.give, action.want);
+      if (verdict.verdict === 'accept') {
+        if (proposal.originId === actor.id && !proposal.feePaid) {
+          if (actor.ap < RULES.apCost.tradeFinalize) return fail('행동력이 부족합니다(성사 1AP).');
+          actor.ap -= RULES.apCost.tradeFinalize;
+        }
+        finalizeTrade(next, actor, other, action.give, action.want);
+        return okResult(`${other.name}이(가) 역제안을 수락! 무역 성사`);
+      }
+      if (verdict.verdict === 'counter') {
+        next.proposals.push({
+          id: `p-${next.round}-${other.id}-${actor.id}-d${next.proposals.length}`,
+          fromId: other.id,
+          toId: actor.id,
+          kind: 'trade',
+          give: verdict.give ?? {},
+          want: verdict.want ?? {},
+          round: next.round,
+          note: verdict.note ?? '이 조건이면 어떨까요?',
+          originId: proposal.originId,
+          feePaid: proposal.feePaid,
+          chain: proposal.chain + 2,
+          counter: true,
+        });
+        return okResult(`${other.name}의 재역제안: ${verdict.note ?? ''}`);
+      }
+      return okResult(`${other.name}이(가) 역제안을 거절했습니다.`);
     }
     case 'alliance': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
+      if (actor.ap < RULES.apCost.alliancePropose) return fail('행동력이 부족합니다.');
       const target = next.players.find((p) => p.id === action.target);
       if (!target) return fail('상대를 찾을 수 없습니다.');
+      if (isAllied(next, actor.id, target.id)) return fail('이미 동맹 중입니다.');
+      if (actor.allyId && actor.allyId !== target.id) {
+        return fail('동시에 한 나라와만 동맹할 수 있습니다. 먼저 기존 동맹을 정리하세요.');
+      }
       const rel = (next.relations[relKey(actor.id, target.id)] ??= emptyRelation());
-      if (rel.allianceUntil >= next.round) return fail('이미 동맹 중입니다.');
+
       if (!target.isAI) {
         next.proposals.push({
           id: `p-${next.round}-${actor.id}-${target.id}-a${next.proposals.length}`,
@@ -539,10 +756,17 @@ export function applyAction(state: GameState, action: Action): ActionResult {
           want: {},
           round: next.round,
           note: '동맹을 맺어 서로를 지키자는 제안입니다.',
+          originId: actor.id,
+          feePaid: true,
+          chain: 0,
         });
         actor.ap -= RULES.apCost.alliancePropose;
         log(next, 'alliance', `${actor.name}이(가) ${target.name}에게 동맹을 제안했습니다.`);
         return okResult(`${target.name}에게 동맹을 제안했습니다.`);
+      }
+      if (target.allyId && target.allyId !== actor.id) {
+        actor.ap -= RULES.apCost.alliancePropose;
+        return okResult(`${target.name}은(는) 이미 다른 나라와 동맹 중이라 거절했습니다.`);
       }
       if (!aiAcceptsAlliance(next, actor, target)) {
         actor.ap -= RULES.apCost.alliancePropose;
@@ -552,37 +776,107 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       rel.allianceUntil = next.round + RULES.allianceRounds - 1;
       rel.tariff = 0;
       rel.tariffBy = undefined;
-      rel.trust = clamp(rel.trust + 8);
+      rel.trust = clamp(rel.trust + 10);
+      actor.allyId = target.id;
+      target.allyId = actor.id;
       actor.trust = clamp(actor.trust + 4);
       target.trust = clamp(target.trust + 4);
       actor.stats.alliances += 1;
       next.stability = clampStability(next.stability + RULES.stability.alliance);
       actor.ap -= RULES.apCost.alliancePropose;
       log(next, 'alliance', `${actor.name} 🤝 ${target.name} 동맹 체결 (${RULES.allianceRounds}라운드)`);
+      news(next, `${country(actor.country).flag}${country(actor.country).short} 🤝 ${country(target.country).flag}${country(target.country).short} 동맹`, 'good');
       return okResult(`${target.name}와(과) 동맹을 맺었습니다.`);
     }
+    case 'betray': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
+      if (actor.betrayalUsed) return fail('배신은 게임당 1회뿐입니다.');
+      const target = next.players.find((p) => p.id === action.target);
+      if (!target) return fail('상대를 찾을 수 없습니다.');
+      if (actor.allyId !== target.id || !isAllied(next, actor.id, target.id)) {
+        return fail('동맹 중인 나라만 배신할 수 있습니다.');
+      }
+      const needAp = action.mode === 'blockade' ? RULES.apCost.blockade : RULES.apCost.tariff;
+      if (actor.ap < needAp) return fail(`행동력이 부족합니다(${needAp}AP).`);
+      if (action.mode === 'blockade' && !canPay(actor, RULES.blockade)) return fail('자금·기술이 부족합니다.');
+
+      const rel = next.relations[relKey(actor.id, target.id)] ?? emptyRelation();
+      rel.allianceUntil = 0;
+      actor.allyId = null;
+      target.allyId = null;
+      actor.betrayalUsed = true;
+      actor.stats.betrayals += 1;
+
+      const loot = Math.floor(target.res.money * RULES.betray.lootRate);
+      target.res.money -= loot;
+      actor.res.money += loot;
+      actor.trust = clamp(actor.trust + RULES.betray.trust);
+      target.trust = clamp(target.trust + Math.round(RULES.betray.trust / 2));
+      rel.trust = clamp(rel.trust + RULES.betray.pairTrust);
+      next.stability = clampStability(next.stability + RULES.betray.stability);
+      target.retaliateRound = next.round + 1;
+
+      if (action.mode === 'tariff') {
+        rel.tariff = RULES.tariff.max;
+        rel.tariffBy = actor.id;
+        actor.stats.tariffs += 1;
+        actor.ap -= needAp;
+        log(
+          next,
+          'betray',
+          `🗡️ ${actor.name}, ${target.name} 배신! 동맹 파기 + 관세 2단계 (자금 ${loot} 약탈, 신뢰도 ${RULES.betray.trust})`,
+        );
+        news(next, `${country(actor.country).flag}${country(actor.country).short}, ${country(target.country).flag}${country(target.country).short}와 동맹 파기`, 'bad');
+        return okResult(`배신 성공! 자금 ${loot} 약탈 · 다음 라운드 보복 관세 위험`);
+      }
+      pay(actor, RULES.blockade);
+      rel.blockedUntil = next.round + RULES.blockade.rounds - 1;
+      rel.blockadeBy = actor.id;
+      target.blockadeImmuneUntil = next.round + 2;
+      actor.stats.blockades += 1;
+      actor.blockadeCount += 1;
+      actor.ap -= needAp;
+      log(next, 'betray', `🗡️ ${actor.name}, ${target.name} 배신 봉쇄! (자금 ${loot} 약탈)`);
+      news(next, `${country(actor.country).flag}${country(actor.country).short}, ${country(target.country).flag}${country(target.country).short} 봉쇄 배신`, 'bad');
+      return okResult(`배신 봉쇄! ${target.name}의 항로를 끊었습니다.`);
+    }
     case 'tariff': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
       const target = next.players.find((p) => p.id === action.target);
       if (!target) return fail('상대를 찾을 수 없습니다.');
       const rel = (next.relations[relKey(actor.id, target.id)] ??= emptyRelation());
-      if (rel.allianceUntil >= next.round) return fail('동맹국에는 관세를 매길 수 없습니다.');
+      if (rel.tariffBy && rel.tariffBy !== actor.id) return fail('상대가 나에게 관세를 매긴 상태입니다. 보복은 무료 관세 권한으로만 가능합니다.');
+      if (isAllied(next, actor.id, target.id)) return fail('동맹국에는 관세를 매길 수 없습니다. 배신을 써야 합니다.');
       if (rel.tariff >= RULES.tariff.max) return fail('관세가 이미 최대입니다.');
+      const free = actor.retaliateRound === next.round && rel.tariffBy !== actor.id;
+      const apNeeded = free ? 0 : RULES.apCost.tariff;
+      if (actor.ap < apNeeded) return fail('행동력이 부족합니다.');
       const power = actor.country === 'US' ? 1.5 : 1;
       let gainMoney = RULES.tariff.myMoney * power;
       if (next.tradeRegime === 'protect') gainMoney *= 1 + RULES.summit.protectTariffBonus;
       rel.tariff += 1;
       rel.tariffBy = actor.id;
       actor.res.money += Math.round(gainMoney);
-      actor.trust = clamp(actor.trust + RULES.tariff.trust);
-      target.trust = clamp(target.trust + RULES.tariff.trust / 2);
-      rel.trust = clamp(rel.trust - 10);
+      if (!free) {
+        actor.trust = clamp(actor.trust + RULES.tariff.trust);
+        target.trust = clamp(target.trust + RULES.tariff.trust / 2);
+        rel.trust = clamp(rel.trust - 10);
+        next.stability = clampStability(next.stability + RULES.stability.tariff);
+      } else {
+        actor.retaliateRound = 0;
+      }
       actor.stats.tariffs += 1;
-      next.stability = clampStability(next.stability + RULES.stability.tariff);
-      actor.ap -= RULES.apCost.tariff;
-      log(next, 'tariff', `${actor.name} → ${target.name} 관세 ${rel.tariff}단계 (안정도 ${RULES.stability.tariff})`);
-      return okResult(`${target.name}에 관세를 부과했습니다.`);
+      actor.ap -= apNeeded;
+      log(
+        next,
+        'tariff',
+        `${actor.name} → ${target.name} 관세 ${rel.tariff}단계${free ? ' (무료 보복 관세)' : ''}`,
+      );
+      news(next, `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 관세 ${rel.tariff}단계`, 'warn');
+      return okResult(`${target.name}에 관세 ${rel.tariff}단계${free ? ' (무료 보복)' : ''}`);
     }
     case 'blockade': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
       const target = next.players.find((p) => p.id === action.target);
       if (!target) return fail('상대를 찾을 수 없습니다.');
       if (actor.blockadeCount >= RULES.blockade.maxPerGame) return fail('해상 봉쇄는 게임당 2회까지입니다.');
@@ -591,12 +885,12 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       const rel = (next.relations[relKey(actor.id, target.id)] ??= emptyRelation());
       if (rel.blockedUntil >= next.round) return fail('이미 봉쇄 중입니다.');
       if (target.blockadeImmuneUntil >= next.round) return fail('상대는 재봉쇄 면역 상태입니다.');
-      if (rel.allianceUntil >= next.round) return fail('동맹국을 봉쇄할 수 없습니다.');
-      const defended = next.players.some(
+      if (isAllied(next, actor.id, target.id)) return fail('동맹국을 봉쇄할 수 없습니다. 배신을 써야 합니다.');
+      const defender = next.players.find(
         (p) => p.id !== target.id && p.id !== actor.id && isAllied(next, p.id, target.id),
       );
       pay(actor, RULES.blockade);
-      rel.blockedUntil = next.round + 1;
+      rel.blockedUntil = defender ? next.round : next.round + RULES.blockade.rounds - 1;
       rel.blockadeBy = actor.id;
       target.blockadeImmuneUntil = next.round + 2;
       actor.stats.blockades += 1;
@@ -605,18 +899,22 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       rel.trust = clamp(rel.trust - 15);
       actor.ap -= RULES.apCost.blockade;
       next.stability = clampStability(next.stability + RULES.stability.blockade);
-      if (defended) {
-        log(next, 'blockade', `${actor.name} 해상 봉쇄 — ${target.name} 동맹의 공동 방어로 효과 절반`);
-      } else {
-        log(next, 'blockade', `${actor.name} 🚢 ${target.name} 해상 봉쇄 — 다음 라운드 무역 차단`);
+      if (defender) {
+        log(next, 'blockade', `${actor.name} 해상 봉쇄 — ${target.name} 동맹의 공동 방어로 피해 절반`);
+        news(next, `${country(defender.country).flag}${country(defender.country).short}, ${country(target.country).flag}${country(target.country).short} 봉쇄를 공동 방어`, 'warn');
+        return okResult(`${target.name} 동맹의 공동 방어로 봉쇄 효과가 절반이 되었습니다.`);
       }
-      return okResult('해상 봉쇄를 시작했습니다.');
+      log(next, 'blockade', `${actor.name} 🚢 ${target.name} 해상 봉쇄 — 항로 차단`);
+      news(next, `${country(actor.country).flag}${country(actor.country).short} 🚢 ${country(target.country).flag}${country(target.country).short} 해상 봉쇄`, 'warn');
+      return okResult(`${target.name}의 항로를 봉쇄했습니다.`);
     }
     case 'aid': {
+      if (actor.done) return fail('이번 라운드 행동을 마쳤습니다.');
       const target = next.players.find((p) => p.id === action.target);
       if (!target) return fail('상대를 찾을 수 없습니다.');
       const give = action.give;
       if (Object.values(give).every((v) => !v)) return fail('나눠 줄 자원을 정해 주세요.');
+      if (actor.ap < RULES.apCost.aid) return fail('행동력이 부족합니다.');
       if (!canPay(actor, give)) return fail('나눠 줄 자원이 부족합니다.');
       const crisis = !!next.event?.crisis;
       pay(actor, give);
@@ -642,26 +940,44 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       next.summit.votes[actor.id] = action.choice;
       const humans = next.players.filter((p) => !p.isAI);
       if (humans.every((p) => next.summit?.votes[p.id])) next = resolveSummit(next);
-      return okResult(action.choice === 'free' ? '자유무역에 투표했습니다.' : '보호무역에 투표했습니다.');
+      return { ok: true, state: next, message: action.choice === 'free' ? '자유무역에 투표했습니다.' : '보호무역에 투표했습니다.' };
     }
     case 'emergencyVote': {
       if (!next.emergency || next.emergency.resolved !== null) return fail('긴급 정상회담 표결 중이 아닙니다.');
       next.emergency.votes[actor.id] = action.approve;
       const humans = next.players.filter((p) => !p.isAI);
       if (humans.every((p) => typeof next.emergency?.votes[p.id] === 'boolean')) next = resolveEmergency(next);
-      return okResult(action.approve ? '찬성했습니다.' : '반대했습니다.');
+      return { ok: true, state: next, message: action.approve ? '찬성했습니다.' : '반대했습니다.' };
     }
     case 'accept':
     case 'reject': {
       const idx = next.proposals.findIndex((p) => p.id === action.proposalId);
       if (idx < 0) return fail('제안을 찾을 수 없습니다.');
       const proposal = next.proposals[idx];
+      if (proposal.toId !== actor.id) return fail('내게 온 제안이 아닙니다.');
       next.proposals.splice(idx, 1);
       if (action.type === 'accept') {
-        return { ok: true, state: checkEmergency(resolveProposal(next, proposal)), message: '제안을 수락했습니다.' };
+        return resolveProposal(next, proposal);
       }
-      log(next, 'info', '제안을 거절했습니다.');
+      // 거절 — AI가 낸 참여비(AP)가 있으면 돌려준다
+      if (proposal.feePaid) {
+        const origin = playerOf(next, proposal.originId);
+        origin.ap = Math.min(RULES.apPerTurn, origin.ap + RULES.apCost.tradeFinalize);
+      }
+      log(next, 'info', `${actor.name}이(가) ${proposal.fromId}의 제안을 거절했습니다.`);
       return okResult('거절했습니다.');
+    }
+    case 'endTurn': {
+      actor.ap = 0;
+      actor.done = true;
+      log(next, 'info', `${actor.name} 행동을 마쳤습니다.`);
+      const humans = next.players.filter((p) => !p.isAI);
+      const allDone = humans.every((p) => p.done) || next.players.every((p) => p.done);
+      if (allDone) {
+        next = runAITurns(next);
+        next = settleRound(next);
+      }
+      return { ok: true, state: next, message: '' };
     }
     case 'pass': {
       actor.ap = 0;
@@ -673,75 +989,543 @@ export function applyAction(state: GameState, action: Action): ActionResult {
   }
 }
 
-function resolveProposal(state: GameState, proposal: Proposal): GameState {
-  const from = playerOf(state, proposal.fromId);
-  const to = playerOf(state, proposal.toId);
-  const rel = (state.relations[relKey(from.id, to.id)] ??= emptyRelation());
+function resolveProposal(state: GameState, proposal: Proposal): ActionResult {
+  let next = state;
+  const from = playerOf(next, proposal.fromId);
+  const to = playerOf(next, proposal.toId);
   if (proposal.kind === 'trade') {
-    if (canPay(to, proposal.want) && canPay(from, proposal.give)) {
-      pay(from, proposal.give);
-      gain(from, proposal.want);
-      pay(to, proposal.want);
-      gain(to, proposal.give);
+    if (!canPay(from, proposal.give) || !canPay(to, proposal.want)) {
+      return { ok: false, state, message: '자원이 부족해 제안이 성사되지 않았습니다.' };
     }
-    rel.trade = true;
-    if (rel.lastBonusRound !== state.round) {
-      from.res.money += RULES.tradeBonus;
-      to.res.money += RULES.tradeBonus;
-      rel.trust = clamp(rel.trust + 6);
-      rel.lastBonusRound = state.round;
-      from.stats.trades += 1;
+    if (!proposal.feePaid) {
+      const origin = playerOf(next, proposal.originId);
+      if (origin.ap < RULES.apCost.tradeFinalize) {
+        return { ok: false, state, message: '제안국의 행동력이 부족해 성사되지 않았습니다.' };
+      }
+      origin.ap -= RULES.apCost.tradeFinalize;
     }
-    log(state, 'trade', `${from.name} ↔ ${to.name} 무역 제안 수락 (항로 개설)`);
-  } else {
-    rel.allianceUntil = state.round + RULES.allianceRounds - 1;
-    rel.tariff = 0;
-    rel.trust = clamp(rel.trust + 8);
-    from.trust = clamp(from.trust + 4);
-    to.trust = clamp(to.trust + 4);
-    from.stats.alliances += 1;
-    state.stability = clampStability(state.stability + RULES.stability.alliance);
-    log(state, 'alliance', `${from.name} 🤝 ${to.name} 동맹 체결 (${RULES.allianceRounds}라운드)`);
+    finalizeTrade(next, from, to, proposal.give, proposal.want);
+    news(next, `${country(from.country).flag}${country(from.country).short} ↔ ${country(to.country).flag}${country(to.country).short} 무역 성사`, 'good');
+    return { ok: true, state: checkEmergency(next), message: `${to.name}와(과) 무역 성사!` };
   }
-  checkEmergency(state);
-  return state;
+  if (from.allyId && from.allyId !== to.id) {
+    return { ok: false, state, message: `${from.name}은(는) 이미 다른 동맹이 있습니다.` };
+  }
+  if (to.allyId && to.allyId !== from.id) {
+    return { ok: false, state, message: `${to.name}은(는) 이미 다른 동맹이 있습니다.` };
+  }
+  const rel = (next.relations[relKey(from.id, to.id)] ??= emptyRelation());
+  rel.allianceUntil = next.round + RULES.allianceRounds - 1;
+  rel.tariff = 0;
+  rel.tariffBy = undefined;
+  rel.trust = clamp(rel.trust + 10);
+  from.allyId = to.id;
+  to.allyId = from.id;
+  from.trust = clamp(from.trust + 4);
+  to.trust = clamp(to.trust + 4);
+  from.stats.alliances += 1;
+  next.stability = clampStability(next.stability + RULES.stability.alliance);
+  log(next, 'alliance', `${from.name} 🤝 ${to.name} 동맹 체결 (${RULES.allianceRounds}라운드)`);
+  news(next, `${country(from.country).flag}${country(from.country).short} 🤝 ${country(to.country).flag}${country(to.country).short} 동맹`, 'good');
+  return { ok: true, state: checkEmergency(next), message: `${to.name}와(과) 동맹을 맺었습니다.` };
 }
 
-function aiAcceptsTrade(
+function finalizeTrade(state: GameState, from: Player, to: Player, give: Partial<Resources>, want: Partial<Resources>) {
+  pay(from, give);
+  gain(from, want);
+  pay(to, want);
+  gain(to, give);
+  const rel = (state.relations[relKey(from.id, to.id)] ??= emptyRelation());
+  rel.trade = true;
+  if (rel.lastBonusRound !== state.round) {
+    const bonus = RULES.tradeBonus + (from.country === 'DE' || to.country === 'DE' ? 1 : 0);
+    from.res.money += bonus;
+    to.res.money += bonus;
+    rel.trust = clamp(rel.trust + 6);
+    from.trust = clamp(from.trust + 3);
+    to.trust = clamp(to.trust + 3);
+    rel.lastBonusRound = state.round;
+    state.stability = clampStability(state.stability + RULES.stability.trade);
+  }
+  from.stats.trades += 1;
+  log(state, 'trade', `${from.name} ↔ ${to.name} 무역 성사 (항로 개설, 신뢰 +6)`);
+}
+
+/* ───────────── AI ───────────── */
+
+function resValue(state: GameState, p: Player, r: Partial<Resources>): number {
+  const need = needOf(p);
+  let total = 0;
+  for (const k of RES_KEYS) {
+    const qty = r[k] ?? 0;
+    if (!qty) continue;
+    let mult = 1;
+    if (k === 'food' || k === 'energy' || k === 'tech') {
+      const deficit = p.res[k] < need[k] + 1;
+      if (deficit) mult *= 1.7;
+    }
+    if (state.contract?.resource === k) mult *= 1.35;
+    if (p.res[k] > need[k] * 3) mult *= 0.75;
+    total += qty * (state.prices[k] ?? 1) * mult;
+  }
+  return total;
+}
+
+export interface TradeVerdict {
+  verdict: 'accept' | 'reject' | 'counter';
+  give?: Partial<Resources>;
+  want?: Partial<Resources>;
+  note?: string;
+}
+
+/** AI의 무역 평가 — 단순 거절 대신 조건을 붙인 역제안을 돌려준다 */
+export function aiTradeVerdict(
   state: GameState,
-  from: Player,
-  to: Player,
+  ai: Player,
+  proposer: Player,
   give: Partial<Resources>,
   want: Partial<Resources>,
-): boolean {
-  const valueOf = (r: Partial<Resources>) =>
-    RES_KEYS.reduce((sum, k) => sum + (r[k] ?? 0) * (state.prices[k] ?? 1), 0);
-  const fair = valueOf(give) >= valueOf(want) * (to.aiStyle === 'trader' ? 0.8 : 0.95);
-  const rel = relationOf(state, from.id, to.id);
-  const trustOk = rel.trust >= (to.aiStyle === 'hegemon' ? 55 : 40);
-  return fair && trustOk;
+): TradeVerdict {
+  if (!canPay(ai, want)) {
+    return { verdict: 'counter', give, want: shrinkToAffordable(ai, want) ?? {}, note: '지금은 그만큼 없어. 조금 줄여줄래?' };
+  }
+  const inValue = resValue(state, ai, give);
+  const outValue = resValue(state, ai, want);
+  if (outValue <= 0) return { verdict: 'reject' };
+  const rel = relationOf(state, ai.id, proposer.id);
+  const thresholdTable: Record<Strategy, number> = {
+    trade: 0.85,
+    contract: 0.9,
+    grow: 0.95,
+    balance: 1,
+    attack: 1.08,
+    self: 1.25,
+  };
+  let threshold = thresholdTable[ai.strategy];
+  if (rel.trust < 30) threshold *= 1.15;
+  const leaderId = starRank(state)[0]?.id;
+  if (ai.strategy === 'attack' && proposer.id === leaderId) threshold *= 0.92;
+
+  const ratio = inValue / outValue;
+  if (ratio >= threshold) return { verdict: 'accept' };
+
+  // 살짝 모자라면 조건을 붙여 역제안
+  if (ratio >= threshold * 0.6) {
+    const wantMore = RES_KEYS.filter((k) => (give[k] ?? 0) > 0).sort(
+      (a, b) => needGap(state, ai, b) - needGap(state, ai, a),
+    )[0];
+    const extraResource = wantMore && needGap(state, ai, wantMore) > 0 ? wantMore : RES_KEYS.sort(
+      (a, b) => needGap(state, ai, b) - needGap(state, ai, a),
+    )[0];
+    const extra: Partial<Resources> = { ...(give ?? {}), [extraResource]: (give?.[extraResource] ?? 0) + 1 };
+    const note = `${RES_NAME[extraResource]} ${((give?.[extraResource] ?? 0) + 1)}개면 수락할게`;
+    return { verdict: 'counter', give: extra, want, note };
+  }
+  return { verdict: 'reject' };
+}
+
+function shrinkToAffordable(ai: Player, want: Partial<Resources>): Partial<Resources> | null {
+  const out: Partial<Resources> = {};
+  let any = false;
+  for (const k of RES_KEYS) {
+    const q = want[k] ?? 0;
+    if (!q) continue;
+    const can = Math.min(q, ai.res[k]);
+    if (can > 0) {
+      out[k] = can;
+      any = true;
+    }
+  }
+  return any ? out : null;
+}
+
+function needGap(state: GameState, p: Player, k: ResourceKey): number {
+  const need = needOf(p);
+  let gap = (need[k] ?? 0) - p.res[k];
+  if (state.contract?.resource === k) gap += 2;
+  if (k === 'money') gap = 4 - p.res.money;
+  return gap;
 }
 
 function aiAcceptsAlliance(state: GameState, from: Player, to: Player): boolean {
-  const leader = [...state.players].sort((a, b) => b.prosperity - a.prosperity)[0];
-  if (leader?.id === from.id && to.aiStyle === 'hegemon') return false;
+  if (to.allyId) return false;
+  const leader = starRank(state)[0];
+  if (leader?.id === from.id && to.strategy === 'attack') return false;
   const rel = relationOf(state, from.id, to.id);
-  return rel.trust >= (to.aiStyle === 'pragmatist' ? 40 : 50) && !rel.tariff;
+  const minTrust = to.strategy === 'balance' ? 40 : 48;
+  return rel.trust >= minTrust && !rel.tariff;
 }
 
-/** 안정도 20 이하 → 게임당 1회 긴급 정상회담 */
-function checkEmergency(state: GameState): GameState {
-  if (state.stability <= RULES.stability.emergencyAt && !state.emergencyUsed && state.phase === 'action') {
-    state.emergencyUsed = true;
-    state.phase = 'emergency';
-    state.emergency = { votes: {}, resolved: null };
-    log(state, 'event', '🚨 세계 안정도 위기 — 긴급 정상회담이 소집되었습니다.');
+function isBlockedFor(state: GameState, a: string, b: string): boolean {
+  return relationOf(state, a, b).blockedUntil >= state.round;
+}
+
+/** AI 한 명의 턴 — 3AP를 전략에 맞게 쓴다 */
+export function aiTurn(state: GameState, aiId: string): GameState {
+  let next = state;
+  let guard = 0;
+  while (guard < 8) {
+    guard += 1;
+    next = { ...next, activeId: aiId };
+    const ai = playerOf(next, aiId); // 매번 새로 읽는다(이전 클론 참조 버그 방지)
+    if (ai.ap <= 0 || ai.done || next.phase !== 'action') break;
+    const action = bestAIAction(next, ai);
+    if (!action) {
+      const r = applyAction(next, { type: 'pass' });
+      next = r.ok ? r.state : next;
+      break;
+    }
+    const r = applyAction(next, action);
+    if (!r.ok) {
+      const p = applyAction(next, { type: 'pass' });
+      next = p.ok ? p.state : next;
+      break;
+    }
+    next = r.state;
   }
-  if (state.stability <= 0) {
+  const self = playerOf(next, aiId);
+  self.ap = 0;
+  self.done = true;
+  return next;
+}
+
+function bestAIAction(state: GameState, ai: Player): Action | null {
+  const s = ai.strategy;
+  const need = needOf(ai);
+  const others = state.players.filter((p) => p.id !== ai.id);
+  const leader = starRank(state)[0];
+  const c = state.contract;
+  const contractKey = c?.resource;
+  const short = NEED_KEYS.filter((k) => ai.res[k] < need[k]);
+  const surplusOf = (p: Player, k: ResourceKey) => p.res[k] - (needOf(p)[k] ?? 0);
+  const keepForContract = (k: ResourceKey) => (k === contractKey ? 2 : 0);
+
+  /* A. 이번 라운드 유지비가 급하다 → 사 오거나 바꿔 온다 */
+  if (short.length && ai.ap >= 1) {
+    const wantKey = [...short].sort((a, b) => ai.res[a] - need[a] - (ai.res[b] - need[b]))[0];
+    const qty = Math.min(3, need[wantKey] - ai.res[wantKey]);
+    const buyCost = Math.round(marketBuyPrice(state, wantKey) * qty);
+
+    // A1. 이웃과 직접 교환 — 시장보다 이득이고, 상대도 이득이면 성사
+    if (s !== 'self') {
+      const giveKey = RES_KEYS.filter(
+        (k) => k !== 'money' && k !== wantKey && surplusOf(ai, k) >= qty + keepForContract(k),
+      ).sort((a, b) => surplusOf(ai, b) - surplusOf(ai, a))[0];
+      if (giveKey) {
+        const partner = [...others]
+          .filter((p) => p.id !== ai.id && !isBlockedFor(state, ai.id, p.id) && surplusOf(p, wantKey) >= qty)
+          .sort((a, b) => surplusOf(b, wantKey) - surplusOf(a, wantKey))[0];
+        if (partner) {
+          return { type: 'trade', target: partner.id, give: { [giveKey]: qty }, want: { [wantKey]: qty } };
+        }
+      }
+    }
+
+    // A2. 잉여를 팔아 자금을 만든다
+    if (ai.res.money < buyCost + 1) {
+      const sellKey = RES_KEYS.filter(
+        (k) => k !== 'money' && k !== wantKey && surplusOf(ai, k) >= 1 + keepForContract(k),
+      ).sort((a, b) => surplusOf(ai, b) - surplusOf(ai, a))[0];
+      if (sellKey) {
+        const price = Math.max(0.5, marketSellPrice(state, sellKey));
+        const sellQty = Math.max(
+          1,
+          Math.min(surplusOf(ai, sellKey) - keepForContract(sellKey), Math.ceil((buyCost + 1 - ai.res.money) / price)),
+        );
+        return { type: 'market', resource: sellKey, qty: sellQty, side: 'sell' };
+      }
+    }
+
+    // A3. 시장 매수
+    if (ai.res.money >= buyCost) {
+      return { type: 'market', resource: wantKey, qty, side: 'buy' };
+    }
+  }
+
+  /* B. 국제 특별 계약 — 자원을 모으고 입찰 */
+  if (c) {
+    const myBid = c.bids[ai.id] ?? 0;
+    const top = Math.max(0, ...Object.values(c.bids));
+    const stock = ai.res[c.resource];
+    const keep = c.resource === 'food' ? need.food + 1 : c.resource === 'energy' ? need.energy : 0;
+    const maxBid = Math.max(0, stock - keep);
+    const appetite: Record<Strategy, number> = { self: 0, grow: 1, trade: 1, balance: 2, attack: 2, contract: 3 };
+    // 계약 자원을 시장에서 사서라도 경쟁한다 (자금이 넉넉할 때)
+    if (s !== 'self' && ai.ap >= 1) {
+      const stockBid = stock + myBid;
+      const wantStock = Math.max(2, top + 1 + (s === 'contract' ? 1 : 0));
+      if (stockBid < wantStock) {
+        const qtyBuy = Math.min(3, wantStock - stockBid);
+        const price = Math.round(marketBuyPrice(state, c.resource) * qtyBuy);
+        if (ai.res.money - price >= 6) {
+          return { type: 'market', resource: c.resource, qty: qtyBuy, side: 'buy' };
+        }
+      }
+    }
+    let target = Math.min(maxBid, top + appetite[s]);
+    if (s === 'self') target = Math.min(maxBid, myBid);
+    if (target > myBid && (myBid > 0 || ai.ap >= 1)) {
+      return { type: 'bid', qty: target };
+    }
+
+    // 계약 자원이 바닥이고 내줄 잉여가 있으면 계약용 교환 (전략형만)
+    if (s !== 'self' && stock < 2 && ai.ap >= 1) {
+      const giveKey = RES_KEYS.filter((k) => surplusOf(ai, k) >= 3).sort((a, b) => surplusOf(ai, b) - surplusOf(ai, a))[0];
+      if (giveKey) {
+        const partner = [...others]
+          .filter((p) => !isBlockedFor(state, ai.id, p.id) && p.res[c.resource] - needOf(p)[c.resource] >= 2)
+          .sort((a, b) => b.res[c.resource] - a.res[c.resource])[0];
+        if (partner && state.proposals.length < 3) {
+          return { type: 'trade', target: partner.id, give: { [giveKey]: 2 }, want: { [c.resource]: 2 } };
+        }
+      }
+    }
+  }
+
+  /* C. 성장 투자 — 유지비 구매 여유는 남겨 둔다 */
+  if (ai.ap >= 1) {
+    const indCost = industryCost(ai, state);
+    const rCost = researchCost(ai, state);
+    const reserve = s === 'grow' ? 2 : s === 'self' ? 3 : 5;
+    const wantIndustry =
+      ai.industry < RULES.industry.max && canPay(ai, indCost) && ai.res.money - indCost.money >= reserve;
+    if (wantIndustry) return { type: 'industry' };
+    const wantResearch =
+      ai.research < RULES.research.max && canPay(ai, rCost) && ai.res.money - rCost.money >= reserve;
+    if (wantResearch && (s !== 'attack' || ai.res.money >= 10)) return { type: 'research' };
+  }
+
+  /* D. 1위 견제 — 관세·봉쇄·배신 */
+  if (leader && leader.id !== ai.id && ai.ap >= 1) {
+    const rel = relationOf(state, ai.id, leader.id);
+    if (s === 'attack') {
+      if (ai.allyId === leader.id && !ai.betrayalUsed && state.round >= 3) {
+        return { type: 'betray', target: leader.id, mode: 'tariff' };
+      }
+      if (!isAllied(state, ai.id, leader.id) && rel.tariffBy !== ai.id && rel.tariff < RULES.tariff.max) {
+        return { type: 'tariff', target: leader.id };
+      }
+      if (
+        !isAllied(state, ai.id, leader.id) &&
+        rel.blockedUntil < state.round &&
+        ai.blockadeCount < RULES.blockade.maxPerGame &&
+        ai.ap >= RULES.apCost.blockade &&
+        canPay(ai, RULES.blockade) &&
+        state.round >= 4
+      ) {
+        return { type: 'blockade', target: leader.id };
+      }
+    }
+    if (
+      s === 'balance' &&
+      rel.tariffBy !== ai.id &&
+      rel.tariff < RULES.tariff.max &&
+      !isAllied(state, ai.id, leader.id) &&
+      ai.ap >= 1 &&
+      state.round >= 6 &&
+      ai.trust > 60
+    ) {
+      return { type: 'tariff', target: leader.id };
+    }
+  }
+
+  /* E. 동맹 — 한 나라만, 관계가 좋을 때 */
+  if (!ai.allyId && ai.ap >= 2) {
+    const friend = others
+      .filter((o) => !o.allyId && !isAllied(state, ai.id, o.id) && relationOf(state, ai.id, o.id).trust >= 55)
+      .sort((a, b) => relationOf(state, ai.id, b.id).trust - relationOf(state, ai.id, a.id).trust)[0];
+    if (friend && (s === 'balance' || s === 'trade')) {
+      return { type: 'alliance', target: friend.id };
+    }
+  }
+
+  /* F. 무역형은 항로를 넓히고, 자금이 마르면 잉여를 판다 */
+  if (ai.ap >= 1 && (s === 'trade' || s === 'balance')) {
+    const giveKey = RES_KEYS.filter((k) => surplusOf(ai, k) >= 2).sort((a, b) => surplusOf(ai, b) - surplusOf(ai, a))[0];
+    const partner = [...others]
+      .filter((p) => !isBlockedFor(state, ai.id, p.id) && !relationOf(state, ai.id, p.id).trade)
+      .sort((a, b) => relationOf(state, ai.id, a.id).trust - relationOf(state, ai.id, b.id).trust)[0];
+    if (giveKey && partner) {
+      const wantKey = RES_KEYS.filter((k) => k !== giveKey && k !== 'money').sort(
+        (a, b) => surplusOf(partner, b) - surplusOf(partner, a),
+      )[0];
+      if (wantKey && partner.res[wantKey] > 0) {
+        return { type: 'trade', target: partner.id, give: { [giveKey]: 1 }, want: { [wantKey]: 1 } };
+      }
+    }
+  }
+  if (ai.ap >= 1 && ai.res.money <= 3) {
+    const sellKey = RES_KEYS.filter((k) => k !== 'money' && surplusOf(ai, k) >= 2 + keepForContract(k)).sort(
+      (a, b) => surplusOf(ai, b) - surplusOf(ai, a),
+    )[0];
+    if (sellKey) return { type: 'market', resource: sellKey, qty: 1, side: 'sell' };
+  }
+  return null;
+}
+
+export function runAITurns(state: GameState): GameState {
+  let next = state;
+  for (const id of state.players.filter((p) => p.isAI).map((p) => p.id)) {
+    const p = playerOf(next, id);
+    if (p.ap > 0 && !p.done) next = aiTurn(next, id);
+    const q = playerOf(next, id);
+    q.done = true;
+    q.ap = 0;
+  }
+  return next;
+}
+
+/* ───────────── 라운드 정산 ───────────── */
+
+export function settleRound(state: GameState): GameState {
+  const next: GameState = structuredClone(state);
+  const before = Object.fromEntries(next.players.map((p) => [p.id, p.stars])) as Record<string, number>;
+  const c = next.contract;
+  const lines: string[] = [];
+
+  // 1) 국제 특별 계약 수주
+  let winnerId: string | null = null;
+  if (c) {
+    const bids = Object.entries(c.bids).filter(([, q]) => q > 0);
+    if (bids.length) {
+      bids.sort((a, b) => b[1] - a[1] || rankOf(next, b[0]) - rankOf(next, a[0]));
+      winnerId = bids[0][0];
+    }
+    for (const p of next.players) {
+      const locked = p.locked[c.resource] ?? 0;
+      if (p.id === winnerId) {
+        // 잠근 자원은 이미 보유에서 빠져 있다 → 그대로 소모
+        addStars(p, 'contract', c.reward, `${c.title} 수주`, next);
+        p.stats.contracts += 1;
+        lines.push(`${country(p.country).flag}${country(p.country).short} ${c.title} 수주 ⭐+${c.reward}`);
+        news(
+          next,
+          `${country(p.country).flag} ${country(p.country).short}, ${c.title} 수주 ⭐+${c.reward}`,
+          'good',
+        );
+      } else if (locked > 0) {
+        p.res[c.resource] += locked;
+      }
+      p.locked = zeroRes();
+    }
+    if (!winnerId) {
+      lines.push(`${c.title} — 입찰한 나라가 없어 유찰`);
+      news(next, `${c.title} 유찰`, 'plain');
+    }
+  }
+
+  // 2) 국민 유지비 정산 (라운드 종료)
+  const upkeep: Record<string, boolean> = {};
+  const upkeepNeed: Record<string, Resources> = {};
+  for (const p of next.players) {
+    const need = needOf(p);
+    upkeepNeed[p.id] = need;
+    const ok = NEED_KEYS.every((k) => p.res[k] >= need[k]);
+    upkeep[p.id] = ok;
+    for (const k of NEED_KEYS) p.res[k] = Math.max(0, p.res[k] - need[k]);
+    p.lastUpkeepOk = ok;
+    addStars(
+      p,
+      'upkeep',
+      ok ? RULES.stars.upkeepOk : RULES.stars.upkeepFail,
+      ok ? '국민 유지비 충족' : '국민 유지비 부족',
+      next,
+    );
+  }
+  for (const p of next.players) {
+    if (!upkeep[p.id]) lines.push(`${country(p.country).flag}${country(p.country).short} 유지비 부족 ⭐-1`);
+  }
+
+  const starDelta: Record<string, number> = {};
+  for (const p of next.players) starDelta[p.id] = p.stars - (before[p.id] ?? 0);
+
+  next.roundReport = {
+    round: next.round,
+    upkeep,
+    upkeepNeed,
+    contractWinnerId: winnerId,
+    contractTitle: c?.title ?? '',
+    contractIcon: c?.icon ?? '',
+    contractReward: c?.reward ?? 0,
+    starDelta,
+    lines,
+  };
+
+  log(next, 'result', `R${next.round} 정산 — ${lines.join(' / ') || '특이사항 없음'}`);
+
+  if (next.stability <= 0) {
+    next.phase = 'finished';
+    next.collapsed = true;
+    next.winnerId = null;
+    log(next, 'result', '세계 경제 붕괴 — 모든 나라가 함께 패배했습니다.');
+    return next;
+  }
+  if (next.round >= next.maxRounds) return finishGame(next);
+  return startRound(next, next.round + 1);
+}
+
+export function finishGame(state: GameState): GameState {
+  const next = structuredClone(state);
+  applyGoals(next);
+  const ranking = starRank(next);
+  next.phase = 'finished';
+  next.winnerId = ranking[0]?.id ?? null;
+  log(next, 'result', `최종 우승: ${ranking[0]?.name} (⭐${ranking[0]?.stars})`);
+  return next;
+}
+
+/** 종료 시 비밀 목표 평가 → ⭐+5 */
+function applyGoals(state: GameState) {
+  state.goalResults = {};
+  const provisional = starRank(state);
+  const pending: Player[] = [];
+  for (const p of state.players) {
+    if (!p.goal) {
+      state.goalResults[p.id] = false;
+      continue;
+    }
+    const def = GOALS.find((g) => g.id === p.goal);
+    if (!def) {
+      state.goalResults[p.id] = false;
+      continue;
+    }
+    if (def.id === 'top2') {
+      pending.push(p);
+      continue;
+    }
+    const done = def.done(p, state, provisional);
+    state.goalResults[p.id] = done;
+    if (done) addStars(p, 'goal', def.bonus, `비밀 목표: ${def.label}`, state);
+  }
+  for (const p of pending) {
+    const def = GOALS.find((g) => g.id === p.goal);
+    if (!def) continue;
+    const done = def.done(p, state, provisional);
+    state.goalResults[p.id] = done;
+    if (done) addStars(p, 'goal', def.bonus, `비밀 목표: ${def.label}`, state);
+  }
+}
+
+/* ───────────── 정상회담 · 긴급 회담 ───────────── */
+
+function checkEmergency(state: GameState): GameState {
+  if (state.stability <= 0 && state.phase !== 'finished') {
     state.phase = 'finished';
     state.collapsed = true;
     state.winnerId = null;
     log(state, 'result', '세계 경제 붕괴 — 모든 나라가 함께 패배했습니다.');
+    return state;
+  }
+  if (
+    state.stability <= RULES.stability.emergencyAt &&
+    !state.emergencyUsed &&
+    state.phase === 'action'
+  ) {
+    state.emergencyUsed = true;
+    state.phase = 'emergency';
+    state.emergency = { votes: {}, resolved: null };
+    log(state, 'event', '🚨 세계 안정도 위기 — 긴급 정상회담이 소집되었습니다.');
+    news(state, '🚨 세계 안정도 위기 — 긴급 정상회담', 'warn');
   }
   return state;
 }
@@ -751,7 +1535,7 @@ export function resolveEmergency(state: GameState): GameState {
   if (!next.emergency || next.emergency.resolved !== null) return next;
   for (const p of next.players) {
     if (!p.isAI || typeof next.emergency.votes[p.id] === 'boolean') continue;
-    next.emergency.votes[p.id] = p.aiStyle !== 'hegemon' || next.stability < 10;
+    next.emergency.votes[p.id] = p.strategy !== 'attack' || next.stability < 8;
   }
   const approve = Object.values(next.emergency.votes).filter(Boolean).length;
   const passed = approve >= RULES.stability.emergencyApprove;
@@ -759,15 +1543,18 @@ export function resolveEmergency(state: GameState): GameState {
   if (passed) {
     for (const rel of Object.values(next.relations)) {
       rel.tariff = 0;
+      rel.tariffBy = undefined;
       rel.blockedUntil = 0;
     }
     for (const p of next.players) p.res.money = Math.max(0, p.res.money - RULES.stability.emergencyShare);
-    next.stability = clampStability(Math.max(RULES.stability.emergencyRestore, next.stability));
-    log(next, 'event', `긴급 정상회담 통과 (찬성 ${approve}) — 모든 관세·봉쇄 해제, 안정도 ${next.stability} 회복`);
+    next.stability = clampStability(next.stability + RULES.stability.emergencyRestore);
+    log(next, 'event', `긴급 정상회담 통과 (찬성 ${approve}) — 모든 관세·봉쇄 해제, 안정도 ${next.stability}`);
+    news(next, `긴급 정상회담 통과 — 안정도 ${next.stability}`, 'good');
   } else {
     log(next, 'event', `긴급 정상회담 부결 (찬성 ${approve}) — 관세·봉쇄가 유지됩니다.`);
+    news(next, '긴급 정상회담 부결', 'bad');
   }
-  next.phase = 'action';
+  next.phase = next.emergency.resolved && next.stability <= 0 ? 'finished' : 'action';
   return next;
 }
 
@@ -778,9 +1565,9 @@ export function resolveSummit(state: GameState): GameState {
   for (const p of next.players) {
     if (!p.isAI || votes[p.id]) continue;
     let v: SummitChoice;
-    if (p.aiStyle === 'hegemon') v = 'protect';
-    else if (p.aiStyle === 'trader') v = 'free';
-    else v = next.stability >= 60 ? 'free' : 'protect';
+    if (p.strategy === 'attack') v = 'protect';
+    else if (p.strategy === 'trade') v = 'free';
+    else v = next.stability >= 55 ? 'free' : 'protect';
     votes[p.id] = v;
   }
   let free = 0;
@@ -792,6 +1579,7 @@ export function resolveSummit(state: GameState): GameState {
   const choice: SummitChoice = free >= protect ? 'free' : 'protect';
   next.summit.votes = votes;
   next.summit.resolved = choice;
+  next.summitDone = true;
   next.tradeRegime = choice;
   next.stability = clampStability(
     next.stability + (choice === 'free' ? RULES.stability.summitFree : RULES.stability.summitProtect),
@@ -802,182 +1590,33 @@ export function resolveSummit(state: GameState): GameState {
     'event',
     `세계 정상회담 결과: ${choice === 'free' ? '자유무역' : '보호무역'} (찬성 ${free} · 반대 ${protect})`,
   );
+  news(next, `세계 정상회담 — ${choice === 'free' ? '자유무역' : '보호무역'} 체제`, 'plain');
   return next;
 }
 
-/** 다음 플레이어로 넘기고, 모두 끝났으면 라운드 정산 */
-export function endTurn(state: GameState): GameState {
-  let next: GameState = structuredClone(state);
-  if (next.phase !== 'action') return next;
-  const human = next.players.find((p) => !p.isAI);
-  if (human) human.ap = 0;
-  next = runAITurns(next);
-  return next;
-}
+/* ───────────── 시뮬레이션 · 도우미 ───────────── */
 
-export function finishRound(state: GameState): GameState {
-  const next: GameState = structuredClone(state);
-  const ranking = [...next.players].sort((a, b) => b.prosperity - a.prosperity);
-  if (next.round >= next.maxRounds) {
-    next.phase = 'finished';
-    next.winnerId = ranking[0].id;
-    applyGoals(next);
-    log(next, 'result', `최종 우승: ${ranking[0].name} (${ranking[0].prosperity}점)`);
-    return next;
-  }
-  return startRound(next, next.round + 1);
-}
-
-/** 종료 시 비밀 목표 평가 → 보너스 점수 */
-function applyGoals(state: GameState) {
-  const ranking = [...state.players].sort((a, b) => b.prosperity - a.prosperity);
-  state.goalResults = {};
-  for (const p of state.players) {
-    if (!p.goal) {
-      state.goalResults[p.id] = false;
-      continue;
-    }
-    const def = GOALS.find((g) => g.id === p.goal);
-    const done = !!def && def.done(p, state, ranking);
-    state.goalResults[p.id] = done;
-    if (done && def) {
-      p.prosperity += def.bonus;
-      p.banked = p.prosperity;
-    }
-  }
-}
-
-export function aiTurn(state: GameState, aiId: string): GameState {
-  let next: GameState = structuredClone(state);
-  next.activeId = aiId;
-  const ai = playerOf(next, aiId);
-  const rand = mulberry32(next.seed + next.round * 131 + aiId.length * 17);
-  let guard = 0;
-
-  while (ai.ap > 0 && guard < 4) {
-    guard += 1;
-    const target = pickTarget(next, ai);
-
-    // 부족한 자원은 시장에서 산다
-    const missing = RES_KEYS.find((k) => ai.res[k] <= 1);
-    if (missing && ai.res.money >= marketBuyPrice(next, missing) * 2 && ai.ap >= 1) {
-      const r = applyAction(next, { type: 'market', resource: missing, qty: 2, side: 'buy' });
-      if (r.ok) {
-        next = r.state;
-        continue;
-      }
-    }
-
-    // 위기에는 원조로 신뢰를 쌓는다
-    if (next.event?.crisis && ai.trust >= 40 && target && ai.res.food > 3 && ai.ap >= 1 && rand() < 0.4) {
-      const r = applyAction(next, { type: 'aid', target: target.id, give: { food: 2 } });
-      if (r.ok) {
-        next = r.state;
-        continue;
-      }
-    }
-
-    // 동맹 제안
-    if (
-      ai.ap >= 1 &&
-      relationOf(next, ai.id, target?.id ?? '').trust > 55 &&
-      target &&
-      !isAllied(next, ai.id, target.id) &&
-      !target.isAI &&
-      !next.proposals.some((pr) => pr.fromId === ai.id && pr.round === next.round) &&
-      rand() < 0.35
-    ) {
-      next.proposals.push(makeProposal(next, ai, target, 'alliance'));
-      log(next, 'alliance', `${ai.name}이(가) 동맹을 제안했습니다.`);
-      ai.ap -= RULES.apCost.alliancePropose;
-      continue;
-    }
-
-    // 순위 1위 견제
-    const leader = [...next.players].sort((a, b) => b.prosperity - a.prosperity)[0];
-    if (
-      ai.aiStyle === 'hegemon' &&
-      ai.ap >= 1 &&
-      leader &&
-      leader.id !== ai.id &&
-      relationOf(next, ai.id, leader.id).tariff === 0 &&
-      !isAllied(next, ai.id, leader.id)
-    ) {
-      const r = applyAction(next, { type: 'tariff', target: leader.id });
-      if (r.ok) {
-        next = r.state;
-        continue;
-      }
-    }
-
-    // 국내 투자
-    const indCost = industryCost(ai, next);
-    if (ai.ap >= 1 && ai.industry < 4 && canPay(ai, indCost)) {
-      const r = applyAction(next, { type: 'industry' });
-      if (r.ok) {
-        next = r.state;
-        continue;
-      }
-    }
-    const resCost = researchCost(ai, next);
-    if (ai.ap >= 1 && ai.research < 4 && canPay(ai, resCost)) {
-      const r = applyAction(next, { type: 'research' });
-      if (r.ok) {
-        next = r.state;
-        continue;
-      }
-    }
-
-    // 무역으로 항로를 연다
-    if (target && !relationOf(next, ai.id, target.id).trade) {
-      if (target.isAI) {
-        const give = randResources(rand);
-        const r = applyAction(next, { type: 'trade', target: target.id, give, want: randResources(rand) });
-        if (r.ok) {
-          next = r.state;
-          continue;
-        }
-      } else if (!next.proposals.some((pr) => pr.fromId === ai.id && pr.round === next.round)) {
-        next.proposals.push(makeProposal(next, ai, target, 'trade'));
-        log(next, 'trade', `${ai.name}이(가) 무역을 제안했습니다.`);
-        ai.ap = Math.max(0, ai.ap - 1);
-        continue;
-      }
-    }
-
-    ai.ap = 0;
-  }
-  playerOf(next, aiId).ap = 0;
-  return next;
-}
-
-function pickTarget(state: GameState, ai: Player): Player | undefined {
-  const others = state.players.filter((p) => p.id !== ai.id);
-  if (!others.length) return undefined;
-  if (ai.aiStyle === 'hegemon') return [...others].sort((a, b) => b.prosperity - a.prosperity)[0];
-  return [...others].sort((a, b) => relationOf(state, ai.id, b.id).trust - relationOf(state, ai.id, a.id).trust)[0];
-}
-
-function makeProposal(state: GameState, from: Player, to: Player, kind: 'trade' | 'alliance'): Proposal {
-  const rand = mulberry32(state.seed + from.id.length + to.id.length + state.round);
-  return {
-    id: `p-${state.round}-${from.id}-${kind}-${Math.floor(rand() * 9999)}`,
-    fromId: from.id,
-    toId: to.id,
-    kind,
-    give: kind === 'trade' ? randResources(rand) : {},
-    want: kind === 'trade' ? randResources(rand, 1) : {},
-    round: state.round,
-    note: kind === 'trade' ? '자원을 교환하고 항로를 열자는 제안입니다.' : '동맹을 맺어 서로를 지키자는 제안입니다.',
-  };
-}
-
-export function runAITurns(state: GameState): GameState {
+/** 시뮬레이션·테스트용: 한 라운드를 AI끼리 끝까지 진행 */
+export function autoPlayRound(state: GameState): GameState {
   let next = state;
-  for (const p of state.players) {
-    if (p.isAI && p.ap > 0) next = aiTurn(next, p.id);
+  if (next.phase === 'summit' && next.summit) {
+    for (const p of next.players) {
+      next = { ...next, activeId: p.id };
+      const r = applyAction(next, { type: 'summitVote', choice: p.strategy === 'attack' ? 'protect' : 'free' });
+      if (r.ok) next = r.state;
+      if (next.phase !== 'summit') break;
+    }
+    if (next.phase === 'summit') next = resolveSummit(next);
   }
-  return finishRound(next);
+  if (next.phase === 'emergency' && next.emergency) {
+    next = resolveEmergency(next);
+  }
+  for (const id of next.players.map((p) => p.id)) {
+    next = { ...next, activeId: id };
+    const p = playerOf(next, id);
+    if (p.ap > 0) next = aiTurn(next, id);
+  }
+  return settleRound(next);
 }
 
 export interface Titles {
@@ -1007,18 +1646,19 @@ export function computeTitles(state: GameState): Titles {
 
 /** 외교 참모 한 줄 추천 */
 export function advisorTip(state: GameState, me: Player): string {
-  const lacking = RES_KEYS.filter((r) => me.res[r] <= (r === 'food' ? 3 : 1));
-  if (state.event?.crisis && me.res.food >= 4) {
-    return '위기 라운드예요. 식량 2개를 원조하면 신뢰도와 세계 안정도가 크게 올라요.';
+  if (me.done) return '이번 라운드 행동을 마쳤어요. "턴 종료"를 누르면 정산됩니다.';
+  const short = upkeepLines(state, me).filter((l) => l.short > 0);
+  if (short.length) {
+    const s = short[0];
+    return `${RES_NAME[s.key]}이(가) ${s.short}개 모자라요. 이대로면 ⭐-1 — 무역으로 사 오거나 계약 입찰을 줄이세요.`;
   }
-  if (me.ap <= 0) return '이번 라운드 행동을 마쳤어요. 턴을 종료하고 다음 라운드를 준비하세요.';
-  if (lacking.length) {
-    const r = lacking[0];
-    return `${RES_NAME[r]}이(가) 부족해요. 시장 매수나 ${RES_NAME[r]}이 남는 나라와의 무역을 추천해요.`;
+  const lead = contractLeader(state);
+  if (state.contract && lead?.id !== me.id && me.ap > 0) {
+    return `${state.contract.icon} ${state.contract.title} 1위는 ${lead ? country(playerOf(state, lead.id).country).short : '없음'}. ${RES_NAME[state.contract.resource]}을 더 넣으면 ⭐+${state.contract.reward}를 가져올 수 있어요.`;
   }
-  if (state.stability < 40) return '세계 안정도가 낮아요. 관세·봉쇄를 멈추고 동맹이나 무역으로 안정도를 올려 보세요.';
-  if (me.industry < 3) return '산업 투자로 라운드 생산을 늘리면 후반 번영도가 커져요.';
-  return '지금은 동맹이나 무역으로 관계를 넓힐 타이밍이에요.';
+  if (me.ap >= 1 && me.industry < 3) return '산업 투자는 1회당 ⭐+2예요. 유지비가 늘어나는 만큼 생산도 커집니다.';
+  if (me.ap >= 1) return '계약 입찰 수정은 0AP예요. 상대 입찰을 보고 수량을 올려 보세요.';
+  return '턴을 종료하면 유지비와 계약이 정산됩니다.';
 }
 
 /** 무역 도우미: 시장가 대비 평가와 필요성 */
@@ -1033,11 +1673,15 @@ export function tradeHint(
   const diff = value(want) - value(give);
   const need = RES_KEYS.filter((k) => (want[k] ?? 0) > 0 && me.res[k] <= 1).map((k) => RES_NAME[k]);
   const parts: string[] = [];
-  parts.push(
-    diff >= 0
-      ? `시장가로는 +${diff.toFixed(1)}G 이득이에요.`
-      : `시장가로는 ${diff.toFixed(1)}G 손해예요.`,
+  parts.push(diff >= 0 ? `시세로는 +${diff.toFixed(1)} 이득` : `시세로는 ${diff.toFixed(1)} 손해`);
+  if (need.length) parts.push(`${need.join('·')} 부족 — 지금은 이득`);
+  const c = state.contract;
+  if (c && (want[c.resource] ?? 0) > 0) parts.push(`${c.icon} ${c.title} 입찰 재료`);
+  return parts.join(' · ');
+}
+
+export function isAllianceShield(state: GameState, targetId: string, attackerId: string): boolean {
+  return state.players.some(
+    (p) => p.id !== targetId && p.id !== attackerId && isAllied(state, p.id, targetId),
   );
-  if (need.length) parts.push(`${need.join('·')}이(가) 부족해 지금은 유리한 거래예요.`);
-  return parts.join(' ');
 }

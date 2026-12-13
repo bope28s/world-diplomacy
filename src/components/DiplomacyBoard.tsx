@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
-import { isAllied, relationOf } from '../engine/game';
+import { isAllied, relationOf, starRank } from '../engine/game';
 import { RULES } from '../data/rules';
 
 interface Props {
@@ -18,7 +18,7 @@ const POS = [
 
 export default function DiplomacyBoard({ state, onClose }: Props) {
   const [focus, setFocus] = useState<string | null>(null);
-  const players = useMemo(() => [...state.players].sort((a, b) => b.prosperity - a.prosperity), [state.players]);
+  const players = useMemo(() => starRank(state), [state]);
 
   const nodePos = (id: string) => {
     const i = players.findIndex((p) => p.id === id);
@@ -156,7 +156,7 @@ export default function DiplomacyBoard({ state, onClose }: Props) {
                 <span className="dflag">{d.flag}</span>
                 <b>{d.short}</b>
                 <span className="dsub">🤝 {Math.round(p.trust)}</span>
-                <span className="dscore">🏆 {p.prosperity}</span>
+                <span className="dscore">⭐ {p.stars}</span>
               </button>
             );
           })}

@@ -80,6 +80,7 @@ button {
 .app {
   position: relative;
   min-height: var(--app-vh);
+  height: var(--app-vh);
   display: flex;
   flex-direction: column;
   background:
@@ -2037,4 +2038,1142 @@ button {
   .game {
     max-width: 980px;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v3 플레이 화면 — 긴박감 중심 재편 (별·계약·속보·유지비)
+   ═══════════════════════════════════════════════════════════ */
+.gx {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: var(--app-vh);
+  max-width: 920px;
+  width: 100%;
+  margin: 0 auto;
+  padding: env(safe-area-inset-top) 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ── 상단 ── */
+.gx-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 4px;
+  flex: 0 0 auto;
+}
+.gx-round {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  padding: 6px 9px;
+  border-radius: 11px;
+  background: var(--dk-bg);
+  color: #f2f7ff;
+  line-height: 1;
+  box-shadow: var(--shadow-sm);
+}
+.gx-round b {
+  font-size: 14px;
+  letter-spacing: 0.01em;
+}
+.gx-round span {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.gx-star {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff6da, #ffe9b0);
+  border: 2px solid #e9c268;
+  box-shadow: 0 3px 10px rgba(192, 143, 49, 0.24);
+  text-align: left;
+}
+.gx-star .gs-ico {
+  font-size: 15px;
+  line-height: 1;
+}
+.gx-star .gs-num {
+  font-size: 19px;
+  font-weight: 900;
+  color: #7a4c05;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.gx-star em {
+  display: block;
+  min-width: 0;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #9a6a12;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gx-star em.is-first {
+  color: #a8431c;
+}
+.gx-ap {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 11px;
+  background: #eef7ef;
+  border: 1.5px solid #d3e7d2;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--green-2);
+}
+.gx-ap i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d8dfd5;
+}
+.gx-ap i.on {
+  background: var(--green);
+  box-shadow: 0 0 6px rgba(62, 158, 119, 0.6);
+}
+.gx-ap span {
+  margin-left: 2px;
+}
+
+/* ── 상태 줄 ── */
+.gx-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 5px;
+  font-size: 10.5px;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.gx-event {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff6e0, #fbe9c2);
+  border: 1.5px solid #efd493;
+  color: #8a5a12;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 46%;
+}
+.gx-event b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 800;
+}
+.gx-stab {
+  flex: 1;
+  min-width: 90px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.gx-stab .bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: #e7e0ce;
+  overflow: hidden;
+  position: relative;
+  display: block;
+}
+.gx-stab .bar > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #d97b52, #dca94e 55%, #3e9e77);
+}
+.gx-stab b {
+  color: var(--ink);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.gx-stab em {
+  font-style: normal;
+  font-size: 9.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #efe9da;
+}
+.gx-stab.is-boom em {
+  background: #e2f5ea;
+  color: var(--green-2);
+}
+.gx-stab.is-bust em {
+  background: #fbe6e1;
+  color: var(--red);
+}
+.gx-regime {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eef5fb;
+  border: 1.5px solid #d9e6f1;
+  color: #2c5c86;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ── 이번 라운드 계약 카드 ── */
+.gx-contract {
+  margin: 0 12px 5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #1d3450, #2b4a6b);
+  color: #eaf3ff;
+  text-align: left;
+  box-shadow: 0 6px 18px rgba(20, 36, 56, 0.26);
+  border: 2px solid #3d6288;
+  flex: 0 0 auto;
+  position: relative;
+  overflow: hidden;
+}
+.gx-contract::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 88% 20%, rgba(120, 200, 255, 0.18), transparent 55%);
+  pointer-events: none;
+}
+.gx-contract.is-leading {
+  border-color: #e9c268;
+  box-shadow: 0 6px 20px rgba(233, 194, 104, 0.4);
+}
+.gx-contract .gc-ico {
+  font-size: 24px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+}
+.gx-contract .gc-body {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+  flex: 1;
+}
+.gx-contract .gc-body b {
+  font-size: 13px;
+  font-weight: 800;
+}
+.gx-contract .gc-body span {
+  font-size: 10px;
+  color: rgba(234, 243, 255, 0.66);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gx-contract .gc-body em {
+  font-style: normal;
+  color: #ffd76e;
+  font-weight: 900;
+}
+.gx-contract .gc-lead {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  line-height: 1.2;
+  flex: 0 0 auto;
+  z-index: 1;
+}
+.gx-contract .gc-lead b {
+  font-size: 11px;
+  color: #fff;
+}
+.gx-contract .gc-lead em {
+  font-style: normal;
+  font-size: 9.5px;
+  color: #ffd76e;
+}
+
+/* ── 외교 속보 1줄 ── */
+.gx-news {
+  margin: 0 12px 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1.5px solid var(--line-2);
+  font-size: 10.5px;
+  color: var(--ink-2);
+  text-align: left;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+.gx-news .gn-live {
+  font-weight: 900;
+  color: var(--coral-2);
+  white-space: nowrap;
+}
+.gx-news .gn-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gx-news .gn-more {
+  color: var(--dim);
+}
+
+/* ── 유지비 경고 ── */
+.gx-upkeep {
+  margin: 0 12px 5px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  flex: 0 0 auto;
+}
+.gx-upkeep.is-bad {
+  background: linear-gradient(180deg, #fff1ec, #ffe2d8);
+  border: 1.5px solid #f3bda9;
+  color: #9c3a1e;
+  animation: warnPulse 2.4s ease-in-out infinite;
+}
+.gx-upkeep.is-bad b {
+  font-weight: 900;
+}
+.gx-upkeep.is-bad span {
+  display: block;
+  color: #b4613f;
+  font-size: 9.5px;
+}
+.gx-upkeep.is-ok {
+  background: #edf7f1;
+  border: 1.5px solid #cbe7d8;
+  color: #2f7d5c;
+}
+@keyframes warnPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(217, 123, 82, 0.0);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(217, 123, 82, 0.16);
+  }
+}
+
+/* ── 지도 ── */
+.gx-map {
+  flex: 0 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 2px 0 0;
+}
+.gx-map-tools {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 12px 4px;
+}
+.gx-map-frame {
+  margin: 0 10px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 3px solid #fff;
+  box-shadow: var(--shadow);
+  background: var(--sea-2);
+}
+.gx-legend {
+  display: flex;
+  justify-content: center;
+  gap: 11px;
+  padding: 4px 0 3px;
+  font-size: 10px;
+  color: var(--dim);
+}
+.gx-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ── 플레이어 칩 ── */
+.gx-players {
+  display: flex;
+  gap: 5px;
+  padding: 3px 12px 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 0 0 auto;
+}
+.gx-players::-webkit-scrollbar {
+  display: none;
+}
+.gchip {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 11px;
+  border: 2px solid #fff;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  min-width: 80px;
+  text-align: left;
+}
+.gchip.is-me {
+  border-color: var(--gold);
+  background: #fff8e6;
+}
+.gchip.is-leader {
+  box-shadow: 0 0 0 2px rgba(220, 169, 78, 0.4), var(--shadow-sm);
+}
+.gchip .gcf {
+  font-size: 15px;
+  line-height: 1;
+}
+.gchip .gcm {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  min-width: 0;
+}
+.gchip .gcm b {
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.gchip .gcm b i {
+  font-style: normal;
+  margin-left: 2px;
+}
+.gchip .gcm span {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* ── 하단 패널 ── */
+.gx-bottom {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+  margin-top: auto;
+  background: linear-gradient(180deg, rgba(243, 236, 221, 0.86), var(--bg) 38%);
+  border-top: 1.5px solid var(--line);
+  backdrop-filter: blur(4px);
+  flex: 0 0 auto;
+}
+.gx-res-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.gres {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 3px;
+  border-radius: 10px;
+  background: var(--card-2);
+  border: 1.5px solid var(--line-2);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.gres b {
+  font-size: 13px;
+  font-weight: 900;
+}
+.gres .gr-ico {
+  font-size: 11px;
+}
+.gres em {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.gres em.bad {
+  color: var(--red);
+}
+.gres.is-money {
+  background: #fff3d9;
+  border-color: #edd39a;
+  color: #8a5a12;
+}
+.gres.is-short {
+  border-color: #e9a58b;
+  background: #fff0ea;
+}
+.gres .gr-lock {
+  position: absolute;
+  top: -6px;
+  right: -2px;
+  font-size: 8px;
+  font-style: normal;
+  background: #2b4a6b;
+  color: #ffe9b0;
+  border-radius: 999px;
+  padding: 0 4px;
+  line-height: 1.5;
+}
+.gx-actions {
+  display: flex;
+  gap: 4px;
+}
+.gact {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 6px 2px 5px;
+  border-radius: 12px;
+  background: var(--card-2);
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink-2);
+  position: relative;
+}
+.gact span {
+  font-size: 15px;
+  line-height: 1.1;
+}
+.gact:disabled {
+  opacity: 0.42;
+}
+.gact-end {
+  background: linear-gradient(180deg, #24405f, #16283c);
+  color: #eaf3ff;
+  border-color: #16283c;
+  flex: 1.35;
+}
+.gact-dot {
+  position: absolute;
+  top: 4px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+/* ── 별 내역 ── */
+.star-break {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+.sb-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: #fff;
+  border: 1.5px solid var(--line-2);
+}
+.sb-row .sb-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  flex: 1;
+  min-width: 0;
+}
+.sb-row .sb-label b {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.sb-row .sb-label em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--muted);
+}
+.sb-row .sb-val {
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--green-2);
+  font-variant-numeric: tabular-nums;
+}
+.sb-row .sb-val.is-minus {
+  color: var(--red);
+}
+.sb-total {
+  background: #fff6da;
+  border-color: #e9c268;
+}
+.sb-total .sb-val {
+  color: #7a4c05;
+  font-size: 18px;
+}
+.star-note {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.star-log {
+  margin-top: 8px;
+  max-height: 190px;
+  overflow-y: auto;
+  border-top: 1px dashed var(--line);
+  padding-top: 6px;
+}
+.sl-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 0;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.sl-row b {
+  margin-left: auto;
+  color: var(--green-2);
+  font-weight: 900;
+}
+.sl-row b.is-minus {
+  color: var(--red);
+}
+
+/* ── 입찰 ── */
+.bid-board {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+}
+.bid-board .bb-head,
+.bid-board .bb-self {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 2px 0;
+}
+.bid-board .bb-head {
+  color: var(--muted);
+  border-bottom: 1px dashed var(--line);
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+}
+.bid-board .bb-self {
+  color: var(--ink);
+  font-weight: 800;
+}
+.bid-board .bb-self b.is-lead {
+  color: var(--gold-2);
+}
+.bid-board .bb-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 1px 0;
+}
+.bid-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.bid-controls button {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  font-size: 18px;
+  font-weight: 900;
+}
+.bid-controls input {
+  flex: 1;
+  height: 40px;
+  border-radius: 11px;
+  border: 1.5px solid var(--line);
+  background: #fff;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.bid-quick {
+  display: flex;
+  gap: 5px;
+  margin-top: 7px;
+}
+.bid-quick button {
+  flex: 1;
+  padding: 6px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+.bid-quick button:disabled {
+  opacity: 0.4;
+}
+.bid-warn {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #fff4e3;
+  border: 1.5px solid #f0d6a8;
+  font-size: 10.5px;
+  color: #8a5a12;
+  line-height: 1.4;
+}
+.bid-warn.is-ok {
+  background: #fdf0ec;
+  border-color: #f0bda9;
+  color: #9c3a1e;
+}
+
+/* ── 속보 목록 ── */
+.news-list {
+  max-height: 52vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.news-row {
+  display: flex;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1.5px solid var(--line-2);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+.news-row.tone-good {
+  border-color: #cbe7d8;
+  background: #f2faf5;
+}
+.news-row.tone-bad {
+  border-color: #f0bda9;
+  background: #fff4ef;
+}
+.news-row.tone-warn {
+  border-color: #efd9a8;
+  background: #fffaee;
+}
+
+/* ── 브리핑 ── */
+.report-box {
+  background: #fff;
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  padding: 9px 11px;
+  margin-top: 10px;
+  text-align: left;
+}
+.rep-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  padding: 2px 0;
+}
+.rep-row b {
+  color: var(--ink);
+}
+.rep-row b.is-up {
+  color: var(--green-2);
+}
+.rep-row b.is-down {
+  color: var(--red);
+}
+.rep-warn {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--red);
+  font-weight: 800;
+}
+.rep-lines {
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--dim);
+  line-height: 1.4;
+  border-top: 1px dashed var(--line);
+  padding-top: 5px;
+}
+.brief-contract {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #1d3450, #2b4a6b);
+  color: #eaf3ff;
+  text-align: left;
+}
+.brief-contract .bc-ico {
+  font-size: 22px;
+}
+.brief-contract span {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.brief-contract b {
+  font-size: 12.5px;
+}
+.brief-contract em {
+  font-style: normal;
+  font-size: 10px;
+  color: #ffd76e;
+}
+.brief-upkeep {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 11px;
+  text-align: left;
+}
+.brief-upkeep.is-bad {
+  background: #fff1ec;
+  border: 1.5px solid #f3bda9;
+  color: #9c3a1e;
+  font-weight: 700;
+}
+.brief-upkeep.is-ok {
+  background: #edf7f1;
+  border: 1.5px solid #cbe7d8;
+  color: #2f7d5c;
+}
+.brief-tip {
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--dim);
+  line-height: 1.4;
+}
+
+/* ── 국가 정보·투자 보조 ── */
+.need-strip {
+  display: flex;
+  gap: 5px;
+  margin-top: 9px;
+}
+.need-item {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1.5px solid var(--line-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.need-item b {
+  font-weight: 900;
+}
+.need-item em {
+  font-style: normal;
+  font-size: 9.5px;
+  color: var(--muted);
+}
+.upkeep-mini {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1.5px solid var(--line-2);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.upkeep-mini span.is-short {
+  color: var(--red);
+  font-weight: 800;
+}
+.upkeep-mini em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--muted);
+}
+.star-gain {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  color: #8a5a12;
+  background: #fff3d9;
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-left: 4px;
+}
+.option.is-danger {
+  border-color: #f0bda9;
+  background: #fff6f2;
+}
+.option.is-danger .omain b {
+  color: #9c3a1e;
+}
+
+/* ── 지도 마커 보조 ── */
+.marker-contract {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  font-size: 10px;
+  line-height: 1;
+  background: #fff;
+  border-radius: 50%;
+  padding: 1px;
+  box-shadow: 0 1px 4px rgba(48, 68, 82, 0.3);
+}
+.marker-warn {
+  position: absolute;
+  bottom: -5px;
+  left: -5px;
+  min-width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #d97b52;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 13px;
+  text-align: center;
+}
+.marker.is-contract-lead .marker-dot {
+  box-shadow: 0 3px 8px rgba(48, 68, 82, 0.35), 0 0 0 2px #fff, 0 0 0 5px rgba(233, 194, 104, 0.5);
+}
+
+/* ── 결과 화면 보조 ── */
+.rank-row.is-first {
+  background: #fff6da;
+  border-color: #e9c268;
+}
+.rbreak {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.rbreak em {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.04);
+  border-radius: 999px;
+  padding: 0 5px;
+}
+
+/* ── 넓은 화면 ── */
+@media (min-width: 720px) {
+  .gx {
+    max-width: 980px;
+  }
+  .gx-actions .gact {
+    font-size: 12px;
+    padding: 8px 4px;
+  }
+  .gx-map-frame {
+    margin: 0 16px;
+  }
+  .gx-contract,
+  .gx-news,
+  .gx-upkeep {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+}
+
+/* ── 전황 패널 (계약 입찰 · 외교 피드) ── */
+.gx-intel {
+  flex: 1 1 auto;
+  min-height: 84px;
+  overflow-y: auto;
+  padding: 4px 12px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+.intel-card {
+  background: #fff;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 7px 9px;
+}
+.intel-card .ic-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.intel-card .ic-head b {
+  font-size: 11.5px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.intel-card .ic-head span {
+  color: var(--gold-2);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.ic-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ic-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.ic-row .ic-flag {
+  font-size: 11px;
+  line-height: 1;
+}
+.ic-row .ic-name {
+  width: 34px;
+  flex: 0 0 auto;
+  color: var(--ink-2);
+}
+.ic-row .ic-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: #eee6d4;
+  overflow: hidden;
+}
+.ic-row .ic-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #9bb3c9;
+  transition: width 0.3s ease;
+}
+.ic-row b {
+  width: 34px;
+  text-align: right;
+  font-size: 10px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.ic-row.is-me .ic-name {
+  color: var(--gold-2);
+  font-weight: 800;
+}
+.ic-row.is-me .ic-bar i {
+  background: var(--gold);
+}
+.ic-row.is-lead .ic-bar i {
+  background: linear-gradient(90deg, #dca94e, #c08f31);
+}
+.ic-row.is-lead b {
+  color: var(--gold-2);
+}
+.intel-feed {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1.5px solid var(--line-2);
+  border-radius: 12px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.intel-feed .if-head {
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--coral-2);
+  margin-bottom: 1px;
+}
+.if-row {
+  display: flex;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--ink-2);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.if-row.kind-betray,
+.if-row.kind-blockade,
+.if-row.kind-tariff {
+  color: #9c3a1e;
+}
+.if-row.kind-alliance,
+.if-row.kind-trade {
+  color: #2f7d5c;
+}
+.if-row.kind-contract {
+  color: #2c5c86;
+}
+
+/* ── 자잘한 수정 ── */
+.btn-nowrap {
+  white-space: nowrap;
+  font-size: 12.5px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.bid-controls input {
+  min-width: 0;
+}
+.mname {
+  white-space: nowrap;
+}
+.pb-row b.is-up {
+  color: var(--green-2);
+}
+.pb-row b.is-down {
+  color: var(--red);
+}
+
+.gx-offer-bar {
+  width: 100%;
+  margin-bottom: 5px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fff4e3, #ffe7c2);
+  border: 1.5px solid #efc98a;
+  color: #8a5a12;
+  font-size: 11px;
+  font-weight: 900;
+  animation: warnPulse 2.2s ease-in-out infinite;
 }

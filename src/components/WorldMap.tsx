@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
-import { relationOf, isAllied, relKey } from '../engine/game';
+import { contractLeader, isAllied, relKey, relationOf, upkeepLines } from '../engine/game';
 
 /**
  * 일러스트 배경(public/images/world-map.webp)과 벡터 좌표계를 맞춘 보정값.
@@ -176,6 +176,7 @@ export default function WorldMap({
     return pts;
   }, [markers]);
 
+  const lead = contractLeader(state);
   const stageOf = (p: Player) => {
     const lv = Math.max(p.industry, p.research);
     return lv >= 4 ? 3 : lv >= 3 ? 2 : 1;
@@ -268,11 +269,13 @@ export default function WorldMap({
           {laidOut.map((m) => {
             const def = country(m.player.country);
             const isMe = m.player.id === state.myId;
+            const isLead = lead?.id === m.player.id;
+            const lacking = upkeepLines(state, m.player).some((l) => l.short > 0);
             return (
               <button
                 key={m.player.id}
                 type="button"
-                className={`marker ${isMe ? 'is-me' : ''} ${selectedId === m.player.id ? 'is-selected' : ''}`}
+                className={`marker ${isMe ? 'is-me' : ''} ${selectedId === m.player.id ? 'is-selected' : ''} ${isLead ? 'is-contract-lead' : ''}`}
                 style={{
                   left: `${((m.x + m.ox) / 1000) * 100}%`,
                   top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,
@@ -281,19 +284,21 @@ export default function WorldMap({
                   ['--mdy' as string]: `${detailed ? (def.labelDy ?? 0) : 0}px`,
                 }}
                 onClick={() => onSelect?.(m.player.id)}
-                aria-label={`${def.name} ${m.player.prosperity}점`}
+                aria-label={`${def.name} 별 ${m.player.stars}`}
               >
                 <span className="marker-dot">
                   <span className="marker-flag">{def.flag}</span>
+                  {isLead && <span className="marker-contract">📜</span>}
+                  {lacking && <span className="marker-warn">!</span>}
                 </span>
                 {detailed ? (
                   <span className="marker-tag">
                     <b>{def.short}</b>
                     <em>{def.specialty}</em>
-                    <i>🏆 {m.player.prosperity}</i>
+                    <i>⭐ {m.player.stars}</i>
                   </span>
                 ) : (
-                  <span className="marker-score">{m.player.prosperity}</span>
+                  <span className="marker-score">⭐{m.player.stars}</span>
                 )}
               </button>
             );

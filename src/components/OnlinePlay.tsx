@@ -319,8 +319,10 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
 
 function OnlineBanner({ room, game }: { room: RoomData | null; seat: Seat | null; game: GameState }) {
   const [copied, setCopied] = useState(false);
-  const myTurn = game.activeId === game.myId;
-  const active = game.players.find((p) => p.id === game.activeId);
+  const humans = game.players.filter((p) => !p.isAI);
+  const doneCount = humans.filter((p) => p.done).length;
+  const me = game.players.find((p) => p.id === game.myId);
+  const myTurn = !me?.done;
   return (
     <div className="online-banner">
       <button
@@ -337,7 +339,7 @@ function OnlineBanner({ room, game }: { room: RoomData | null; seat: Seat | null
         방 {room?.code} · {copied ? '복사됨' : '탭하여 복사'}
       </button>
       <span className={`ob-turn ${myTurn ? 'is-mine' : ''}`}>
-        {myTurn ? '내 차례' : `${active ? country(active.country).short : ''} 차례`}
+        {myTurn ? '내 행동 차례' : `턴 종료함 · ${doneCount}/${humans.length} 완료`}
       </span>
       {game.phase === 'goal' && <span className="ob-goal">목표 선택</span>}
     </div>

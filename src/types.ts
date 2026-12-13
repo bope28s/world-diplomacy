@@ -5,7 +5,9 @@ export type CountryId =
 export type ResourceKey = 'money' | 'food' | 'energy' | 'tech';
 export type Resources = Record<ResourceKey, number>;
 
-export type AIStyle = 'trader' | 'hegemon' | 'pragmatist';
+/** AI(과 시뮬레이션) 전략 */
+export type Strategy = 'self' | 'trade' | 'contract' | 'grow' | 'attack' | 'balance';
+export type AIStyle = Strategy;
 
 export interface CountryDef {
   id: CountryId;
@@ -19,10 +21,14 @@ export interface CountryDef {
   specialty: string;
   tagline: string;
   blurb: string;
-  /** 라운드마다 들어오는 기본 생산 */
+  /** 라운드마다 들어오는 기본 생산 (일괄 +1 없음) */
   produce: Resources;
   /** 시작 자원 */
   start: Resources;
+  /** 결핍 자원 (화면 표시용) */
+  lacks: ResourceKey[];
+  /** 국가별 보정 — 국민 규모·산업 기반 */
+  mods?: { foodUpkeep?: number; energyUpkeep?: number; researchMoney?: number; industryMoney?: number };
   perks: string[];
   /** 지도 라벨을 겹치지 않게 밀어 주는 값(px) */
   labelDx?: number;
@@ -30,16 +36,22 @@ export interface CountryDef {
 }
 
 export interface PlayerStats {
-  /** 다른 나라에 원조한 횟수 */
   aid: number;
-  /** 맺은 동맹 수 */
   alliances: number;
-  /** 부과한 관세 횟수 */
   tariffs: number;
-  /** 해상 봉쇄 횟수 */
   blockades: number;
-  /** 성사시킨 무역 건수 */
   trades: number;
+  betrayals: number;
+  contracts: number;
+}
+
+/** 별 획득 내역 — 이 다섯 갈래가 전부다 */
+export interface StarBreak {
+  upkeep: number;
+  industry: number;
+  research: number;
+  contract: number;
+  goal: number;
 }
 
 export interface Player {
@@ -47,28 +59,41 @@ export interface Player {
   country: CountryId;
   name: string;
   isAI: boolean;
-  aiStyle: AIStyle;
+  strategy: Strategy;
   res: Resources;
+  /** 계약 입찰로 잠긴 자원 (res에서 이미 빠져 있음) */
+  locked: Resources;
   trust: number;
   industry: number;
   research: number;
   ap: number;
-  prosperity: number;
-  /** 라운드 시작 시 확정된 번영도(누적) */
-  banked: number;
+  stars: number;
+  starBreak: StarBreak;
   stats: PlayerStats;
   /** 지원 난이도(어린이·초보자) */
   support: boolean;
   /** 외교 참모 한 줄 추천 표시 */
   advisor: boolean;
-  /** 배정된 비밀 목표 후보 2장 */
   goals: string[];
-  /** 선택한 비밀 목표 */
   goal: string | null;
-  /** 사용한 해상 봉쇄 횟수(게임당 2회) */
+  /** 동시에 한 나라와만 동맹 */
+  allyId: string | null;
+  /** 배신 사용 여부(게임당 1회) */
+  betrayalUsed: boolean;
+  /** 이 라운드에 무료 보복 관세 1회 */
+  retaliateRound: number;
   blockadeCount: number;
-  /** 이 라운드까지 재봉쇄 면역 */
   blockadeImmuneUntil: number;
+  /** 이번 라운드 행동을 마쳤는가 */
+  done: boolean;
+  lastUpkeepOk?: boolean;
+}
+
+export interface StarEntry {
+  round: number;
+  source: keyof StarBreak;
+  delta: number;
+  note: string;
 }
 
 export interface Relation {
@@ -84,13 +109,14 @@ export interface Relation {
   trust: number;
   /** 같은 라운드에 무역 보너스를 이미 받은 라운드 */
   lastBonusRound: number;
-  /** 관세를 부과한 쪽(방향 표시) */
+  /** 관세를 부과한 쪽 */
   tariffBy?: string;
-  /** 봉쇄를 건 쪽(방향 표시) */
+  /** 봉쇄를 건 쪽 */
   blockadeBy?: string;
 }
 
-export type LogKind = 'info' | 'trade' | 'alliance' | 'tariff' | 'blockade' | 'event' | 'invest' | 'result';
+export type LogKind =
+  | 'info' | 'trade' | 'alliance' | 'tariff' | 'blockade' | 'event' | 'invest' | 'result' | 'star' | 'contract' | 'betray';
 
 export interface LogEntry {
   round: number;
@@ -98,8 +124,14 @@ export interface LogEntry {
   text: string;
 }
 
+export interface NewsItem {
+  id: string;
+  round: number;
+  text: string;
+  tone: 'good' | 'bad' | 'warn' | 'plain';
+}
+
 export interface MarketPrice {
-  /** 시세 배율(1.0 = 기준가) */
   money: number;
   food: number;
   energy: number;
@@ -113,13 +145,12 @@ export interface GlobalEvent {
   detail: string;
   /** 위기 이벤트 — 원조가 특별한 효과를 낸다 */
   crisis?: boolean;
-  /** 라운드 한정 시세·생산 보정 */
   price?: Partial<MarketPrice>;
   produce?: Partial<Record<ResourceKey, number>>;
   trust?: number;
 }
 
-export type Phase = 'goal' | 'action' | 'summit' | 'emergency' | 'roundEnd' | 'finished';
+export type Phase = 'goal' | 'action' | 'summit' | 'emergency' | 'finished';
 
 export type SummitChoice = 'free' | 'protect';
 
@@ -134,23 +165,50 @@ export interface EmergencyState {
   resolved: boolean | null;
 }
 
-export interface Forecast {
-  resource: ResourceKey;
-  direction: 'up' | 'down';
-  forRound: number;
-}
-
 export interface Proposal {
   id: string;
   fromId: string;
   toId: string;
   kind: 'trade' | 'alliance';
-  /** 상대가 내놓는 자원 */
+  /** 제안자가 내놓는 자원 */
   give: Partial<Resources>;
-  /** 상대가 받는 자원 */
+  /** 제안자가 받는 자원 */
   want: Partial<Resources>;
   round: number;
   note: string;
+  /** 최초 제안국 — 무역 성사 시 AP를 내는 쪽 */
+  originId: string;
+  /** 최초 제안국의 AP를 이미 냈는가 */
+  feePaid: boolean;
+  /** 역제안 횟수 (2회까지만) */
+  chain: number;
+  /** 역제안인가 */
+  counter?: boolean;
+}
+
+/** 매 라운드 열리는 국제 특별 계약 */
+export interface ContractState {
+  id: string;
+  round: number;
+  title: string;
+  icon: string;
+  resource: ResourceKey;
+  reward: number;
+  detail: string;
+  bids: Record<string, number>;
+}
+
+export interface RoundReport {
+  round: number;
+  upkeep: Record<string, boolean>;
+  upkeepNeed: Record<string, Resources>;
+  contractWinnerId: string | null;
+  contractTitle: string;
+  contractIcon: string;
+  contractReward: number;
+  starDelta: Record<string, number>;
+  /** 그 라운드에 일어난 주요 사건 (전원 공통) */
+  lines: string[];
 }
 
 export interface GameState {
@@ -165,25 +223,28 @@ export interface GameState {
   /** 나(사람) 플레이어 */
   myId: string;
   log: LogEntry[];
+  news: NewsItem[];
+  starLog: StarEntry[];
   event: GlobalEvent | null;
   prices: MarketPrice;
   proposals: Proposal[];
+  contract: ContractState | null;
   winnerId: string | null;
   startedAt: number;
   /** 세계 안정도 0~100 */
   stability: number;
   /** 5라운드 세계 정상회담 */
   summit: SummitState | null;
+  summitDone: boolean;
   /** 정상회담 결정이 이후 라운드에 미치는 효과 */
   tradeRegime: SummitChoice | null;
   /** 긴급 정상회담(게임당 1회) */
   emergency: EmergencyState | null;
   emergencyUsed: boolean;
-  /** 다음 라운드 경제 예보 */
-  forecast: Forecast | null;
-  forecastHit?: boolean;
   /** 세계 경제 붕괴(전원 패배) */
   collapsed: boolean;
   /** 최종 목표 달성 여부 */
   goalResults?: Record<string, boolean>;
+  /** 지난 라운드 정산 요약 */
+  roundReport: RoundReport | null;
 }

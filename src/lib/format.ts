@@ -5,9 +5,12 @@ export function fmt(n: number): string {
 }
 
 export const STYLE_LABEL: Record<AIStyle, string> = {
-  trader: '상인형',
-  hegemon: '패권형',
-  pragmatist: '실리형',
+  trade: '무역형',
+  attack: '공격형',
+  balance: '균형형',
+  contract: '계약형',
+  grow: '성장형',
+  self: '자급자족형',
 };
 
 export const RES_ORDER: ResourceKey[] = ['money', 'food', 'energy', 'tech'];

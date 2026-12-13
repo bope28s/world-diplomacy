@@ -75,7 +75,10 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           작은 <span>지구</span>
         </h1>
         <p className="hero-sub">세계 외교 대전</p>
-        <p>7개국 중 4개국이 겨루는 10라운드 무역·외교 대전. 군사전 없이 경제와 외교로만 승부합니다.</p>
+        <p>
+          자원은 모자라고, 매 라운드 국제 계약 하나가 걸려 있습니다. 10라운드 뒤 <b>성장 별(⭐)</b>이 가장 많은 나라가
+          이깁니다 — 무역으로 살아남고, 계약으로 판을 뒤집으세요.
+        </p>
       </header>
 
       <div className="hero-map" aria-hidden>
@@ -242,7 +245,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
 
       <div className="home-foot">
         <span>
-          {RULES.maxRounds}라운드 · {RULES.apPerTurn}AP · 7개국 중 4개국
+          {RULES.maxRounds}라운드 · {RULES.apPerTurn}AP · ⭐ 승부 · 7개국 중 4개국
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
@@ -265,29 +268,33 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           </div>
           <ul className="rules-list">
             <li>
-              <b>자원</b> — 💰자금 · 🌾식량 · ⚡에너지 · 🔬기술. 🤝신뢰도는 협상의 밑천, 🏆번영도는 승리 점수.
+              <b>승리 = 성장 별(⭐)</b> — 별이 오르는 길은 다섯 가지뿐입니다. ① 유지비 충족 +1 (부족 −1) ② 산업
+              레벨업 +2 ③ 기술 레벨업 +2 ④ 국제 계약 수주 +3~5 ⑤ 비밀 목표 +5.
             </li>
             <li>
-              <b>행동력 2AP</b> — 내 차례에 두 번 행동합니다. 국내 투자·외교·원조 모두 1AP.
+              <b>자원은 모자랍니다</b> — 나라마다 특화 생산만 있고, 매 라운드 <b>라운드가 끝날 때</b> 식량 2~3 ·
+              에너지 1~2 · 기술 1을 국민에게 써야 합니다. 부족하면 ⭐-1. 그래서 무역이 필요합니다.
             </li>
             <li>
-              <b>국내 투자</b> — 산업 Lv↑(생산 증가), 기술 연구 Lv↑(기술·번영도), 시장 매매(변동 시세).
+              <b>행동력 3AP</b> — 무역 제안은 0AP(성사될 때 최초 제안국만 1AP), 계약 입찰 참여 1AP(수정은 0AP),
+              투자·연구·시장·동맹·관세·원조 1AP, 해상 봉쇄 2AP.
             </li>
             <li>
-              <b>외교</b> — 무역(수량 흥정·항로 개설), 동맹(3라운드·관세 면제·공동 방어), 관세, 해상 봉쇄.
+              <b>국제 특별 계약</b> — 라운드마다 1건. 가장 많이 입찰한 1개국만 수주하고, 탈락국은 전량 환불. 단
+              입찰한 자원은 라운드가 끝날 때까지 잠겨 유지비에 쓸 수 없습니다.
             </li>
             <li>
-              <b>세계 안정도</b> — 관세·봉쇄를 남발하면 떨어지고, 동맹·무역·원조로 오릅니다. 35 이하 세계 불황(전원 감점),
-              80 이상 세계 호황(전원 가점).
+              <b>협상과 배신</b> — AI는 거절만 하지 않고 "기술 1개 더 얹으면 수락" 식으로 역제안합니다. 동맹은 한
+              나라와만 가능하고, 배신하면 자금을 약탈하는 대신 신뢰도 −30 · 안정도 −8, 상대에게 다음 라운드 무료
+              보복 관세가 생깁니다(게임당 1회).
             </li>
             <li>
-              <b>위기 원조</b> — 오일 쇼크·기근 같은 위기 라운드에 자원을 나눠 주면 신뢰도와 안정도가 크게 오릅니다.
+              <b>세계 안정도</b> — 관세·봉쇄 남발로 떨어지고 동맹·무역·원조로 오릅니다. 5라운드 정상회담에서
+              자유무역/보호무역을 정합니다.
             </li>
             <li>
-              <b>5라운드 정상회담</b> — 전체 투표로 자유무역(무역 수익↑)과 보호무역(관세 효과↑)을 정합니다.
-            </li>
-            <li>
-              <b>칭호</b> — 종합 우승 외에 경제왕·외교왕·기술왕을 뽑습니다.
+              <b>지원 모드(초보·어린이)</b> — 시작 자금 130% · 투자비 80% · 매 라운드 식량 +1, 그리고 참모의 한 줄
+              조언이 붙습니다.
             </li>
           </ul>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => setHelp(false)}>

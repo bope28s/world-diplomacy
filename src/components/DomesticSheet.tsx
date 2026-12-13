@@ -7,8 +7,10 @@ import {
   isAllied,
   marketBuyPrice,
   marketSellPrice,
+  needOf,
   relationOf,
   researchCost,
+  upkeepLines,
   type Action,
 } from '../engine/game';
 import Modal from './Modal';
@@ -33,21 +35,36 @@ export default function DomesticSheet({ state, me, onAction, onClose }: Props) {
   const rnd = researchCost(me, state);
   const buyPrice = marketBuyPrice(state, res);
   const sellPrice = marketSellPrice(state, res);
-  const disabled = me.ap <= 0;
+  const disabled = me.ap <= 0 || me.done;
+  const need = needOf(me);
+  const lines = upkeepLines(state, me);
 
   return (
     <Modal onClose={onClose} center={false} title="국내 투자">
       <div className="sheet-grip" />
       <div className="sheet-head">
         <div>
-          <h3>국내 투자</h3>
+          <h3>국내 투자 · 시장</h3>
           <p>
-            남은 행동력 <b>{me.ap}</b> / {RULES.apPerTurn} · 행동마다 1AP
+            남은 행동력 <b>{me.ap}</b> / {RULES.apPerTurn} · 행동마다 1AP · 유지비 {RESOURCE_LABEL.food.icon}
+            {need.food} {RESOURCE_LABEL.energy.icon}
+            {need.energy} {RESOURCE_LABEL.tech.icon}
+            {need.tech}
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
         </button>
+      </div>
+
+      <div className="upkeep-mini">
+        {lines.map((l) => (
+          <span key={l.key} className={l.short > 0 ? 'is-short' : ''}>
+            {RESOURCE_LABEL[l.key].icon} {l.have}/{l.need}
+            {l.short > 0 ? ` (−${l.short})` : ''}
+          </span>
+        ))}
+        <em>{lines.some((l) => l.short > 0) ? '⚠️ 이대로면 ⭐-1' : '✅ 유지비 확보'}</em>
       </div>
 
       <div className="tabs">
@@ -72,8 +89,12 @@ export default function DomesticSheet({ state, me, onAction, onClose }: Props) {
           >
             <span className="oico">🏭</span>
             <span className="omain">
-              <b>산업 투자 · Lv.{me.industry}</b>
-              <span>라운드마다 💰+{me.industry} 생산 · 최대 Lv.{RULES.industry.max}</span>
+              <b>
+                산업 투자 · Lv.{me.industry} → {Math.min(RULES.industry.max, me.industry + 1)} <em className="star-gain">⭐+2</em>
+              </b>
+              <span>
+                자금 생산 +1 · 단 유지비 {me.industry + 1 >= RULES.upkeep.industryStepAt ? '식량·에너지 +1' : '그대로'}
+              </span>
             </span>
             <span className="ocost">
               💰{ind.money} · 🔬{ind.tech}
@@ -90,16 +111,16 @@ export default function DomesticSheet({ state, me, onAction, onClose }: Props) {
           >
             <span className="oico">🔬</span>
             <span className="omain">
-              <b>기술 연구 · Lv.{me.research}</b>
-              <span>라운드마다 🔬+{me.research} · 번영도 보너스</span>
+              <b>
+                기술 연구 · Lv.{me.research} → {Math.min(RULES.research.max, me.research + 1)} <em className="star-gain">⭐+2</em>
+              </b>
+              <span>기술 생산 +1 · 계약·유지비에 쓰이는 기술이 늘어납니다</span>
             </span>
             <span className="ocost">
-              💰{rnd.money} · ⚡{rnd.energy}
+              💰{rnd.money} · 🔬{rnd.tech}
             </span>
           </button>
-          <p className="tiny-note">
-            산업은 자금·식량·에너지 생산을, 연구는 기술 생산과 번영도를 올립니다.
-          </p>
+          <p className="tiny-note">산업은 자금 생산을 늘리지만 Lv.{RULES.upkeep.industryStepAt}부터 식량·에너지 유지비가 1씩 늘어납니다.</p>
         </>
       ) : (
         <>
@@ -146,6 +167,10 @@ export default function DomesticSheet({ state, me, onAction, onClose }: Props) {
             </div>
           </div>
 
+          {res === 'tech' && (
+            <p className="crisis-note">🔬 기술은 시장에서 비쌉니다(마크업 높음). 나라끼리 협상하는 게 훨씬 이득입니다.</p>
+          )}
+
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               type="button"
@@ -157,7 +182,7 @@ export default function DomesticSheet({ state, me, onAction, onClose }: Props) {
                 onAction({ type: 'market', resource: res, qty, side: 'buy' });
               }}
             >
-              매수
+              매수 · 1AP
             </button>
             <button
               type="button"
@@ -169,7 +194,7 @@ export default function DomesticSheet({ state, me, onAction, onClose }: Props) {
                 onAction({ type: 'market', resource: res, qty, side: 'sell' });
               }}
             >
-              매도
+              매도 · 1AP
             </button>
           </div>
         </>
@@ -184,7 +209,7 @@ export function RelationBadges({ state, a, b }: { state: GameState; a: string; b
   const blocked = rel.blockedUntil >= state.round;
   const items: { key: string; text: string; cls: string }[] = [];
   if (allied) items.push({ key: 'al', text: '🤝 동맹', cls: 'bd-al' });
-  if (rel.trade) items.push({ key: 'tr', text: `🔁 무역${rel.tariff ? ` (관세 ${rel.tariff})` : ''}`, cls: 'bd-tr' });
+  if (rel.trade) items.push({ key: 'tr', text: `🔁 무역 항로${rel.tariff ? ` (관세 ${rel.tariff})` : ''}`, cls: 'bd-tr' });
   if (rel.tariff && !rel.trade) items.push({ key: 'tf', text: `🧾 관세 ${rel.tariff}`, cls: 'bd-tf' });
   if (blocked) items.push({ key: 'bl', text: '🚫 봉쇄', cls: 'bd-bl' });
   if (!items.length) items.push({ key: 'none', text: '관계 없음', cls: 'bd-none' });
