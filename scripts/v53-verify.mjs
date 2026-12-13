@@ -20,18 +20,21 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
-const server = http.createServer((req, res) => {
-  const url = (req.url ?? '/').split('?')[0];
-  let file = path.join(ROOT, url === '/' ? 'index.html' : url);
-  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(ROOT, 'index.html');
-  const ext = path.extname(file);
-  res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
-});
-await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
-const URL = `http://127.0.0.1:${PORT}/`;
+const LIVE = process.env.WD_LIVE === '1';
+const server = LIVE
+  ? null
+  : http.createServer((req, res) => {
+    const url = (req.url ?? '/').split('?')[0];
+    let file = path.join(ROOT, url === '/' ? 'index.html' : url);
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(ROOT, 'index.html');
+    const ext = path.extname(file);
+      res.writeHead(200, { 'Content-Type': MIME[ext] ?? 'application/octet-stream' });
+      fs.createReadStream(file).pipe(res);
+    });
+if (server) await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+const URL = LIVE ? process.env.WD_URL ?? 'https://world-diplomacy.vercel.app/' : `http://127.0.0.1:${PORT}/`;
 
-const OUT = 'screens/v53';
+const OUT = process.env.WD_OUT ?? (LIVE ? 'screens/v53-live' : 'screens/v53');
 fs.mkdirSync(OUT, { recursive: true });
 const errors = [];
 const browser = await chromium.launch({
@@ -84,6 +87,18 @@ const dismissBidResult = async () => {
     await wait(300);
   }
 };
+// AI가 협상 창을 띄웠으면 거절하고 계속 진행
+const clearDeal = async () => {
+  if (await p.locator('.overlay[aria-label*="협상"]').count()) {
+    await shot('11b-deal-during-play');
+    const rej = p.locator('.overlay[aria-label*="협상"] .btn-quiet', { hasText: '거절' });
+    if (await rej.count()) await rej.first().click().catch(() => {});
+    else await p.locator('.overlay[aria-label*="협상"] .btn-primary').first().click().catch(() => {});
+    await wait(450);
+    return true;
+  }
+  return false;
+};
 
 await p.goto(URL, { waitUntil: 'networkidle' });
 await p.evaluate(() => localStorage.clear());
@@ -103,10 +118,12 @@ await wait(600);
 await p.locator('.goal-card').first().click();
 await wait(1800);
 await shot('03-play');
+await clearDeal();
 
 // ── (1) AI에게 제안 → 역제안 확인 창(즉시 협상)
 let gotDeal = false;
-for (let attempt = 0; attempt < 3 && !gotDeal; attempt += 1) {
+for (let attempt = 0; attempt < 4 && !gotDeal; attempt += 1) {
+  if (await clearDeal()) continue;
   const s = await state();
   if (!s || s.activeId !== s.myId) {
     await wait(300);
@@ -231,9 +248,8 @@ while (guard < 220) {
   if (await p.locator('.result').count()) break;
   await dismissBidResult();
   // 협상 창이 뜨면 거절하고 진행
-  if (await p.locator('.overlay .modal .btn-quiet', { hasText: '거절' }).count()) {
-    await p.locator('.overlay .modal .btn-quiet', { hasText: '거절' }).first().click();
-    await wait(400);
+  if (await p.locator('.overlay[aria-label*="협상"]').count()) {
+    await clearDeal();
     continue;
   }
   const s = await state();
@@ -251,6 +267,7 @@ while (guard < 220) {
     await wait(200);
     continue;
   }
+  await clearDeal();
   const c = s.contract;
   const me = s.players.find((x) => x.id === s.myId);
   const canBid = c && c.round === s.round && !c.submitted.includes(s.myId) && me.res[c.resource] >= c.minBid;
@@ -303,5 +320,5 @@ console.log('규칙 도움말에 새 유지비 포함 =', /6~10R/.test(rulesText
 console.log('콘솔 오류', errors.length, errors.slice(0, 6));
 
 await browser.close();
-server.close();
+server?.close();
 if (!finished) process.exit(1);

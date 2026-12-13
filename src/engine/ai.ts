@@ -293,7 +293,8 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
           !o.allyId &&
           relationOf(state, ai.id, o.id).score > -2 &&
           relationOf(state, ai.id, o.id).noAllyUntil < state.round &&
-          o.noAllyUntil < state.round,
+          o.noAllyUntil < state.round &&
+          !ai.rejectedOffers.some((r) => r.key === `ally:${o.id}` && state.round - r.round <= 1),
       )
       .sort((a, b) => {
         const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);

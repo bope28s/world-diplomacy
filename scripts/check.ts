@@ -887,6 +887,17 @@ function run(s: GameState, a: Action, id = s.myId) {
     eq(playerOf(c.state, 'me').res.money, 25, '역제안 자금 지급');
   }
 
+  // 동맹 제안 거절 — AI는 같은 상대에게 곧바로 다시 제안하지 않는다
+  const g4 = base(62);
+  const ai4 = g4.players[1];
+  g4.pendingDeal = { fromId: ai4.id, toId: 'me', kind: 'alliance', give: {}, want: {}, chain: 0, note: '', counterLeft: 0 };
+  const rejAlliance = run(g4, { type: 'dealReject' }, 'me');
+  ok(rejAlliance.ok, '동맹 제안 거절', rejAlliance.message);
+  ok(
+    playerOf(rejAlliance.state, ai4.id).rejectedOffers.some((r) => r.key === 'ally:me'),
+    'AI가 동맹 거절을 기억(반복 제안 방지)',
+  );
+
   // 동맹 제안 즉시 수락 — 첫 동맹 ⭐+1
   const g3 = base(55);
   const ai3 = g3.players[1];

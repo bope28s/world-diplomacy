@@ -1334,7 +1334,11 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       s.pendingDeal = null;
       const rel = relationOf(s, from.id, actor.id);
       rel.score = Math.max(-6, rel.score - 1);
-      if (from.isAI) from.rejectedOffers.push({ key: offerKey(from.id, d.give, d.want), round: s.round });
+      // 거절당한 제안은 기억한다 — 같은 무역 조건·같은 상대 동맹 제안을 곧바로 반복하지 않는다
+      if (from.isAI) {
+        const key = d.kind === 'alliance' ? `ally:${actor.id}` : offerKey(from.id, d.give, d.want);
+        from.rejectedOffers.push({ key, round: s.round });
+      }
       log(s, 'trade', `${actor.name}이(가) ${from.name}의 ${d.kind === 'trade' ? '무역' : '동맹'} 제안을 거절했습니다.`);
       news(
         s,
