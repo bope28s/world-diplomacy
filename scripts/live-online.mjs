@@ -101,9 +101,22 @@ for (let i = 0; i < 24; i += 1) {
   const p = aMine ? A : B;
   const other = aMine ? B : A;
   const name = aMine ? 'A' : 'B';
-  await p.locator('.bt-pass').click();
+  let didDev = false;
+  if (turns === 0) {
+    const dev = p.locator('.bact', { hasText: '발전' }).first();
+    if (!(await dev.isDisabled())) {
+      await dev.click();
+      await wait(p, 500);
+      const go = p.locator('.sheet-cta .btn-primary');
+      if ((await go.count()) && (await go.isEnabled())) {
+        await go.click();
+        didDev = true;
+      }
+    }
+  }
+  if (!didDev) await p.locator('.bt-pass').click();
   turns += 1;
-  console.log(`${name} 패스 (${turns})`);
+  console.log(`${name} ${didDev ? '발전' : '패스'} (${turns})`);
   await wait(p, 900);
   const ra = await roundOf(A);
   const rb = await roundOf(B);
@@ -124,6 +137,11 @@ for (let i = 0; i < 24; i += 1) {
   }
   if (seen) sawOtherTurn = true;
   else console.log('오류: 다음 차례 동기화 안 됨', name);
+  if (didDev) {
+    const card = await B.locator('.bc', { hasText: '한국' }).first().innerText().catch(() => '');
+    console.log('B가 본 A 카드:', card.replace(/\n/g, ' '));
+    if (!/⭐2|Lv2/.test(card)) console.log('오류: 발전 결과가 상대 기기에 동기화되지 않음');
+  }
 }
 
 const fa = await roundOf(A);
