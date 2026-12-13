@@ -652,12 +652,11 @@ button {
 }
 
 .map-zone {
-  flex: 1;
-  min-height: 0;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 2px 0;
+  justify-content: flex-start;
+  padding: 6px 0 2px;
 }
 .map-tools {
   display: flex;
@@ -731,7 +730,7 @@ button {
 .players-strip {
   display: flex;
   gap: 6px;
-  padding: 5px 14px 4px;
+  padding: 12px 14px 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -786,7 +785,7 @@ button {
 }
 
 .bottom-panel {
-  margin: 0 12px 6px;
+  margin: auto 12px 6px;
   padding: 9px 10px 2px;
   border-radius: 18px;
   background: var(--card);
