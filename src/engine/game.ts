@@ -20,7 +20,7 @@ import { CONTRACT_POOL } from '../data/contracts';
 import { country, DEFAULT_POOL } from '../data/countries';
 import { EVENT_POOL } from '../data/events';
 import { GOALS, goalDef, type GoalId } from '../data/goals';
-import { RULES, RES_ORDER, devStarReward, isBidRound, isEventRound, nextBidRound, upkeepForRound } from '../data/rules';
+import { RULES, RES_ORDER, allianceBonusFor, betrayCapFor, devStarReward, isBidRound, isEventRound, nextBidRound, upkeepForRound } from '../data/rules';
 import { mulberry32, shuffle } from './rng';
 import { aiAllianceVerdict, aiTradeVerdict, chooseAIAction } from './ai';
 
@@ -162,6 +162,8 @@ export function devCost(state: GameState, p: Player): DevCost {
 export function marketBuyPrice(state: GameState, p: Player, r: ResourceKey): number {
   if (r === 'money') return 1;
   let price = RULES.market.buy[r as 'food' | 'energy' | 'tech'] + (state.event?.buyMod?.[r] ?? 0);
+  // AU: 국제시장 에너지 구매 −1 자금 (⚡5→4)
+  if (p.country === 'AU' && r === 'energy') price -= 1;
   if (p.country === 'US') price -= 1;
   return Math.max(1, Math.round(price));
 }
@@ -212,10 +214,13 @@ export function productionOf(state: GameState, p: Player): Resources {
   const out: Resources = { ...def.produce };
   for (const k of RES_KEYS) out[k] += p.prodBonus[k];
 
-  // 동맹: 결성 다음 라운드부터 상대 특화 자원 +1
+  // 동맹: 결성 다음 라운드부터 상대 특화 자원 — 자금 특화는 +3, 나머지는 +1
   if (p.allyId && state.round > p.allySince) {
     const ally = state.players.find((x) => x.id === p.allyId);
-    if (ally) out[country(ally.country).specialty] += RULES.alliance.productionBonus;
+    if (ally) {
+      const spec = country(ally.country).specialty;
+      out[spec] += allianceBonusFor(spec);
+    }
   }
 
   if (state.event) {
@@ -1098,7 +1103,14 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
           return { ok: true, state: s, message: `${target.name} 거절 — 이번 턴은 소모됩니다.`, major: true };
         }
         formAlliance(s, actor, target);
-        return { ok: true, state: s, message: `${target.name}와(과) 영구 동맹! 즉시 특화 +1씩`, major: true };
+        const sb = country(target.country).specialty;
+        const sa = country(actor.country).specialty;
+        return {
+          ok: true,
+          state: s,
+          message: `${target.name}와(과) 영구 동맹! 즉시 ${RES_NAME[sb]} +${allianceBonusFor(sb)} · ${RES_NAME[sa]} +${allianceBonusFor(sa)}`,
+          major: true,
+        };
       }
 
       // 동맹도 사람 상대에게는 그 자리에서 수락/거절 협상 창으로 — 편지함에 쌓지 않는다
@@ -1147,7 +1159,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (s.round >= s.maxRounds) return fail(s, '마지막 라운드에는 배신할 수 없습니다.');
 
       const spec = country(target.country).specialty;
-      const steal = Math.min(RULES.betray.plunder, Math.max(0, target.res[spec]));
+      const steal = Math.min(betrayCapFor(spec), Math.max(0, target.res[spec]));
       if (steal > 0) {
         target.res[spec] -= steal;
         actor.res[spec] += steal;
@@ -1485,11 +1497,13 @@ function formAlliance(s: GameState, a: Player, b: Player) {
   rel.score = Math.min(6, rel.score + 3);
   rel.noAllyUntil = 0;
 
-  // 체결 즉시 서로 상대 특화 자원 +1 (다음 라운드부터 매 라운드 +1은 생산에서)
+  // 체결 즉시 서로 상대 특화 자원 — 자금 특화는 +3, 나머지는 +1 (다음 라운드부터 매 라운드도 같은 값)
   const sa = country(a.country).specialty;
   const sb = country(b.country).specialty;
-  a.res[sb] += RULES.alliance.instantBonus;
-  b.res[sa] += RULES.alliance.instantBonus;
+  const gainA = allianceBonusFor(sb);
+  const gainB = allianceBonusFor(sa);
+  a.res[sb] += gainA;
+  b.res[sa] += gainB;
 
   // 게임 첫 동맹 — 양국 ⭐+1 (나라마다 게임당 1회)
   let starNote = '';
@@ -1504,12 +1518,12 @@ function formAlliance(s: GameState, a: Player, b: Player) {
   log(
     s,
     'alliance',
-    `${a.name} 🤝 ${b.name} 영구 동맹 — 즉시 ${RES_NAME[sa]}·${RES_NAME[sb]} +${RULES.alliance.instantBonus}${starNote}`,
+    `${a.name} 🤝 ${b.name} 영구 동맹 — 즉시 ${RES_NAME[sb]} +${gainA}·${RES_NAME[sa]} +${gainB}${starNote}`,
   );
   news(
     s,
     '🤝',
-    `${country(a.country).flag}${country(a.country).short} 🤝 ${country(b.country).flag}${country(b.country).short} 동맹 — 즉시 특화 +1씩${starNote}`,
+    `${country(a.country).flag}${country(a.country).short} 🤝 ${country(b.country).flag}${country(b.country).short} 동맹 — 즉시 ${RES_NAME[sb]} +${gainA} · ${RES_NAME[sa]} +${gainB}${starNote}`,
     'good',
     undefined,
     2,

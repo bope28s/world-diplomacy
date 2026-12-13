@@ -81,7 +81,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
       <section>
         <div className="section-head">
           <h2>내 나라 선택</h2>
-          <span className="hint">후보 7개국 · 고유 능력 1개</span>
+          <span className="hint">후보 {DEFAULT_POOL.length}개국 · 고유 능력 1개</span>
         </div>
         <div className="country-grid">
           {DEFAULT_POOL.map((id) => {
@@ -217,7 +217,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
 
       <div className="home-foot">
         <span>
-          {RULES.maxRounds}라운드 · 1턴 1행동 · ⭐{RULES.targetStars} 승리 · 7개국 중 4개국
+          {RULES.maxRounds}라운드 · 1턴 1행동 · ⭐{RULES.targetStars} 승리 · {DEFAULT_POOL.length}개국 중 {MATCH_SIZE}개국
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
@@ -267,13 +267,14 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
               동시 공개, 최다 제출국만 ⭐+3과 자원 소비, 나머지는 반환. 최소 🌾4 ⚡4 🔬4 💰8.
             </li>
             <li>
-              <b>🌐 동맹·배신</b> — 동시에 1개국, <b>배신·해제 전까지 영구</b>. 체결 즉시 <b>서로 상대 특화 자원 +1</b>,
-              <b>첫 동맹은 양국 ⭐+1</b>(게임당 1회), 다음 라운드부터 매 라운드 상대 특화 +1. 누구에게든 제안하면 즉시 협상 창으로
-              수락/거절을 받습니다.
-              <b>배신</b>은 게임 중 횟수 제한이 없고 상대 특화 최대 <b>4개</b> 탈취 후 적대 😠, 2라운드 그 나라와 재동맹 금지
-              (다른 나라와는 가능). <b>1번째 배신은 감점 없음, 2번째부터 매번 ⭐−1</b>. 피해국은 자기 다음 차례에 1턴을 써서
-              보복하면(자원 되찾기 없음) 다음 라운드 배신국 특화 생산 −2 · <b>2라운드 전 세계 동맹 금지</b>로 외교 고립시킵니다.
-              평화 해제는 탈취 없이 1턴. <b>마지막(10) 라운드에는 배신할 수 없습니다.</b>
+              <b>🌍 동맹·배신</b> — 동시에 1개국, <b>배신·해제 전까지 영구</b>. 체결 즉시 <b>서로 상대 특화 자원 +1</b>
+              (<b>자금 특화인 미국·중국은 +3</b>), <b>첫 동맹은 양국 ⭐+1</b>(게임당 1회), 다음 라운드부터 매 라운드 상대 특화
+              +1(자금 특화 +3). 누구에게든 제안하면 즉시 협상 창으로 수락/거절을 받습니다.
+              <b>배신</b>은 게임 중 횟수 제한이 없고 상대 특화를 상한까지 탈취(💰자금 <b>8</b> · 🌾식량 <b>4</b> · ⚡에너지{' '}
+              <b>4</b> · 🔬기술 <b>3</b>)한 뒤 적대 😠, 2라운드 그 나라와 재동맹 금지(다른 나라와는 가능).{' '}
+              <b>1번째 배신은 감점 없음, 2번째부터 매번 ⭐−1</b>. 피해국은 자기 다음 차례에 1턴을 써서 보복하면(자원 되찾기
+              없음) 다음 라운드 배신국 특화 생산 −2 · <b>2라운드 전 세계 동맹 금지</b>로 외교 고립시킵니다. 평화 해제는 탈취
+              없이 1턴. <b>마지막(10) 라운드에는 배신할 수 없습니다.</b>
             </li>
             <li>
               <b>유지비</b> — 라운드 종료 때 <b>1~5R 🌾 식량 2</b>, <b>6~10R 🌾 식량 2 + 💰 자금 2</b>. 하나라도 부족하면

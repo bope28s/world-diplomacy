@@ -1,5 +1,5 @@
 import type { Action, GameState, Player, ResourceKey, Resources, Strategy } from '../types';
-import { RULES, RES_ORDER, devStarReward, upkeepForRound } from '../data/rules';
+import { RULES, RES_ORDER, allianceBonusFor, betrayCapFor, devStarReward, upkeepForRound } from '../data/rules';
 import { country } from '../data/countries';
 import {
   bidOpen,
@@ -284,8 +284,8 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
-  /* 7) 동맹 — 영구, 체결 즉시 상대 특화 +1 · 다음 라운드부터 매 라운드 +1 · 첫 동맹 ⭐+1.
-        1라운드부터 남은 라운드 생산 이익을 계산해 적극적으로 맺는다 */
+  /* 7) 동맹 — 영구, 체결 즉시 상대 특화(자금 3·나머지 1) · 다음 라운드부터 매 라운드 같은 값 · 첫 동맹 ⭐+1.
+        1라운드부터 남은 라운드 생산 이익을 계산해 적극적으로 맺는다. 자금 특화(미국·중국) 동맹은 3배 가치 */
   if (!ai.allyId && ai.noAllyUntil < state.round && state.round <= state.maxRounds - 1) {
     const partner = others(state, ai.id)
       .filter(
@@ -298,15 +298,18 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       )
       .sort((a, b) => {
         const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
-        return lead(a) - lead(b) || b.res[country(a.country).specialty] - a.res[country(b.country).specialty];
+        const allyValue = (x: Player) => allianceBonusFor(country(x.country).specialty);
+        return lead(a) - lead(b) || allyValue(b) - allyValue(a) || b.res[country(a.country).specialty] - a.res[country(b.country).specialty];
       })[0];
     if (partner && (!partner.isAI || aiAllianceVerdict(state, partner, ai))) {
       const leftRounds = Math.max(0, state.maxRounds - state.round);
       const firstStar = ai.firstAllianceDone ? 0 : RULES.alliance.firstStar;
       const specNeed = ai.res[country(partner.country).specialty] < 3 ? 0.4 : 0;
+      const spec = country(partner.country).specialty;
+      const gain = allianceBonusFor(spec);
       cands.push({
         score:
-          (1.48 + Math.min(5, leftRounds) * 0.21 + firstStar * 0.9 + specNeed) * style.alliance +
+          (1.48 + Math.min(5, leftRounds) * 0.21 + (gain - 1) * 0.5 + firstStar * 0.9 + specNeed) * style.alliance +
           (state.round === 1 ? 0.25 : 0),
         action: { type: 'allianceOffer', target: partner.id },
       });
@@ -321,11 +324,13 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
-  /* 9) 배신 — 동맹국 특화 최대 4개 탈취. 횟수 제한 없이 가능하지만 2번째부터 ⭐−1 */
+  /* 9) 배신 — 동맹국 특화를 상한까지 탈취(자금 8 · 식량 4 · 에너지 4 · 기술 3). 횟수 제한 없이 가능하지만 2번째부터 ⭐−1 */
   if (ai.allyId) {
     const ally = playerOf(state, ai.allyId);
     const spec = country(ally.country).specialty;
-    const loot = Math.min(RULES.betray.plunder, ally.res[spec]);
+    const loot = Math.min(betrayCapFor(spec), ally.res[spec]);
+    // 탈취 가치는 시장 매도가 기준 — 자금 8개와 기술 3개가 비슷하다
+    const lootValue = loot * RULES.economy.value[spec];
     const allyAhead = ally.stars >= ai.stars + 1;
     const hungry = ai.res[spec] < 3;
     const behind = ai.stars + 2 <= (leader?.stars ?? 0);
@@ -339,7 +344,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       chance(state, `betray-${ai.id}-${state.round}`, 0.45)
     ) {
       cands.push({
-        score: (2.5 + loot * 0.2 - penalty * 1.3) * style.betray,
+        score: (2.5 + lootValue * 0.065 - penalty * 1.3) * style.betray,
         action: { type: 'betray', target: ally.id },
       });
     }

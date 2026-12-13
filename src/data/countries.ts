@@ -1,11 +1,13 @@
 import type { CountryDef, CountryId } from '../types';
 
 /**
- * 참가 7개국 — 자원은 일부러 모자라게 설계했다.
- * v5.3 밸런스 표(1,750판 시뮬레이션으로 7개국 20~30% 맞춤):
- * KR 3/1/0/4 · US 3/2/1/3 · CN 1/2/2/3 · DE 3/0/1/3 · BR 1/5/2/1 · SA 2/0/5/1 · ZA 2/1/3/2.
- * 시작 자원은 6~10R 자금 유지비(💰2)를 반영해 조정: CN 자금 10→8, SA 15/7/6/5→17/7/7/5,
- * ZA 8/6/4/3→12/6/5/3. 국가마다 명확한 고유 능력 1개.
+ * 참가 8개국 — 자원은 일부러 모자라게 설계했다.
+ * v6.1 밸런스 표(8개국 70조합 × 40판 = 2,800판 시뮬레이션으로 8개국 22~28% 맞춤):
+ * KR 3/1/0/4 · US 3/2/1/3 · CN 1/2/2/3 · DE 3/0/1/3 · BR 1/5/2/1 · SA 2/0/5/1 · ZA 2/1/3/2 · AU 2/4/2/1.
+ * 동맹(자금 특화 +3)·배신 상한(자금 8/식량 4/에너지 4/기술 3)이 들어와 기술·자원 계열이 세지므로
+ * 시작 자원을 다시 맞췄다(기술 특화 KR·DE는 줄이고, 미국·호주는 올림):
+ * KR 19/8/6/4 · US 10/7/6/5 · CN 8/7/5/4 · DE 17/8/4/4 · BR 26/8/3/3 · SA 15/7/7/5 · ZA 10/5/5/3 · AU 16/8/4/4.
+ * 국가마다 명확한 고유 능력 1개(US는 전 자원, AU는 에너지 구매 할인).
  */
 export const COUNTRIES: Record<CountryId, CountryDef> = {
   KR: {
@@ -21,7 +23,7 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '기술',
     tagline: '기술은 넘치고 밥상은 비는 나라',
     produce: { money: 3, food: 1, energy: 0, tech: 4 },
-    start: { money: 22, food: 9, energy: 6, tech: 4 },
+    start: { money: 19, food: 8, energy: 6, tech: 4 },
     ability: '기술 판매 +1',
     abilityDetail: '국제시장에서 기술 1개를 팔 때마다 자금 +1. 기술 4 생산으로 세계 최대 기술 수출국.',
     labelDx: -14,
@@ -40,7 +42,7 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '자금',
     tagline: '자본과 기술로 판을 사는 패권국',
     produce: { money: 3, food: 2, energy: 1, tech: 3 },
-    start: { money: 5, food: 6, energy: 6, tech: 4 },
+    start: { money: 10, food: 7, energy: 6, tech: 5 },
     ability: '시장 구매 −1 자금',
     abilityDetail: '국제시장에서 자원 1개를 살 때마다 1 자금을 덜 낸다. 자금 3·기술 3 생산으로 사고팔기에 강하다.',
     labelDx: 6,
@@ -78,7 +80,7 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '기술',
     tagline: '기술로 밥상을 사 오는 산업 강국',
     produce: { money: 3, food: 0, energy: 1, tech: 3 },
-    start: { money: 20, food: 10, energy: 4, tech: 4 },
+    start: { money: 17, food: 8, energy: 4, tech: 4 },
     ability: '발전 특화 생산 +2',
     abilityDetail: '발전할 때마다 기술 생산이 2씩 늘어난다(다른 나라는 +1). 식량 0을 발전으로 메우는 산업 강국.',
     labelDx: -8,
@@ -116,11 +118,30 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '에너지',
     tagline: '기름값을 흔드는 나라',
     produce: { money: 2, food: 0, energy: 5, tech: 1 },
-    start: { money: 17, food: 7, energy: 7, tech: 5 },
+    start: { money: 15, food: 7, energy: 7, tech: 5 },
     ability: '에너지 판매 +1',
     abilityDetail: '국제시장에서 에너지 1개를 팔 때마다 자금 +1. 식량은 없어 무역선이 목숨줄, 기술 1 생산이 발전을 받친다.',
     labelDx: 10,
     labelDy: 28,
+  },
+  AU: {
+    id: 'AU',
+    name: '호주',
+    short: '호주',
+    flag: '🇦🇺',
+    capital: '캔버라',
+    lon: 134.0,
+    lat: -24.5,
+    color: '#a97bff',
+    specialty: 'food',
+    specialtyLabel: '식량',
+    tagline: '넓은 땅, 적은 사람 — 남반구의 밥상',
+    produce: { money: 2, food: 4, energy: 2, tech: 1 },
+    start: { money: 16, food: 8, energy: 4, tech: 4 },
+    ability: '에너지 구매 −1',
+    abilityDetail: '국제시장에서 에너지 1개를 살 때마다 1 자금을 덜 낸다(⚡5→4). 식량 4 생산으로 브라질과 함께 세계의 밥상을 나눠 진다.',
+    labelDx: 0,
+    labelDy: 26,
   },
   ZA: {
     id: 'ZA',
@@ -135,7 +156,7 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '에너지·기술',
     tagline: '남반구의 자원·물류 거점',
     produce: { money: 2, food: 1, energy: 3, tech: 2 },
-    start: { money: 12, food: 6, energy: 5, tech: 3 },
+    start: { money: 10, food: 5, energy: 5, tech: 3 },
     ability: '발전 보너스 선택',
     abilityDetail: '발전할 때 에너지·기술 중 하나를 골라 생산 +1. 더 부족한 쪽을 고르면 된다.',
     labelDx: 18,
@@ -143,8 +164,8 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
   },
 };
 
-/** 후보 7개국 — 한 판에 4개국이 겨룬다 */
-export const DEFAULT_POOL: CountryId[] = ['KR', 'US', 'CN', 'DE', 'BR', 'SA', 'ZA'];
+/** 후보 8개국 — 한 판에 4개국이 겨룬다(8C4 = 70조합) */
+export const DEFAULT_POOL: CountryId[] = ['KR', 'US', 'CN', 'DE', 'BR', 'SA', 'ZA', 'AU'];
 
 /** 한 판 참가국 수 */
 export const MATCH_SIZE = 4;

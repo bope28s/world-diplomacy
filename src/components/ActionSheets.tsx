@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Action, GameState, Player, ResourceKey, Resources } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
+import { RULES, RESOURCE_LABEL, allianceBonusFor, betrayCapFor, devStarReward } from '../data/rules';
 import {
   bidOpen,
   devCost,
@@ -614,7 +614,10 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
       <div className="sheet-head">
         <div>
           <h3>🌐 동맹 · 배신</h3>
-          <p>동시에 1개국, 배신·해제 전까지 영구. 체결 즉시 서로 특화 +1, 첫 동맹은 양국 ⭐+1.</p>
+          <p>
+            동시에 1개국, 배신·해제 전까지 영구. 체결 즉시 서로 특화 +{RULES.alliance.productionBonus}(자금 특화는 +
+            {RULES.alliance.moneyBonus}), 첫 동맹은 양국 ⭐+{RULES.alliance.firstStar}.
+          </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
@@ -655,9 +658,13 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
             <em>영구 동맹</em>
           </div>
           <p>
-            R{me.allySince}에 체결 — 체결 즉시 서로 특화 +1을 받았고, R{me.allySince + 1}부터 {country(ally.country).short}의 특화{' '}
-            {RESOURCE_LABEL[country(ally.country).specialty].icon} 생산 +1, {country(ally.country).short}는 내 특화{' '}
-            {RESOURCE_LABEL[country(me.country).specialty].icon} +1. 무역 협상도 우대됩니다. 첫 동맹은 양국 ⭐+1.
+            R{me.allySince}에 체결 — 체결 즉시 {country(ally.country).short}의 특화{' '}
+            {RESOURCE_LABEL[country(ally.country).specialty].icon} +{allianceBonusFor(country(ally.country).specialty)}, 내 특화{' '}
+            {RESOURCE_LABEL[country(me.country).specialty].icon} +{allianceBonusFor(country(me.country).specialty)}(자금 특화는 +
+            {RULES.alliance.moneyBonus}). R{me.allySince + 1}부터 매 라운드 {country(ally.country).short} 특화{' '}
+            {RESOURCE_LABEL[country(ally.country).specialty].icon} 생산 +{allianceBonusFor(country(ally.country).specialty)}에 내 특화{' '}
+            {RESOURCE_LABEL[country(me.country).specialty].icon} 생산 +{allianceBonusFor(country(me.country).specialty)}. 무역 협상도
+            우대됩니다. 첫 동맹은 양국 ⭐+{RULES.alliance.firstStar}.
           </p>
           <p className="tiny-note">
             상대 보유 특화 {RESOURCE_LABEL[country(ally.country).specialty].icon}
@@ -706,12 +713,19 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
             <div className="betray-box">
               <b>🗡️ 배신하면?</b>
               <span>
-                상대 특화 자원 최대 {RULES.betray.plunder}개 탈취(입찰분 보호), 동맹 소멸, 적대 😠, {RULES.alliance.noAllyRounds}라운드
-                그 나라와 재동맹 금지(다른 나라와는 가능). 피해국은 자기 다음 차례에 <b>1턴을 써서 보복</b>할 수 있습니다(다음
-                라운드 내 특화 생산 −{RULES.retaliation.prodPenalty}, {RULES.alliance.noAllyRounds}라운드 <b>전 세계 동맹 금지</b>).
+                상대 특화 자원 최대 {betrayCapFor(country(ally.country).specialty)}개 탈취(입찰분 보호), 동맹 소멸, 적대 😠,{' '}
+                {RULES.alliance.noAllyRounds}라운드 그 나라와 재동맹 금지(다른 나라와는 가능). 피해국은 자기 다음 차례에{' '}
+                <b>1턴을 써서 보복</b>할 수 있습니다(다음 라운드 내 특화 생산 −{RULES.retaliation.prodPenalty},{' '}
+                {RULES.alliance.noAllyRounds}라운드 <b>전 세계 동맹 금지</b>).
                 {me.betrayCount === 0
                   ? ' 첫 배신은 별 감점이 없습니다.'
                   : ` 이번이 ${me.betrayCount + 1}번째 — 국제 신뢰도 ⭐−${Math.abs(RULES.betray.penalty)}.`}
+              </span>
+              <span className="tiny-note">
+                탈취 상한 — 💰자금 {RULES.betray.plunder.money} · 🌾식량 {RULES.betray.plunder.food} · ⚡에너지{' '}
+                {RULES.betray.plunder.energy} · 🔬기술 {RULES.betray.plunder.tech}. 지금 배신하면{' '}
+                {RESOURCE_LABEL[country(ally.country).specialty].icon}{' '}
+                {Math.min(betrayCapFor(country(ally.country).specialty), ally.res[country(ally.country).specialty])}개를 가져갑니다.
               </span>
               <div className="row">
                 <button type="button" className="btn btn-quiet" onClick={() => setConfirm(null)}>
@@ -837,8 +851,9 @@ export function DealSheet({
                 <div>
                   <span>체결 즉시</span>
                   <b>
-                    {RESOURCE_LABEL[country(from.country).specialty].icon} +{RULES.alliance.instantBonus} ↔{' '}
-                    {RESOURCE_LABEL[country(me.country).specialty].icon} +{RULES.alliance.instantBonus}
+                    {RESOURCE_LABEL[country(from.country).specialty].icon} +
+                    {allianceBonusFor(country(from.country).specialty)} ↔{' '}
+                    {RESOURCE_LABEL[country(me.country).specialty].icon} +{allianceBonusFor(country(me.country).specialty)}
                   </b>
                 </div>
                 <em>🤝</em>
@@ -848,7 +863,9 @@ export function DealSheet({
                 </div>
               </div>
               <p className="tiny-note">
-                다음 라운드부터 매 라운드 서로의 특화 자원 생산 +{RULES.alliance.productionBonus}. 배신·해제 전까지 영구.
+                다음 라운드부터 매 라운드 서로의 특화 자원 생산{' '}
+                {RESOURCE_LABEL[country(from.country).specialty].icon} +{allianceBonusFor(country(from.country).specialty)} ↔{' '}
+                {RESOURCE_LABEL[country(me.country).specialty].icon} +{allianceBonusFor(country(me.country).specialty)}. 배신·해제 전까지 영구.
               </p>
             </>
           )}

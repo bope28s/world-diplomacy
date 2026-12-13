@@ -20,7 +20,7 @@ import {
   relationOf,
 } from '../src/engine/game';
 import { RULES, RESOURCE_LABEL, upkeepForRound } from '../src/data/rules';
-import { country } from '../src/data/countries';
+import { country, DEFAULT_POOL } from '../src/data/countries';
 import { goalDef } from '../src/data/goals';
 import type { Action, GameState, Player, ResourceKey } from '../src/types';
 
@@ -433,7 +433,7 @@ function run(s: GameState, a: Action, id = s.myId) {
   }
 }
 
-/* 14. 배신 — 최대 4개 탈취·적대·2라운드 재동맹 금지·횟수 제한 없음(2번째부터 ⭐−1) */
+/* 14. 배신 — 기술 특화 최대 3개 탈취·적대·2라운드 재동맹 금지·횟수 제한 없음(2번째부터 ⭐−1) */
 {
   const g = base(16);
   const [a, b] = g.players;
@@ -450,8 +450,8 @@ function run(s: GameState, a: Action, id = s.myId) {
   if (r.ok) {
     const bp = playerOf(r.state, b.id);
     const ap = playerOf(r.state, a.id);
-    eq(bp.res[spec], 2, '특화 최대 4개 탈취');
-    eq(ap.res[spec], aBefore + 4, '탈취한 자원 획득');
+    eq(bp.res[spec], 3, '기술 특화 최대 3개 탈취');
+    eq(ap.res[spec], aBefore + 3, '탈취한 자원 획득');
     ok(!isAllied(r.state, a.id, b.id), '동맹 소멸');
     eq(relationOf(r.state, a.id, b.id).score, -6, '적대 관계');
     ok(relationOf(r.state, a.id, b.id).noAllyUntil >= r.state.round + 2, '2라운드 그 나라와 재동맹 금지');
@@ -1104,6 +1104,143 @@ function run(s: GameState, a: Action, id = s.myId) {
       eq(fin.state.pendingDeal, null, '최종 종료');
       eq(fin.state.round, g3.round + 1, '최종 응답 뒤 정산');
     }
+  }
+}
+
+/* 35. v6.1 호주 — 8개국 풀 · 식량 특화 · 국제시장 에너지 구매 −1 자금 */
+{
+  eq(DEFAULT_POOL.length, 8, '후보 8개국');
+  ok(DEFAULT_POOL.includes('AU'), '호주가 후보에 포함');
+  const au = country('AU');
+  eq(au.name, '호주', '국가 이름');
+  eq(au.capital, '캔버라', '수도 캔버라');
+  ok(au.flag === '🇦🇺', '국기 🇦🇺');
+  eq(au.specialty, 'food', '식량 특화');
+  eq(au.produce, { money: 2, food: 4, energy: 2, tech: 1 }, '기본 생산 2/4/2/1');
+  eq(au.start, { money: 16, food: 8, energy: 4, tech: 4 }, '시작 자원 16/8/4/4');
+  ok(au.ability.includes('에너지'), '고유 능력 — 에너지 구매 할인');
+
+  const g = createGame({ myCountry: 'AU', aiCountries: ['US', 'CN', 'BR'], seed: 90 });
+  g.phase = 'play';
+  const auP = playerOf(g, g.myId);
+  eq(auP.country, 'AU', '호주로 시작');
+  eq(marketBuyPrice(g, auP, 'energy'), 4, '호주 에너지 매수 5→4');
+  eq(marketBuyPrice(g, auP, 'food'), 4, '호주 식량 매수 할인 없음');
+  eq(marketBuyPrice(g, auP, 'tech'), 6, '호주 기술 매수 할인 없음');
+  const cnP = g.players.find((p) => p.country === 'CN')!;
+  eq(marketBuyPrice(g, cnP, 'energy'), 5, '다른 나라 에너지 매수는 5');
+
+  setRes(g, g.myId, { money: 20, energy: 4 });
+  active(g, g.myId);
+  const r = run(g, { type: 'market', buys: { energy: 2 }, sells: {} }, g.myId);
+  ok(r.ok, '호주 에너지 2개 매수', r.message);
+  if (r.ok) {
+    eq(playerOf(r.state, g.myId).res.money, 12, '에너지 2개 = 자금 8(개당 4)');
+    eq(playerOf(r.state, g.myId).res.energy, 6, '에너지 6');
+  }
+}
+
+/* 36. v6.1 동맹 가치 — 상대 특화 자금(미국·중국)은 체결 즉시·매 라운드 +3, 나머지는 +1 */
+{
+  const g = createGame({ myCountry: 'KR', aiCountries: ['US', 'BR', 'DE'], seed: 91 });
+  g.phase = 'play';
+  g.players.forEach((p) => {
+    p.isAI = false;
+  });
+  const kr = playerOf(g, g.myId);
+  const us = g.players.find((p) => p.country === 'US')!;
+  const br = g.players.find((p) => p.country === 'BR')!;
+  setRes(g, kr.id, { money: 1, food: 1 });
+  setRes(g, us.id, { tech: 1 });
+  setRes(g, br.id, { tech: 1 });
+
+  // (a) KR(기술) ↔ US(자금) — KR은 자금 +3, US는 기술 +1
+  active(g, kr.id);
+  const offer = run(g, { type: 'allianceOffer', target: us.id }, kr.id);
+  ok(offer.ok, '자금 특화국에 동맹 제안', offer.message);
+  if (offer.ok) {
+    const acc = run(offer.state, { type: 'dealAccept' }, us.id);
+    ok(acc.ok, '동맹 수락', acc.message);
+    if (acc.ok) {
+      eq(playerOf(acc.state, kr.id).res.money, 4, '체결 즉시 자금 +3');
+      eq(playerOf(acc.state, us.id).res.tech, 2, '체결 즉시 기술 +1(자금 특화국이 받는 쪽)');
+      const next = startRound(clone(acc.state), 2);
+      const monEv = next.event?.produce?.money ?? 0;
+      const techEv = next.event?.produce?.tech ?? 0;
+      eq(next.production[kr.id].money, Math.max(0, country('KR').produce.money + 3 + monEv), '다음 라운드부터 자금 생산 +3');
+      eq(next.production[us.id].tech, Math.max(0, country('US').produce.tech + 1 + techEv), '상대는 기술 생산 +1');
+    }
+  }
+
+  // (b) KR(기술) ↔ BR(식량) — 양쪽 모두 +1
+  const g2 = createGame({ myCountry: 'KR', aiCountries: ['BR', 'US', 'DE'], seed: 92 });
+  g2.phase = 'play';
+  g2.players.forEach((p) => {
+    p.isAI = false;
+  });
+  const kr2 = playerOf(g2, g2.myId);
+  const br2 = g2.players.find((p) => p.country === 'BR')!;
+  setRes(g2, kr2.id, { food: 2 });
+  setRes(g2, br2.id, { tech: 2 });
+  active(g2, kr2.id);
+  const offer2 = run(g2, { type: 'allianceOffer', target: br2.id }, kr2.id);
+  if (offer2.ok) {
+    const acc2 = run(offer2.state, { type: 'dealAccept' }, br2.id);
+    if (acc2.ok) {
+      eq(playerOf(acc2.state, kr2.id).res.food, 3, '식량 특화 동맹은 즉시 +1');
+      eq(playerOf(acc2.state, br2.id).res.tech, 3, '기술 특화 동맹도 즉시 +1');
+      const next2 = startRound(clone(acc2.state), 2);
+      const foodEv = next2.event?.produce?.food ?? 0;
+      eq(next2.production[kr2.id].food, Math.max(0, country('KR').produce.food + 1 + foodEv), '식량 생산 +1');
+    }
+  }
+}
+
+/* 37. v6.1 배신 탈취 상한 — 자금 8 · 식량 4 · 에너지 4 · 기술 3 (보유량이 더 적으면 그만큼만) */
+{
+  eq(RULES.betray.plunder.money, 8, '자금 상한 8');
+  eq(RULES.betray.plunder.food, 4, '식량 상한 4');
+  eq(RULES.betray.plunder.energy, 4, '에너지 상한 4');
+  eq(RULES.betray.plunder.tech, 3, '기술 상한 3');
+
+  const g = createGame({ myCountry: 'KR', aiCountries: ['US', 'SA', 'BR'], seed: 93 });
+  g.phase = 'play';
+  const me = playerOf(g, g.myId);
+  const cases: { country: string; resource: ResourceKey; cap: number }[] = [
+    { country: 'US', resource: 'money', cap: 8 },
+    { country: 'SA', resource: 'energy', cap: 4 },
+    { country: 'BR', resource: 'food', cap: 4 },
+  ];
+  for (const c of cases) {
+    const target = g.players.find((p) => p.country === c.country)!;
+    me.allyId = target.id;
+    target.allyId = me.id;
+    me.allySince = g.round;
+    target.allySince = g.round;
+    setRes(g, target.id, { [c.resource]: 20 } as Partial<Record<ResourceKey, number>>);
+    const before = me.res[c.resource];
+    active(g, me.id);
+    const r = run(g, { type: 'betray', target: target.id }, me.id);
+    ok(r.ok, `${c.country} 배신`, r.message);
+    if (r.ok) {
+      eq(playerOf(r.state, target.id).res[c.resource], 20 - c.cap, `${c.resource} 상한 ${c.cap} 탈취`);
+      eq(playerOf(r.state, me.id).res[c.resource], before + c.cap, `${c.resource} ${c.cap} 획득`);
+    }
+  }
+
+  // 기술 특화(독일) + 보유가 상한보다 적으면 보유량까지만
+  const g2 = createGame({ myCountry: 'KR', aiCountries: ['DE', 'US', 'BR'], seed: 94 });
+  g2.phase = 'play';
+  const me2 = playerOf(g2, g2.myId);
+  const de = g2.players.find((p) => p.country === 'DE')!;
+  me2.allyId = de.id;
+  de.allyId = me2.id;
+  setRes(g2, de.id, { tech: 2 });
+  active(g2, me2.id);
+  const r2 = run(g2, { type: 'betray', target: de.id }, me2.id);
+  ok(r2.ok, '기술 특화국 배신', r2.message);
+  if (r2.ok) {
+    eq(playerOf(r2.state, de.id).res.tech, 0, '보유 2 < 상한 3 → 전부 탈취');
   }
 }
 

@@ -5891,14 +5891,16 @@ button {
    설치한 PWA(display-mode: standalone)에서는 화면이 상태바·내비게이션
    바 아래까지 그려지는데 env(safe-area-inset-*)가 0px으로 보고되는
    기기가 있다. 그때 env()만 믿으면 상단 제목·하단 버튼이 시스템 바에
-   반쯤 가린다. 그래서 env()가 0이어도 최소 여백(상단 36px·하단 40px)을
+   반쯤 가린다. 그래서 env()가 0이어도 최소 여백(상단 36px·하단 50px)을
    항상 확보한다. 일반 브라우저 탭(browser)·데스크톱은 건드리지 않는다.
-   ═══════════════════════════════════════════════════════════ */
+   v6.1: 실물 안드로이드에서 하단 버튼이 바닥에 바짝 붙어 살짝 잘려
+   보여 하단 최소 여백을 40px → 50px로 +10px 늘렸다.
+   ═══════════════════════════════════════════════════════ */
 @media (display-mode: standalone) and (max-width: 900px) {
   /* 홈 — 맨 위 아이브로우·제목과 맨 아래 시작 버튼 */
   .home {
     padding-top: max(36px, calc(14px + env(safe-area-inset-top, 0px)));
-    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: max(50px, calc(18px + env(safe-area-inset-bottom, 0px)));
   }
   /* 하단 도크가 있는 홈(시작·이어하기)은 도크가 자기 padding-bottom으로 여백을 갖는다 —
      스크롤 컨테이너에 패딩이 남으면 도크 아래로 카드가 비친다 */
@@ -5907,7 +5909,7 @@ button {
   }
   /* 맨 끝까지 스크롤했을 때 규칙·음소거 줄도 시스템 바 위로 */
   .home-foot {
-    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: max(50px, calc(18px + env(safe-area-inset-bottom, 0px)));
   }
 
   /* 하단 도크 — 내비게이션 바 위로 올리고, 뒤로 지나가는 나라 카드는
@@ -5917,7 +5919,7 @@ button {
     margin-right: -18px;
     padding-left: 18px;
     padding-right: 18px;
-    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: max(50px, calc(18px + env(safe-area-inset-bottom, 0px)));
     /* --bg(#f3ecdd)와 같은 색의 짧은 페이드 — 투명에서 바로 --bg로 보내면 경계가 튄다 */
     background: linear-gradient(180deg, rgba(243, 236, 221, 0) 0, rgba(243, 236, 221, 0.86) 10px, var(--bg) 24px, var(--bg) 100%);
   }
@@ -5926,13 +5928,13 @@ button {
   .bd,
   .bd.v51 {
     padding-top: max(36px, calc(7px + env(safe-area-inset-top, 0px)));
-    padding-bottom: max(40px, calc(8px + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: max(50px, calc(8px + env(safe-area-inset-bottom, 0px)));
   }
 
   /* 온라인 대전 등 나머지 화면 */
   .game {
     padding-top: max(30px, calc(8px + env(safe-area-inset-top, 0px)));
-    padding-bottom: max(32px, calc(8px + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: max(42px, calc(8px + env(safe-area-inset-bottom, 0px)));
   }
   .gx {
     padding-top: max(30px, calc(8px + env(safe-area-inset-top, 0px)));
@@ -5941,7 +5943,7 @@ button {
   /* 바텀시트·모달·토스트도 시스템 바 위로 */
   .sheet,
   .diplo {
-    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+    padding-bottom: max(50px, calc(18px + env(safe-area-inset-bottom, 0px)));
   }
   .overlay.center {
     padding-top: max(24px, calc(8px + env(safe-area-inset-top, 0px)));

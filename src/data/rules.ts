@@ -68,11 +68,17 @@ export const RULES = {
     limitPerRound: 3,
   },
 
-  /** 동맹 — 동시에 1개국, 배신·해제 전까지 영구. 체결 즉시 상대 특화 +1, 다음 라운드부터 매 라운드 +1 */
+  /**
+   * 동맹 — 동시에 1개국, 배신·해제 전까지 영구.
+   * 체결 즉시 상대 특화를 받고, 다음 라운드부터 매 라운드 상대 특화를 받는다.
+   * 자금(미국·중국) 특화만 3, 나머지 특화(식량·에너지·기술)는 1 — 시장 매도 기준으로
+   * 자금 1개는 가치가 낮고 식량·에너지·기술은 높기 때문이다.
+   */
   alliance: {
+    /** 식량·에너지·기술 특화 동맹의 체결 즉시·매 라운드 보너스 */
     productionBonus: 1,
-    /** 체결 즉시 서로 상대 특화 자원 +1 */
-    instantBonus: 1,
+    /** 자금 특화(미국·중국) 동맹의 체결 즉시·매 라운드 보너스 */
+    moneyBonus: 3,
     /** 게임 첫 동맹 체결 양국 ⭐+1 (게임당 1회) */
     firstStar: 1,
     /** 배신 직후 두 나라 재동맹 금지 라운드 수 */
@@ -80,11 +86,12 @@ export const RULES = {
   },
 
   /**
-   * 배신 — 게임 중 횟수 제한 없음(마지막 라운드만 불가), 상대 특화 자원 최대 4개 탈취.
+   * 배신 — 게임 중 횟수 제한 없음(마지막 라운드만 불가), 대상 특화 자원을 상한까지 탈취.
+   * 상한은 시장 매도가 기준으로 가치를 맞춘다: 자금 8 · 식량 4 · 에너지 4 · 기술 3.
    * 1번째는 별 감점 없음, 2번째부터 배신마다 국제 신뢰도 ⭐−1.
    */
   betray: {
-    plunder: 4,
+    plunder: { money: 8, food: 4, energy: 4, tech: 3 } as Record<ResourceKey, number>,
     hostileScore: -6,
     /** 2번째 배신부터 적용되는 별 페널티 */
     penalty: -1,
@@ -140,6 +147,16 @@ export function isEventRound(round: number): boolean {
 /** 발전 단계별 즉시 별 — 도달 단계(Lv.2~5) 기준 */
 export function devStarReward(level: number): number {
   return RULES.dev.stars[level] ?? 2;
+}
+
+/** 동맹 보상 — 상대 특화가 자금이면 3, 식량·에너지·기술이면 1 (체결 즉시·매 라운드 공통) */
+export function allianceBonusFor(specialty: ResourceKey): number {
+  return specialty === 'money' ? RULES.alliance.moneyBonus : RULES.alliance.productionBonus;
+}
+
+/** 배신 탈취 상한 — 자금 8 · 식량 4 · 에너지 4 · 기술 3 */
+export function betrayCapFor(specialty: ResourceKey): number {
+  return RULES.betray.plunder[specialty];
 }
 
 export interface UpkeepCost {
