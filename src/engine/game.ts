@@ -457,7 +457,7 @@ export function startRound(state: GameState, round: number): GameState {
     if (p.blockadeImmuneUntil && p.blockadeImmuneUntil < round) p.blockadeImmuneUntil = 0;
   }
 
-  next.activeId = next.myId;
+  next.activeId = next.players.find((p) => !p.isAI)?.id ?? next.myId;
   log(next, 'event', `R${round} · ${event.icon} ${event.title} — ${event.detail}`);
   news(next, `R${round} ${event.icon} ${event.title}`, 'plain');
 
@@ -538,6 +538,10 @@ export function applyAction(state: GameState, action: Action): ActionResult {
   }
 
   if (next.phase === 'goal') return fail('먼저 비밀 목표를 골라 주세요.');
+  if (action.type !== 'endTurn' && action.type !== 'pass' && action.type !== 'accept' && action.type !== 'reject' && action.type !== 'counter') {
+    const humans = next.players.filter((p) => !p.isAI);
+    if (humans.length > 1 && actor.done) return fail('이번 라운드 행동을 마쳤습니다. 상대 차례를 기다리세요.');
+  }
   if (next.phase === 'summit' && action.type !== 'summitVote') return fail('정상회담 표결을 먼저 마쳐 주세요.');
   if (next.phase === 'emergency' && action.type !== 'emergencyVote') return fail('긴급 정상회담 표결 중입니다.');
   if (next.phase !== 'action' && next.phase !== 'summit' && next.phase !== 'emergency') {
@@ -973,11 +977,14 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       actor.done = true;
       log(next, 'info', `${actor.name} 행동을 마쳤습니다.`);
       const humans = next.players.filter((p) => !p.isAI);
-      const allDone = humans.every((p) => p.done) || next.players.every((p) => p.done);
-      if (allDone) {
-        next = runAITurns(next);
-        next = settleRound(next);
+      const nextHuman = humans.find((p) => !p.done);
+      if (nextHuman) {
+        // 온라인: 다음 사람 차례로 넘긴다(동시 쓰기 충돌 방지)
+        next.activeId = nextHuman.id;
+        return { ok: true, state: next, message: `${nextHuman.name} 차례` };
       }
+      next = runAITurns(next);
+      next = settleRound(next);
       return { ok: true, state: next, message: '' };
     }
     case 'pass': {

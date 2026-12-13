@@ -18,9 +18,12 @@ const newPage = async () => {
 };
 const goOnline = async (p) => {
   await p.locator('.mode-card', { hasText: '온라인 대전' }).click();
-  await p.waitForTimeout(300);
-  await p.locator('.home-cta .btn-primary').click();
   await p.waitForTimeout(700);
+  await p.getByRole('button', { name: /온라인 대전 시작/ }).click();
+  await p.waitForTimeout(1200);
+  if (!(await p.locator('.room-code-card, .code-input').count())) {
+    console.log('온라인 진입 실패, 현재 화면:', (await p.locator('h1').innerText().catch(() => '?')).replace(/\n/g, ' '));
+  }
 };
 
 const A = await newPage();

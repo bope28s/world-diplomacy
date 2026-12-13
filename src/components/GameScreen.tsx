@@ -143,6 +143,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
   const leadPlayer = lead ? game.players.find((p) => p.id === lead.id) : undefined;
   const latestNews = game.news[game.news.length - 1];
   const isAction = game.phase === 'action';
+  const humans = game.players.filter((p) => !p.isAI);
+  const isOnline = humans.length > 1;
+  const isMyTurn = !isOnline || game.activeId === game.myId;
+  const activeHuman = game.players.find((p) => p.id === game.activeId);
   const report = game.roundReport;
   const showBriefing =
     !me.done &&
@@ -386,7 +390,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <button
             type="button"
             className="gact"
-            disabled={!isAction || me.done}
+            disabled={!isAction || me.done || !isMyTurn}
             onClick={() => {
               sfx.tap();
               setSheet('diplomacy');
@@ -397,7 +401,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <button
             type="button"
             className="gact"
-            disabled={!isAction || me.done}
+            disabled={!isAction || me.done || !isMyTurn}
             onClick={() => {
               sfx.tap();
               setSheet('contract');
@@ -409,7 +413,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <button
             type="button"
             className="gact"
-            disabled={!isAction || me.done}
+            disabled={!isAction || me.done || !isMyTurn}
             onClick={() => setSheet('invest')}
           >
             <span>🏭</span>투자
@@ -417,7 +421,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <button
             type="button"
             className="gact"
-            disabled={!isAction || me.done || me.ap < 1 || me.research >= RULES.research.max}
+            disabled={!isAction || me.done || !isMyTurn || me.ap < 1 || me.research >= RULES.research.max}
             onClick={() => runAction({ type: 'research' })}
           >
             <span>🔬</span>연구
@@ -425,7 +429,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           <button
             type="button"
             className="gact"
-            disabled={!isAction || me.done}
+            disabled={!isAction || me.done || !isMyTurn}
             onClick={() => {
               sfx.tap();
               setSheet('diplomacy');
@@ -433,9 +437,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
           >
             <span>🤝</span>외교
           </button>
-          <button type="button" className="gact gact-end" disabled={!isAction || me.done} onClick={() => runAction({ type: 'endTurn' })}>
+          <button type="button" className="gact gact-end" disabled={!isAction || me.done || !isMyTurn} onClick={() => runAction({ type: 'endTurn' })}>
             <span>⏭</span>
-            {me.done ? '정산 중' : '턴 종료'}
+            {me.done ? '정산 중' : !isMyTurn ? `${activeHuman ? country(activeHuman.country).short : ''} 차례` : '턴 종료'}
           </button>
         </div>
       </div>
