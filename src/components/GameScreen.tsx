@@ -374,7 +374,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute 
         />
       )}
 
-      {(roundModal || showIntro) && !summitOpen && game.phase !== 'goal' && game.phase !== 'emergency' && game.phase !== 'summit' && (
+      {(roundModal || showIntro) && !summitOpen && !incoming && game.phase !== 'goal' && game.phase !== 'emergency' && game.phase !== 'summit' && (
         <Modal
           onClose={() => {
             setRoundModal(null);
