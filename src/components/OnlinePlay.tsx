@@ -41,6 +41,29 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     };
   }, []);
 
+  // 실시간 구독이 늦거나 끊겨도 2초 폴링으로 상태를 맞춘다.
+  useEffect(() => {
+    if (!room?.code || !seat) return;
+    const id = window.setInterval(async () => {
+      try {
+        const next = await fetchRoom(room.code);
+        if (!next) return;
+        setRoom(next);
+        if (next.game) {
+          setGame((prev) => {
+            const mine = { ...next.game!, myId: seat.id };
+            if (prev && JSON.stringify({ ...prev, myId: undefined }) === JSON.stringify({ ...mine, myId: undefined })) return prev;
+            return mine;
+          });
+          setPhase(next.status === 'lobby' ? 'lobby' : 'playing');
+        }
+      } catch {
+        /* 폴링 실패는 조용히 넘긴다 */
+      }
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [room?.code, seat]);
+
   const attach = (r: RoomData, mySeat: Seat) => {
     setRoom(r);
     setSeat(mySeat);
