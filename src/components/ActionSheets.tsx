@@ -341,7 +341,7 @@ export function ContractSheet({ game, me, myTurn, onAction, onClose }: BaseProps
   const myBid = c.bids[me.id] ?? 0;
   const stock = me.res[c.resource];
   const maxBid = stock + myBid;
-  const [qty, setQty] = useState(Math.min(maxBid, Math.max(myBid, c.minBid)));
+  const [qty, setQty] = useState(maxBid >= c.minBid ? Math.min(maxBid, Math.max(myBid, c.minBid)) : 0);
   const lead = contractLeader(game);
   const leading = lead?.id === me.id;
   const rows = game.players
@@ -413,6 +413,7 @@ export function ContractSheet({ game, me, myTurn, onAction, onClose }: BaseProps
         </span>
       </div>
       <p className="tiny-note">
+        {maxBid < c.minBid ? `보유 ${RESOURCE_LABEL[c.resource].icon}${maxBid}개 — 최소 ${c.minBid}개가 안 되어 입찰할 수 없습니다. ` : ''}
         최초 입찰·증액은 <b>턴을 소모</b>, 감액·취소는 무료. 입찰한 자원은 라운드가 끝날 때까지 잠깁니다(🔒).
         {leading ? ' 지금 1위 — 유지하면 수주합니다.' : ''}
       </p>
@@ -424,7 +425,7 @@ export function ContractSheet({ game, me, myTurn, onAction, onClose }: BaseProps
         <button
           type="button"
           className="btn btn-primary"
-          disabled={!myTurn || qty === myBid}
+          disabled={!myTurn || qty === myBid || (qty > 0 && qty < c.minBid)}
           onClick={() => onAction({ type: 'contractBid', qty })}
         >
           {qty > myBid ? `⭐+${c.reward} 입찰 (턴 소모)` : qty === 0 ? '입찰 취소 (무료)' : '입찰 수정 (무료)'}

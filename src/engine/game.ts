@@ -827,6 +827,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
           chain: 0,
           note: '자원을 교환하자는 제안입니다.',
         });
+        capProposals(s, target.id);
         log(s, 'trade', `${actor.name} → ${target.name} 무역 제안: ${resToText(action.give)} ↔ ${resToText(action.want)}`);
         news(s, '🤝', `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 무역 제안`, 'plain');
         return { ok: true, state: s, message: `${target.name}에게 제안했습니다. (제안은 턴을 쓰지 않습니다)`, major: false };
@@ -961,6 +962,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
           chain: 0,
           note: '동맹을 맺어 서로를 지키자는 제안입니다.',
         });
+        capProposals(s, target.id);
         log(s, 'alliance', `${actor.name} → ${target.name} 동맹 제안`);
         news(s, '🤝', `${country(actor.country).flag}${country(actor.country).short} → ${country(target.country).flag}${country(target.country).short} 동맹 제안`, 'good');
         return { ok: true, state: s, message: `${target.name}에게 동맹을 제안했습니다.`, major: true };
@@ -1049,6 +1051,14 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
     default:
       return fail(s, '알 수 없는 행동입니다.');
   }
+}
+
+/** 한 사람에게 쌓이는 제안은 최근 2건만 남긴다 */
+function capProposals(s: GameState, toId: string, keep = 2) {
+  const mine = s.proposals.filter((p) => p.toId === toId);
+  if (mine.length <= keep) return;
+  const drop = new Set(mine.slice(0, mine.length - keep).map((p) => p.id));
+  s.proposals = s.proposals.filter((p) => !drop.has(p.id));
 }
 
 function offerKey(fromId: string, give: Partial<Resources>, want: Partial<Resources>): string {
