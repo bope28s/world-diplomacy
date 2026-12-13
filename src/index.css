@@ -421,6 +421,8 @@ button {
 .home-cta {
   position: sticky;
   bottom: 0;
+  /* 나라 카드의 자식 요소(.country-card > * = z-index 1)가 도크 위로 비쳐 보이지 않게 */
+  z-index: 2;
   margin-top: auto;
   padding-top: 12px;
   background: linear-gradient(180deg, transparent, var(--bg) 45%);
@@ -1979,31 +1981,9 @@ button {
   color: #e7eef6;
 }
 
-/* ───────── PWA standalone 안전 여백 ───────── */
-@media (display-mode: standalone) {
-  .app {
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .home {
-    padding-top: max(16px, env(safe-area-inset-top));
-    padding-bottom: max(20px, env(safe-area-inset-bottom));
-  }
-  .game {
-    padding-top: max(6px, env(safe-area-inset-top));
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .action-bar {
-    padding-bottom: calc(8px + env(safe-area-inset-bottom));
-  }
-  .sheet,
-  .diplo {
-    padding-bottom: calc(18px + env(safe-area-inset-bottom));
-  }
-  .toast {
-    bottom: calc(110px + env(safe-area-inset-bottom));
-  }
-}
+/* ───────── PWA standalone 안전 여백 ─────────
+   실제 규칙은 파일 끝(v5.5 안드로이드 PWA 안전 여백)에 있다.
+   v5.4의 .bd.v51 여백 규칙보다 뒤에 와야 이기므로 끝으로 옮겼다. */
 
 /* ───────── 반응형 ───────── */
 @media (min-width: 720px) {
@@ -5902,5 +5882,75 @@ button {
   }
   .v51-stage {
     min-height: 140px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v5.5 — 안드로이드 PWA(홈 화면 추가) 상태바·내비게이션 바 안전 여백
+   ───────────────────────────────────────────────────────────
+   설치한 PWA(display-mode: standalone)에서는 화면이 상태바·내비게이션
+   바 아래까지 그려지는데 env(safe-area-inset-*)가 0px으로 보고되는
+   기기가 있다. 그때 env()만 믿으면 상단 제목·하단 버튼이 시스템 바에
+   반쯤 가린다. 그래서 env()가 0이어도 최소 여백(상단 36px·하단 40px)을
+   항상 확보한다. 일반 브라우저 탭(browser)·데스크톱은 건드리지 않는다.
+   ═══════════════════════════════════════════════════════════ */
+@media (display-mode: standalone) and (max-width: 900px) {
+  /* 홈 — 맨 위 아이브로우·제목과 맨 아래 시작 버튼 */
+  .home {
+    padding-top: max(36px, calc(14px + env(safe-area-inset-top, 0px)));
+    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+  }
+  /* 하단 도크가 있는 홈(시작·이어하기)은 도크가 자기 padding-bottom으로 여백을 갖는다 —
+     스크롤 컨테이너에 패딩이 남으면 도크 아래로 카드가 비친다 */
+  .home:has(.home-cta) {
+    padding-bottom: 0;
+  }
+  /* 맨 끝까지 스크롤했을 때 규칙·음소거 줄도 시스템 바 위로 */
+  .home-foot {
+    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+  }
+
+  /* 하단 도크 — 내비게이션 바 위로 올리고, 뒤로 지나가는 나라 카드는
+     불투명 배경으로 덮어 '잘린 카드'가 비쳐 보이지 않게 한다 */
+  .home-cta {
+    margin-left: -18px;
+    margin-right: -18px;
+    padding-left: 18px;
+    padding-right: 18px;
+    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+    /* --bg(#f3ecdd)와 같은 색의 짧은 페이드 — 투명에서 바로 --bg로 보내면 경계가 튄다 */
+    background: linear-gradient(180deg, rgba(243, 236, 221, 0) 0, rgba(243, 236, 221, 0.86) 10px, var(--bg) 24px, var(--bg) 100%);
+  }
+
+  /* 게임 보드 — 상단 턴 헤더와 하단 4대 행동(입찰·동맹/배신) */
+  .bd,
+  .bd.v51 {
+    padding-top: max(36px, calc(7px + env(safe-area-inset-top, 0px)));
+    padding-bottom: max(40px, calc(8px + env(safe-area-inset-bottom, 0px)));
+  }
+
+  /* 온라인 대전 등 나머지 화면 */
+  .game {
+    padding-top: max(30px, calc(8px + env(safe-area-inset-top, 0px)));
+    padding-bottom: max(32px, calc(8px + env(safe-area-inset-bottom, 0px)));
+  }
+  .gx {
+    padding-top: max(30px, calc(8px + env(safe-area-inset-top, 0px)));
+  }
+
+  /* 바텀시트·모달·토스트도 시스템 바 위로 */
+  .sheet,
+  .diplo {
+    padding-bottom: max(40px, calc(18px + env(safe-area-inset-bottom, 0px)));
+  }
+  .overlay.center {
+    padding-top: max(24px, calc(8px + env(safe-area-inset-top, 0px)));
+    padding-bottom: max(24px, calc(8px + env(safe-area-inset-bottom, 0px)));
+  }
+  .toast {
+    bottom: max(64px, calc(20px + env(safe-area-inset-bottom, 0px)));
+  }
+  .action-bar {
+    padding-bottom: max(30px, calc(8px + env(safe-area-inset-bottom, 0px)));
   }
 }
