@@ -395,6 +395,15 @@ const p = await make(360, 700);
   check('AI 턴 간격 0.35~0.9초', aiGaps.length >= 2 && aiGaps.every((g) => g >= 320 && g <= 900), aiGaps.join(','));
   check('연속 AI 템포 2.4초 이내', samples[samples.length - 1].t <= 2400, `${samples[samples.length - 1].t}ms`);
   check('AI 연쇄 뒤 내 차례 알림', /내 차례/.test(flash), flash.slice(0, 30));
+  // 알림과 사건 배너가 동시에 떠도 글자가 겹치지 않는다
+  const clash = await p.evaluate(() => {
+    const a = document.querySelector('.turn-flash')?.getBoundingClientRect();
+    const b = document.querySelector('.event-flash')?.getBoundingClientRect();
+    if (!a || !b) return { both: false, hit: false };
+    const hit = a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right;
+    return { both: true, hit };
+  });
+  check('내 차례 알림·사건 배너 겹침 없음', !clash.hit, JSON.stringify(clash));
   await shot('v65-09-ai-tempo');
 }
 
