@@ -50,11 +50,12 @@ function selftest(): string[] {
   ok(RES.slice(1).map((k) => marketLimitFor(k)).join(',') === '4,3,3', '시장 매수 한도 🌾4 ⚡3 🔬3');
   ok(RES.slice(1).map((k) => marketSellLimitFor(k)).join(',') === '4,3,3', '시장 매도 한도 🌾4 ⚡3 🔬3');
   ok(!aidEligible({ tech: 2 }) && aidEligible({ tech: 3 }), '원조 기준 🔬2=6점 미달 · 🔬3=9점 충족');
-  ok(upkeepValue(upkeepForRound(9)) === 24 && upkeepValue(upkeepForRound(10)) === 27, 'R9·R10 유지비 가치 24·27');
+  ok(upkeepValue(upkeepForRound(9)) === 24 && upkeepValue(upkeepForRound(10)) === 33, 'R9·R10 유지비 가치 24·33 (v7.3)');
   ok(
-    upkeepForRound(9).energy === 2 && upkeepForRound(9).tech === 3 && upkeepForRound(10).energy === 3 && upkeepForRound(10).tech === 3,
-    'R9 ⚡2·🔬3 · R10 ⚡3·🔬3',
+    upkeepForRound(9).energy === 2 && upkeepForRound(9).tech === 3 && upkeepForRound(10).energy === 4 && upkeepForRound(10).tech === 4,
+    'R9 ⚡2·🔬3 · R10 ⚡4·🔬4 (v7.3)',
   );
+  ok(RULES.aid.allyOnly === true && RULES.aid.cooldownRounds === 3, 'v7.3 원조 — 동맹국 한정 · 3R 쿨타임');
   ok(COUNTRIES.DE.start.food === 5, '독일 시작 식량 5');
   ok(
     COUNTRIES.US.produce.tech === 3 && COUNTRIES.CN.produce.tech === 3 && COUNTRIES.ZA.produce.tech === 2,

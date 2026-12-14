@@ -17,6 +17,8 @@ import {
 } from '../data/rules';
 import {
   NEED_LABEL,
+  aidPairAllowed,
+  aidPairReason,
   alliesOf,
   bidOpen,
   devCost,
@@ -39,6 +41,7 @@ import {
 } from '../engine/game';
 import { goalBonus, goalDef } from '../data/goals';
 import Modal from './Modal';
+import CountryFlag from './CountryFlag';
 import { sfx } from '../audio/sound';
 
 interface BaseProps {
@@ -154,7 +157,9 @@ function NegoBlock({
   return (
     <div className="nego">
       <div className="nego-head">
-        <span>{country(target.country).flag}</span>
+        <span>
+          <CountryFlag id={target.country} />
+        </span>
         <b>{country(target.country).short}의 필요 자원</b>
         <em className={`nego-out is-${outlook.level}`}>협상 전망 {outlook.label}</em>
       </div>
@@ -318,7 +323,9 @@ export function TradeSheet({
                     className="rec-card"
                     onClick={() => pickRec(r)}
                   >
-                    <span className="rec-flag">{country(o.country).flag}</span>
+                    <span className="rec-flag">
+                      <CountryFlag id={o.country} title={`${country(o.country).short} 국기`} />
+                    </span>
                     <span className="rec-main">
                       <b>
                         {resToText(r.give)} ↔ {resToText(r.want)}
@@ -337,7 +344,9 @@ export function TradeSheet({
               <NegoBlock game={game} me={me} target={simpleTarget} give={simple.give} want={simple.want} />
               <div className="sd-card">
                 <div className="sd-target">
-                  <span>{country(simpleTarget.country).flag}</span>
+                  <span>
+                    <CountryFlag id={simpleTarget.country} />
+                  </span>
                   <b>{country(simpleTarget.country).short}</b>
                   <span>{gwa(country(simpleTarget.country).short)}의 교환</span>
                   {sdPartner ? (
@@ -459,7 +468,9 @@ export function TradeSheet({
                     onClick={() => setTargetId(o.id)}
                     title={demandLine(game, o)}
                   >
-                    <span>{country(o.country).flag}</span>
+                    <span>
+                      <CountryFlag id={o.country} title={`${country(o.country).short} 국기`} />
+                    </span>
                     <b>{country(o.country).short}</b>
                     <em>
                       {ally ? '🤝' : REL_ICON[rel]}
@@ -662,8 +673,13 @@ function aidBundleFor(k: ResourceKey): Resources {
 
 export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const others = otherPlayers(game, me.id);
+  /** v7.3 — 원조는 동맹국끼리만. 동맹이 없으면 시트 안에서 외교로 안내한다 */
+  const allies = others.filter((o) => isAllied(game, me.id, o.id));
   const [mode, setMode] = useState<'offer' | 'request'>('offer');
-  const [targetId, setTargetId] = useState(others[0]?.id ?? '');
+  // 기본 상대는 '지금 바로 원조할 수 있는 동맹국' — 쿨타임 중인 나라가 먼저 잡히지 않게
+  const [targetId, setTargetId] = useState(
+    () => (allies.find((o) => aidPairAllowed(game, me, o)) ?? allies[0] ?? others[0])?.id ?? '',
+  );
   const demands = tradeDemand(game, me);
   const offerKey: ResourceKey =
     ORDER.filter((k) => k !== 'food').sort((a, b) => me.res[b] - me.res[a])[0] ?? 'money';
@@ -686,7 +702,8 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const capFor = (k: ResourceKey) => (mode === 'offer' ? me.res[k] : target?.res[k] ?? 0);
   const giveLeft = RULES.aid.maxGive - me.aidGiven;
   const takeLeft = RULES.aid.maxTake - me.aidTaken;
-  const pairUsed = target ? me.aidPairs.includes(target.id) : true;
+  /** 상대별 원조 가능 여부 — 동맹국 여부 + 재원조 쿨타임(v7.3) */
+  const pairReason = target && !aidPairAllowed(game, me, target) ? aidPairReason(game, me, target) : '';
   const partnerMaxed = target ? target.aidGiven >= RULES.aid.maxGive : false;
   const pickOne = (k: ResourceKey) => {
     sfx.tap();
@@ -697,19 +714,21 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
 
   const blockedReason = !myTurn
     ? '내 차례에만 원조할 수 있습니다.'
-    : target && pairUsed
-      ? `${country(target.country).short}와(과)는 이미 원조를 주고받았습니다 — 같은 나라와는 게임당 1회.`
-      : mode === 'offer' && giveLeft <= 0
-        ? `원조 제공은 게임당 ${RULES.aid.maxGive}회까지입니다.`
-        : mode === 'request' && takeLeft <= 0
-          ? `원조 요청 성공은 게임당 ${RULES.aid.maxTake}회까지입니다.`
-          : mode === 'request' && partnerMaxed
-            ? `${country(target!.country).short}이(가) 이미 원조 제공 한도를 다 썼습니다.`
-            : !eligible
-              ? `가치 ${RULES.aid.minValue} 이상·${RULES.aid.minQty}개 이상이어야 합니다 (지금 가치 ${worth}).`
-              : ORDER.some((k) => bundle[k] > capFor(k))
-                ? '보유한 것보다 많이 담았습니다.'
-                : '';
+    : allies.length === 0
+      ? '원조는 동맹국끼리만 주고받을 수 있습니다 — 외교에서 먼저 동맹을 맺으세요.'
+      : pairReason
+        ? pairReason
+          : mode === 'offer' && giveLeft <= 0
+          ? `원조 제공은 게임당 ${RULES.aid.maxGive}회까지입니다.`
+          : mode === 'request' && takeLeft <= 0
+            ? `원조 요청 성공은 게임당 ${RULES.aid.maxTake}회까지입니다.`
+            : mode === 'request' && partnerMaxed
+              ? `${country(target!.country).short}이(가) 이미 원조 제공 한도를 다 썼습니다.`
+              : !eligible
+                ? `가치 ${RULES.aid.minValue} 이상·${RULES.aid.minQty}개 이상이어야 합니다 (지금 가치 ${worth}).`
+                : ORDER.some((k) => bundle[k] > capFor(k))
+                  ? '보유한 것보다 많이 담았습니다.'
+                  : '';
 
   return (
     <Modal onClose={onClose} title="원조" center={false}>
@@ -717,7 +736,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         <div>
           <h3>🎁 원조 — 주고받는 별</h3>
           <p>
-            원조를 <b>주는 쪽이 ⭐+{RULES.aid.star}</b> · 제안은 1턴, 응답은 턴 무료.
+            <b>동맹국끼리만</b> 주고받습니다 · 원조를 <b>주는 쪽이 ⭐+{RULES.aid.star}</b> · 제안은 1턴, 응답은 턴 무료.
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -737,20 +756,36 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       <div className="aid-counts">
         <span className={giveLeft <= 0 ? 'is-off' : ''}>제공 {me.aidGiven}/{RULES.aid.maxGive}</span>
         <span className={takeLeft <= 0 ? 'is-off' : ''}>요청 {me.aidTaken}/{RULES.aid.maxTake}</span>
-        <span>같은 나라와 1회</span>
+        <span>
+          동맹국만 · 같은 나라 {RULES.aid.cooldownRounds}라운드 뒤
+        </span>
       </div>
+
+      {allies.length === 0 && (
+        <p className="aid-need-ally">
+          🤝 지금은 <b>동맹국이 없습니다.</b> 원조는 동맹국끼리만 주고받을 수 있어요 — <b>외교</b> 버튼에서 동맹을 먼저
+          제안하세요(상대가 수락하면 바로 원조할 수 있습니다).
+        </p>
+      )}
 
       <div className="field">
         <label>{mode === 'offer' ? '누구에게 줄까요' : '누구에게 요청할까요'}</label>
         <div className="rival-row">
           {others.map((o) => {
             const rel = relationship(game, me.id, o.id);
+            const ally = isAllied(game, me.id, o.id);
             const used = me.aidPairs.includes(o.id);
+            const last = me.aidLastRound?.[o.id];
+            const readyAt = last !== undefined ? last + RULES.aid.cooldownRounds : 0;
+            const cooling = ally && used && !aidPairAllowed(game, me, o);
             return (
               <button
                 key={o.id}
                 type="button"
-                className={`rival ${o.id === targetId ? 'is-on' : ''} ${used ? 'is-used' : ''}`}
+                disabled={!ally}
+                className={`rival ${o.id === targetId ? 'is-on' : ''} ${!ally ? 'is-off' : ''} ${
+                  cooling ? 'is-used' : ''
+                }`}
                 style={{ ['--cc' as string]: country(o.country).color }}
                 onClick={() => {
                   sfx.tap();
@@ -763,13 +798,22 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                     return next;
                   });
                 }}
-                title={used ? '이미 원조를 주고받은 나라' : undefined}
+                title={
+                  !ally
+                    ? '동맹국이 아닙니다 — 원조는 동맹국끼리만 주고받을 수 있습니다'
+                    : cooling
+                      ? `R${readyAt}부터 재원조할 수 있습니다`
+                      : undefined
+                }
               >
-                <span>{country(o.country).flag}</span>
+                <span>
+                  <CountryFlag id={o.country} title={`${country(o.country).short} 국기`} />
+                </span>
                 <b>{country(o.country).short}</b>
                 <em>
                   {o.id === leader?.id ? '👑' : REL_ICON[rel]}
-                  {used ? ' ✖' : ''}
+                  {ally ? ' 🤝' : ' ✖'}
+                  {cooling ? ` R${readyAt}~` : ''}
                 </em>
               </button>
             );
@@ -1024,7 +1068,9 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
           const done = c.submitted.includes(p.id);
           return (
             <div key={p.id} className={`bid-row ${p.id === me.id ? 'is-me' : ''}`}>
-              <span>{country(p.country).flag}</span>
+              <span>
+                <CountryFlag id={p.country} title={`${country(p.country).short} 국기`} />
+              </span>
               <b>{country(p.country).short}</b>
               <span className="bid-bar">
                 <i style={{ width: done ? '100%' : '0%' }} />
@@ -1090,7 +1136,8 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
               : '모든 특별 계약이 끝났습니다.'}
           </p>
           <p className="tiny-note">
-            {def.flag} {def.short}의 특화는 {RESOURCE_LABEL[def.specialty].icon} {RESOURCE_LABEL[def.specialty].name} — 입찰 전에 모아 두면 유리합니다.
+            <CountryFlag id={def.id} /> {def.short}의 특화는 {RESOURCE_LABEL[def.specialty].icon}{' '}
+            {RESOURCE_LABEL[def.specialty].name} — 입찰 전에 모아 두면 유리합니다.
           </p>
           <button type="button" className="btn btn-ghost btn-block" onClick={onClose}>
             닫기
@@ -1132,7 +1179,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
         return (
           <div key={choice.betrayerId} className="betray-box" style={{ marginBottom: 10 }}>
             <b>
-              ⚔️ 보복 기회 — {country(betrayer.country).flag}
+              ⚔️ 보복 기회 — <CountryFlag id={betrayer.country} />{' '}
               {country(betrayer.country).short}에게 배신당했습니다
             </b>
             <span>
@@ -1183,7 +1230,9 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
             <div key={a.id} className="ally-card is-slot">
               <div className="ac-top">
                 <span className="as-badge">{i + 1}</span>
-                <span>{country(a.country).flag}</span>
+                <span>
+                  <CountryFlag id={a.country} title={`${country(a.country).short} 국기`} />
+                </span>
                 <b>{country(a.country).name}</b>
                 <em>동맹 R{me.allySince?.[a.id] ?? game.round}</em>
               </div>
@@ -1275,7 +1324,9 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
           const sign = allianceSignBonus(sp, slot);
           return (
             <div key={o.id} className={`target-card ${taken ? 'is-off' : ''} ${mine ? 'is-mine' : ''}`}>
-              <span className="tc-flag">{country(o.country).flag}</span>
+              <span className="tc-flag">
+                <CountryFlag id={o.country} title={`${country(o.country).short} 국기`} />
+              </span>
               <span className="tc-main">
                 <b>{country(o.country).name}</b>
                 <em>
@@ -1355,7 +1406,7 @@ export function DealSheet({
     >
       <span className="eyebrow">{mode === 'counter' ? 'Counter offer' : 'Instant negotiation'}</span>
       <h3 style={{ marginTop: 6 }}>
-        {country(from.country).flag} {country(from.country).short}{' '}
+        <CountryFlag id={from.country} /> {country(from.country).short}{' '}
         {isTrade ? '무역 제안' : isAid ? (deal.aidKind === 'offer' ? '원조 제안' : '원조 요청') : '동맹 제안'}
       </h3>
 
@@ -1553,7 +1604,6 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
       .join(' ');
   return (
     <Modal onClose={onClose} title="자원 상세" center={false}>
-      <div className="sheet-grip" />
       <div className="sheet-head">
         <div>
           <h3>💠 자원 상세</h3>
@@ -1636,7 +1686,6 @@ export function GoalSheet({ game, me, onClose }: { game: GameState; me: Player; 
   const others = game.players.filter((p) => p.id !== me.id);
   return (
     <Modal onClose={onClose} title="비밀임무" center={false}>
-      <div className="sheet-grip" />
       <div className="sheet-head">
         <div>
           <h3>🎯 내 비밀임무</h3>

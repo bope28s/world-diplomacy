@@ -21,6 +21,7 @@ import {
 } from '../engine/game';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
+import CountryFlag, { cleanFlags } from './CountryFlag';
 import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
 import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, ResourceSheet, TradeSheet } from './ActionSheets';
@@ -208,7 +209,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (cur.leaderId && prev.leaderId && cur.leaderId !== prev.leaderId) {
       push({ kind: 'leader', id: cur.leaderId });
       const lp = game.players.find((p) => p.id === cur.leaderId);
-      if (lp) showNotice(`👑 ${country(lp.country).flag} ${country(lp.country).short} 선두`, LEADER_FLASH_MS);
+      if (lp) showNotice(`👑 ${country(lp.country).short} 선두`, LEADER_FLASH_MS);
     }
     const mineBefore = prev.players[game.myId];
     const mineAfter = cur.players[game.myId];
@@ -484,7 +485,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const prod = game.production[game.myId];
   const nextId = game.turnOrder[game.turnIndex + 1];
   const nextP = nextId ? playerOf(game, nextId) : null;
-  const nextLabel = nextP ? `${country(nextP.country).flag} ${country(nextP.country).short}` : '다음 라운드';
+  const nextLabel = nextP ? (
+    <>
+      <CountryFlag id={nextP.country} /> {country(nextP.country).short}
+    </>
+  ) : (
+    '다음 라운드'
+  );
   const econOrder = [...game.players].sort((a, b) => economyWorth(b.res) - economyWorth(a.res));
   const econRank = econOrder.findIndex((p) => p.id === game.myId) + 1;
   const aidGiveLeft = RULES.aid.maxGive - me.aidGiven;
@@ -550,7 +557,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     <div className={`bd v51 ${myTurn ? 'is-my-turn' : ''}`}>
       <header className="bd-top">
         <div className="bd-id">
-          <span>{country(me.country).flag}</span>
+          <span>
+            <CountryFlag id={me.country} title={`${country(me.country).short} 국기`} />
+          </span>
           <b>{country(me.country).short}</b>
           <em>내 국가</em>
         </div>
@@ -596,7 +605,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               aria-label={`${d.name} 전황 보기`}
             >
               <span className="bc-n">{i === 0 ? '👑' : i + 1}</span>
-              <span className="bc-flag">{d.flag}</span>
+              <span className="bc-flag">
+                <CountryFlag id={p.country} title={`${d.short} 국기`} />
+              </span>
               <span className="bc-main2">
                 <b>
                   <i className="bc-spec" aria-hidden>
@@ -712,7 +723,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         <button type="button" className="bd-news" onClick={() => setSheet('news')} aria-label="속보 전체 보기">
           <span className="bn-live">📡 속보</span>
           <span className={`bn-text ${newsImportant ? 'is-important' : ''}`}>
-            {latestNews ? latestNews.text : '아직 속보가 없습니다.'}
+            {latestNews ? cleanFlags(latestNews.text) : '아직 속보가 없습니다.'}
           </span>
           <span className="bn-more">전체 ›</span>
         </button>
@@ -731,7 +742,17 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               </>
             ) : (
               <>
-                <b>{myTurn ? `내 차례 ${actionNo}/2` : active ? `${country(active.country).flag} ${country(active.country).short} 차례` : ''}</b>
+                <b>
+                  {myTurn ? (
+                    `내 차례 ${actionNo}/2`
+                  ) : active ? (
+                    <>
+                      <CountryFlag id={active.country} /> {country(active.country).short} 차례
+                    </>
+                  ) : (
+                    ''
+                  )}
+                </b>
                 <span>
                   {myTurn ? '' : active?.isAI ? 'AI가 움직이는 중 · ' : '상대 입력 대기 · '}
                   다음 {nextLabel}
@@ -800,8 +821,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <span className="bact-ico">🎁</span>
             <span className="bact-tx">
               <b>원조</b>
-              <em className={aidGiveLeft <= 0 ? 'is-done' : ''}>
-                {aidGiveLeft > 0 ? `⭐+1 · ${me.aidGiven}/${RULES.aid.maxGive}` : '제공 완료'}
+              <em className={aidGiveLeft <= 0 ? 'is-done' : !myAllies.length ? 'is-lack' : ''}>
+                {!myAllies.length
+                  ? '동맹 필요'
+                  : aidGiveLeft > 0
+                    ? `⭐+1 · ${me.aidGiven}/${RULES.aid.maxGive}`
+                    : '제공 완료'}
               </em>
             </span>
           </button>
@@ -842,7 +867,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {sheet === 'goal' && <GoalSheet game={game} me={me} onClose={() => setSheet(null)} />}
       {sheet === 'news' && (
         <Modal onClose={() => setSheet(null)} title="외교 속보" center={false}>
-          <div className="sheet-grip" />
           <div className="sheet-head">
             <div>
               <h3>📡 외교 속보</h3>
@@ -860,7 +884,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                   <span className="nr-round">R{n.round}</span>
                   <span className="nr-icon">{n.icon}</span>
                   <span>
-                    {n.text}
+                    {cleanFlags(n.text)}
                     {mine && <em className="nr-terms"> · {n.trade!.terms}</em>}
                   </span>
                 </div>
@@ -873,7 +897,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
 
       {sheet === 'star' && (
         <Modal onClose={() => setSheet(null)} title="성장 별" center={false}>
-          <div className="sheet-grip" />
           <div className="sheet-head">
             <div>
               <h3>
@@ -961,7 +984,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               .map((e, i) => (
                 <div key={i} className="sl-row">
                   <span>R{e.round}</span>
-                  <span>{e.note}</span>
+                  <span>{cleanFlags(e.note)}</span>
                   <b className={e.delta < 0 ? 'minus' : ''}>
                     {e.delta > 0 ? '+' : ''}
                     {e.delta}
@@ -1287,7 +1310,9 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
           </b>
         ) : winnerPlayer ? (
           <>
-            <span>{country(winnerPlayer.country).flag} 수주</span>
+            <span>
+              <CountryFlag id={winnerPlayer.country} /> 수주
+            </span>
             <b>
               {country(winnerPlayer.country).short} ⭐+{e.data?.reward}
             </b>
@@ -1308,7 +1333,9 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
                 open ? 'is-open' : 'is-locked'
               }`}
             >
-              <span>{country(r.country).flag}</span>
+              <span>
+                <CountryFlag id={r.country} title={`${country(r.country).short} 국기`} />
+              </span>
               <b>{country(r.country).short}</b>
               <span className="bid-bar">
                 <i style={{ width: open ? `${Math.min(100, (r.qty / top) * 100)}%` : '0%' }} />

@@ -7710,3 +7710,76 @@ button {
     stroke-dasharray: none;
   }
 }
+
+/* ───────────── v7.3 인라인 SVG 국기 ─────────────
+ * 유니코드 국기 이모지는 Windows Chrome/Edge에서 'KR' 글자로 보인다.
+ * 크기는 부모 font-size를 따라가므로(1.42em × 0.95em) 기존 이모지 자리를 그대로 쓴다.
+ */
+.cflag {
+  display: inline-block;
+  width: 1.42em;
+  height: 0.95em;
+  vertical-align: -0.12em;
+  border-radius: 1.5px;
+  box-shadow: 0 0 0 0.5px rgba(30, 45, 60, 0.22);
+  flex: none;
+  overflow: hidden;
+  background: #e8eef4;
+}
+/* 국기만 있는 배지 자리 — 줄 높이가 흔들리지 않게 */
+.cc-flag,
+.bc-flag,
+.marker-flag,
+.tc-flag,
+.rec-flag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.tc-flag {
+  align-self: flex-start;
+  margin-top: 1px;
+}
+
+/* v7.3 원조 — 동맹국 한정 안내 */
+.aid-need-ally {
+  margin: 8px 0 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #fff6e6;
+  border: 1px solid #f0d8a8;
+  color: #7a5518;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.aid-need-ally b {
+  color: #6a4610;
+}
+.rival.is-off {
+  opacity: 0.42;
+  filter: grayscale(0.7);
+  cursor: default;
+}
+.bd.v51 .bact.act-aid em.is-lack {
+  color: #d9822b;
+}
+.aw-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 4px;
+}
+.cs-flag {
+  font-size: 19px;
+}
+.bd-cta .cta-flag,
+.btn .cta-flag {
+  margin-right: 2px;
+}
+
+/* 원조·무역 실행 버튼의 잠금 상태를 한눈에 — 사유는 바로 위 안내 줄에 있다 */
+.sheet-cta .btn-primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

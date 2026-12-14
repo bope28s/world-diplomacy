@@ -10,7 +10,8 @@ export interface UpkeepCost {
 
 /**
  * v6.4 점진적 유지비 — 라운드가 갈수록 자금·기술·에너지까지 요구한다.
- * (후보 기준: R1 4 · R2 4 · R3 5 · R4 6 · R5 10 · R6 13 · R7 15 · R8 16 · R9 20 · R10 23 가치)
+ * (후보 기준: R1 4 · R2 4 · R3 5 · R4 6 · R5 10 · R6 13 · R7 15 · R8 16 · R9 24 · R10 33 가치)
+ * v7.3: R10을 ⚡4·🔬4(가치 27 → 33)로 올려 후반 에너지·기술 잉여를 줄인다.
  */
 export const PROGRESSIVE_UPKEEP: UpkeepCost[] = [
   { money: 0, food: 2, energy: 0, tech: 0 }, // R1  가치 4
@@ -22,7 +23,7 @@ export const PROGRESSIVE_UPKEEP: UpkeepCost[] = [
   { money: 2, food: 3, energy: 1, tech: 1 }, // R7  가치 15
   { money: 3, food: 3, energy: 1, tech: 1 }, // R8  가치 16
   { money: 3, food: 3, energy: 2, tech: 3 }, // R9  가치 24
-  { money: 3, food: 3, energy: 3, tech: 3 }, // R10 가치 27
+  { money: 3, food: 3, energy: 4, tech: 4 }, // R10 가치 33 (v7.3: ⚡4·🔬4 — 후반 잉여 감소)
 ];
 
 /** v6.3 기존 유지비 — 1~5R 🌾2 · 6~10R 🌾3 + 💰3 (A/B/C/D 비교의 '기존') */
@@ -170,7 +171,9 @@ export const RULES = {
    * 🎁 원조 — 제4의 행동.
    *  · 원조 제안: 내 자원을 상대에게 주고 나는 ⭐+1 (제공 성공 최대 2회 → ⭐+2)
    *  · 원조 요청: 상대에게 자원을 요청, 수락하면 상대가 ⭐+1 (요청 성공 최대 2회)
-   *  · 같은 두 나라 사이 원조는 방향 무관 게임당 1회, 제안 1턴 · 응답 턴 무료
+   *  · v7.3: **동맹국끼리만** 주고받을 수 있고(allyOnly), 같은 나라와는 **3라운드 뒤** 재원조
+   *    (cooldownRounds, `state.round - 마지막 원조 라운드 >= 3` — R2 성사 → R5부터)
+   *  · 제안 1턴 · 응답 턴 무료
    *  · "1개 주고 별 복사"를 막기 위해 시장 매도가 기준 최소 가치·수량을 둔다
    */
   aid: {
@@ -184,6 +187,10 @@ export const RULES = {
     maxTake: 2,
     /** 원조 성사 시 제공자 ⭐ */
     star: 1,
+    /** v7.3 — 원조는 동맹국끼리만 (미동맹국·배신 쿨타임 중인 나라와는 불가) */
+    allyOnly: true,
+    /** v7.3 — 같은 나라와 재원조까지 필요한 경과 라운드 (0이면 게임당 1회) */
+    cooldownRounds: 3,
   },
 
   /**

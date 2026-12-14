@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
+import CountryFlag from './CountryFlag';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
 import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
 
@@ -310,7 +311,9 @@ export default function WorldMap({
                 aria-label={`${def.name} 별 ${m.player.stars}`}
               >
                 <span className="marker-dot">
-                  <span className="marker-flag">{def.flag}</span>
+                  <span className="marker-flag">
+                    <CountryFlag id={m.player.country} title={`${def.short} 국기`} />
+                  </span>
                   {isBid && <span className="marker-contract">🔒</span>}
                   {short && <span className="marker-warn">!</span>}
                 </span>

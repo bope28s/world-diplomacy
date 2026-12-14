@@ -15,6 +15,7 @@ import {
   tradeDemand,
 } from '../engine/game';
 import Modal from './Modal';
+import CountryFlag from './CountryFlag';
 
 const ORDER: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
 
@@ -66,11 +67,10 @@ export default function CountrySheet({
 
   return (
     <Modal onClose={onClose} title={`${d.name} 전황`} center={false}>
-      <div className="sheet-grip" />
       <div className="sheet-head">
         <div>
           <h3>
-            {d.flag} {d.name}
+            <CountryFlag id={p.country} className="cs-flag" /> {d.name}
             {isMe && <em className="cs-me">내 국가</em>}
             {!isMe && p.isAI && <em className="cs-tag">{STYLE_LABEL[p.style]}</em>}
           </h3>
@@ -162,7 +162,7 @@ export default function CountrySheet({
             {allies.length ? (
               allies.map((a) => (
                 <span key={a.id} className="cs-rel-main">
-                  🤝 {country(a.country).flag} {country(a.country).short}와 동맹 (R{p.allySince?.[a.id] ?? game.round} 체결)
+                  🤝 <CountryFlag id={a.country} /> {country(a.country).short}와 동맹 (R{p.allySince?.[a.id] ?? game.round} 체결)
                 </span>
               ))
             ) : (
@@ -191,7 +191,7 @@ export default function CountrySheet({
               .filter((a) => a.id !== game.myId)
               .map((a) => (
                 <span key={a.id} className="cs-rel-main">
-                  🤝 {country(a.country).flag} {country(a.country).short}와 동맹 중
+                  🤝 <CountryFlag id={a.country} /> {country(a.country).short}와 동맹 중
                 </span>
               ))}
             {p.noAllyUntil >= game.round && <span className="cs-rel-warn">재동맹 금지 R{p.noAllyUntil}까지</span>}

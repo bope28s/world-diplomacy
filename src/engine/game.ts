@@ -505,6 +505,7 @@ export function createPlayer(
     aidGiven: 0,
     aidTaken: 0,
     aidPairs: [],
+    aidLastRound: {},
     betrayCount: 0,
     firstAllianceDone: false,
     noAllyUntil: 0,
@@ -1975,9 +1976,37 @@ function releaseAlliance(s: GameState, a: Player, b: Player) {
 
 /* ───────────── 🎁 원조 ───────────── */
 
+/**
+ * v7.3 — 이 상대와 지금 원조할 수 있는가.
+ *  · RULES.aid.allyOnly — 서로 동맹 중인 나라끼리만
+ *  · RULES.aid.cooldownRounds — 같은 나라와는 마지막 원조 성사 라운드에서 N라운드가 지나야
+ *    (`round - last >= N`, R2 성사 → R5부터). 0이면 기존처럼 게임당 1회.
+ */
+export function aidPairAllowed(s: GameState, actor: Player, target: Player): boolean {
+  if (RULES.aid.allyOnly && !(actor.allyIds ?? []).includes(target.id)) return false;
+  if (!(actor.aidPairs ?? []).includes(target.id)) return true;
+  if (!RULES.aid.cooldownRounds) return false;
+  const last = actor.aidLastRound?.[target.id];
+  // 쿨타임 도입 전(v7.2 이하) 세이브는 기록이 없다 — 이미 주고받은 상대로 보고 더는 허용하지 않는다
+  return last !== undefined && s.round - last >= RULES.aid.cooldownRounds;
+}
+
+/** 원조가 막힌 이유 — 화면 안내 문구 */
+export function aidPairReason(s: GameState, actor: Player, target: Player): string {
+  if (RULES.aid.allyOnly && !(actor.allyIds ?? []).includes(target.id)) {
+    return `${target.name}은(는) 동맹국이 아닙니다 — 원조는 동맹국끼리만 주고받을 수 있습니다.`;
+  }
+  const last = actor.aidLastRound?.[target.id];
+  if (last !== undefined && RULES.aid.cooldownRounds) {
+    const readyAt = last + RULES.aid.cooldownRounds;
+    return `${target.name}와(과)는 R${last}에 원조했습니다 — 재원조는 R${readyAt}부터 가능합니다 (지금 R${s.round}).`;
+  }
+  return `${target.name}와(과)는 이미 원조를 주고받았습니다 — 같은 나라와는 게임당 1회.`;
+}
+
 /** 원조 가능 여부 — 한도·상대 이력·최소 가치. 통과하면 null */
 function aidCheck(
-  _s: GameState,
+  s: GameState,
   actor: Player,
   target: Player,
   kind: 'offer' | 'request',
@@ -1993,7 +2022,7 @@ function aidCheck(
     if (actor.aidTaken >= RULES.aid.maxTake) return `원조 요청 성공은 게임당 ${RULES.aid.maxTake}회까지입니다.`;
     if (target.aidGiven >= RULES.aid.maxGive) return `${target.name}은(는) 이미 원조 제공 한도를 다 썼습니다.`;
   }
-  if (actor.aidPairs.includes(target.id)) return `${target.name}와(과)는 이미 원조를 주고받았습니다 — 같은 나라와는 게임당 1회.`;
+  if (!aidPairAllowed(s, actor, target)) return aidPairReason(s, actor, target);
   return null;
 }
 
@@ -2005,6 +2034,9 @@ function completeAid(s: GameState, giver: Player, receiver: Player, bundle: Part
   if (byRequest) receiver.aidTaken += 1;
   if (!giver.aidPairs.includes(receiver.id)) giver.aidPairs.push(receiver.id);
   if (!receiver.aidPairs.includes(giver.id)) receiver.aidPairs.push(giver.id);
+  // v7.3 재원조 쿨타임 — 양쪽에 마지막 성사 라운드를 적는다
+  giver.aidLastRound = { ...(giver.aidLastRound ?? {}), [receiver.id]: s.round };
+  receiver.aidLastRound = { ...(receiver.aidLastRound ?? {}), [giver.id]: s.round };
   const rel = relationOf(s, giver.id, receiver.id);
   rel.score = Math.min(6, rel.score + 2);
   addStars(s, giver, 'aid', RULES.aid.star, `${country(receiver.country).short} 원조`);

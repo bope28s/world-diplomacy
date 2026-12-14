@@ -21,6 +21,7 @@ import {
   canPay,
   devCost,
   foodGap,
+  aidPairAllowed,
   isAllied,
   marketBuyPrice,
   marketSellPrice,
@@ -543,7 +544,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     // 🎁 원조 요청 — 자금도 무역 상대도 마땅치 않으면 잘 사는 나라에 손을 벌린다
     if (ai.aidTaken < RULES.aid.maxTake) {
       const donors = others(state, ai.id)
-        .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && !ai.aidPairs.includes(o.id))
+        .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && aidPairAllowed(state, ai, o))
         .sort((a, b) => spareWorth(state, b) - spareWorth(state, a));
       if (BALANCE.aidComposite) {
         // 4자원을 조합해 요청 — 식량만이 아니라 다음 유지비·발전 재료까지 한 번에
@@ -724,7 +725,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     if (BALANCE.aidComposite) {
       // 4자원 복합 묶음 — 상대가 지금 아쉬워하는 자원을 골라 가치 7 이상으로
       const targets = others(state, ai.id)
-        .filter((o) => !ai.aidPairs.includes(o.id) && o.aidGiven < RULES.aid.maxGive)
+        .filter((o) => aidPairAllowed(state, ai, o) && o.aidGiven < RULES.aid.maxGive)
         .sort((a, b) => {
           const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
           return lead(a) - lead(b) || a.stars - b.stars || spareWorth(state, b) - spareWorth(state, a);
@@ -748,7 +749,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       const spare = spareWorth(state, ai);
       if (spare >= 7) {
         const donor = others(state, ai.id)
-          .filter((o) => !ai.aidPairs.includes(o.id) && o.aidGiven < RULES.aid.maxGive)
+          .filter((o) => aidPairAllowed(state, ai, o) && o.aidGiven < RULES.aid.maxGive)
           .sort((a, b) => {
             const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
             return lead(a) - lead(b) || spareWorth(state, b) - spareWorth(state, a) || a.stars - b.stars;
@@ -777,7 +778,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     if (BALANCE.aidComposite) {
       // 유지비·발전·입찰 부족을 4자원으로 조합해 요청 — 제공 한도는 '주는 쪽' 기준으로 따로 본다
       const donors = others(state, ai.id)
-        .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && !ai.aidPairs.includes(o.id))
+        .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && aidPairAllowed(state, ai, o))
         .sort((a, b) => spareWorth(state, b) - spareWorth(state, a));
       const donor = donors.find((o) => aidRequestBundle(state, ai, o));
       const want = donor ? aidRequestBundle(state, ai, donor) : null;
@@ -786,7 +787,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       const lacks = ai.res.energy < cost.energy || ai.res.tech < cost.tech;
       if (lacks) {
         const donor = others(state, ai.id)
-          .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && !ai.aidPairs.includes(o.id))
+          .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && aidPairAllowed(state, ai, o))
           .sort((a, b) => b.res.energy + b.res.tech - (a.res.energy + a.res.tech))[0];
         if (donor) {
           const want: Partial<Resources> =
@@ -1037,7 +1038,14 @@ export function aiAidVerdict(
   const bundle = kind === 'offer' ? give : want;
   const worth = aidWorth(bundle);
   if (!worth) return { ok: false, reason: '원조 품목이 없습니다.' };
-  if (ai.aidPairs.includes(other.id)) return { ok: false, reason: '이미 원조를 주고받은 사이입니다.' };
+  if (!aidPairAllowed(state, ai, other))
+    return {
+      ok: false,
+      reason:
+        RULES.aid.allyOnly && !(ai.allyIds ?? []).includes(other.id)
+          ? '동맹국이 아닙니다 — 원조는 동맹국끼리만 주고받습니다.'
+          : '같은 나라와는 아직 재원조할 수 없습니다.',
+    };
 
   /* v7.0 — 받는 쪽·주는 쪽 모두 '내 별에 생기는 실질 손익'으로 판단한다.
      상대가 1위여도 내가 얻는 이익이 상대 이익(⭐+1)보다 크면 수락한다. */

@@ -16,6 +16,7 @@ import {
   type Seat,
 } from '../net/room';
 import GameScreen from './GameScreen';
+import CountryFlag from './CountryFlag';
 import { sfx } from '../audio/sound';
 import { clearOnlineSession, loadOnlineSession, saveOnlineSession, touchOnlineSession } from '../onlineSession';
 
@@ -345,7 +346,9 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
                       style={{ ['--cc' as string]: c.color }}
                       onClick={() => setCountryId(id)}
                     >
-                      <span>{c.flag}</span>
+                      <span>
+                        <CountryFlag id={id} title={`${c.short} 국기`} />
+                      </span>
                       <b>{c.short}</b>
                     </button>
                   );
@@ -404,7 +407,9 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
                 const c = country(s.country);
                 return (
                   <div key={s.id} className="pick">
-                    <span className="pflag">{c.flag}</span>
+                    <span className="pflag">
+                      <CountryFlag id={s.country} title={`${c.short} 국기`} />
+                    </span>
                     <span className="pmain">
                       <b>
                         {s.name} {s.id === room.hostId ? '· 방장' : ''}

@@ -5,6 +5,7 @@ import { createGame } from '../engine/game';
 import { RULES, RESOURCE_LABEL } from '../data/rules';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
+import CountryFlag from './CountryFlag';
 import { sfx } from '../audio/sound';
 
 interface Props {
@@ -113,7 +114,9 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
                     >
                       <span className="cc-check">{selected === id ? '✓' : ''}</span>
                       <span className="cc-top">
-                        <span className="cc-flag">{c.flag}</span>
+                        <span className="cc-flag">
+                          <CountryFlag id={id} title={`${c.short} 국기`} />
+                        </span>
                         <span className="cc-name">{c.short}</span>
                       </span>
                       <span className="cc-ability">{c.ability}</span>
@@ -130,7 +133,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           ))}
         </div>
         <p className="tiny-note">
-          {def.flag} {def.name} — {def.abilityDetail}
+          <CountryFlag id={selected} /> {def.name} — {def.abilityDetail}
         </p>
       </section>
 
@@ -153,14 +156,20 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
                 style={{ ['--cc' as string]: c.color }}
                 onClick={() => toggleRival(id)}
               >
-                <span>{c.flag}</span>
+                <span>
+                  <CountryFlag id={id} title={`${c.short} 국기`} />
+                </span>
                 <b>{c.short}</b>
               </button>
             );
           })}
         </div>
         <p className="tiny-note">
-          {def.flag} {def.name} + {rivals.map((r) => COUNTRIES[r].flag).join(' ')} — {total}개국 대전
+          <CountryFlag id={selected} /> {def.name} +{' '}
+          {rivals.map((r) => (
+            <CountryFlag key={r} id={r} title={`${COUNTRIES[r].short} 국기`} />
+          ))}{' '}
+          — {total}개국 대전
         </p>
       </section>
 
@@ -218,7 +227,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
 
       <div className="home-foot">
         <span>
-          v7.2 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리
+          v7.3 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
@@ -246,13 +255,18 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
             else onStart(selected, rivals, support, advisor);
           }}
         >
-          {mode === 'online' ? '🌐 온라인 대전 시작' : `${def.flag} ${def.name}(으)로 시작`}
+          {mode === 'online' ? (
+            '🌐 온라인 대전 시작'
+          ) : (
+            <>
+              <CountryFlag id={selected} className="cta-flag" /> {def.name}(으)로 시작
+            </>
+          )}
         </button>
       </div>
 
       {help && (
         <Modal onClose={() => setHelp(false)} title="게임 규칙">
-          <div className="sheet-grip" />
           <div className="sheet-head">
             <div>
               <h3>네 가지 행동, 10라운드 최다 별</h3>
@@ -310,15 +324,17 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
               없이 1턴. <b>마지막(10) 라운드에는 배신할 수 없습니다.</b>
             </li>
             <li>
-              <b>🎁 원조</b> — 제4의 행동. <b>원조 제안</b>(내 자원을 주고 나 ⭐+1)과 <b>원조 요청</b>(상대에게 자원을 받고 상대 ⭐+1)
-              두 가지. <b>💰/🌾/⚡/🔬 네 자원을 섞어 한 번에</b> 보낼 수 있고(합계 가치 7 이상·2개 이상, 예: 🌾4 · ⚡3 · 🔬3 · 💰7),
+              <b>🎁 원조</b> — 제4의 행동. <b>동맹국끼리만</b> 주고받습니다(미동맹국·배신 직후 2라운드 안의 나라와는 불가).
+              <b>원조 제안</b>(내 자원을 주고 나 ⭐+1)과 <b>원조 요청</b>(상대에게 자원을 받고 상대 ⭐+1) 두 가지.
+              <b>💰/🌾/⚡/🔬 네 자원을 섞어 한 번에</b> 보낼 수 있고(합계 가치 7 이상·2개 이상, 예: 🌾4 · ⚡3 · 🔬3 · 💰7),
               빠른 선택 버튼은 그 자원만 채우므로 다른 자원에 담아 둔 수량은 그대로 남습니다.
-              제공 성공 최대 2회(⭐+2), 요청 성공 최대 2회, <b>같은 나라와는 방향 무관 게임당 1회</b>. 제안은 1턴, 응답은 턴 무료.
+              제공 성공 최대 2회(⭐+2), 요청 성공 최대 2회. <b>같은 나라와는 마지막 원조에서 3라운드가 지나야</b> 다시 주고받을 수
+              있습니다(R2에 원조 → R5부터). 제안은 1턴, 응답은 턴 무료.
               AI는 내가 얻는 실질 이익(유지비 방지·발전 가능성)이 자기 이익보다 크면 선두의 원조도 받아들입니다.
             </li>
             <li>
               <b>유지비</b> — 라운드 종료 때 정산합니다. <b>R1~2 🌾2 → R3 🌾2·💰1 → R4 🌾2·💰2 → R5 🌾2·💰2·🔬1 →
-              R6 🌾2·💰2·🔬1·⚡1 → R7 🌾3·💰2·🔬1·⚡1 → R8 🌾3·💰3·🔬1·⚡1 → R9 🌾3·💰3·🔬3·⚡2 → R10 🌾3·💰3·🔬3·⚡3</b>.
+              R6 🌾2·💰2·🔬1·⚡1 → R7 🌾3·💰2·🔬1·⚡1 → R8 🌾3·💰3·🔬1·⚡1 → R9 🌾3·💰3·🔬3·⚡2 → R10 🌾3·💰3·🔬4·⚡4</b>.
               하나라도 부족하면 그 자원은 0으로 차감되고 이번 라운드 <b>⭐−1</b>(부족 항목이 여러 개여도 −1). 자원 바를 누르면
               자원별 보유·생산·이번/다음 라운드 유지비를 볼 수 있습니다.
             </li>

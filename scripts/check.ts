@@ -91,14 +91,14 @@ function humanGame(seed = 411): GameState {
   for (const p of g.players) p.goal = p.goals[0] ?? 'tradeKing';
   return g;
 }
-/** v6.3 동맹 배선 — allyIds·allySince를 함께 세팅한다 */
+/** v6.3 동맹 배선 — allyIds·allySince를 함께 세팅한다 (이미 맺은 동맹은 유지하고 덧붙인다) */
 function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const a = playerOf(s, aId);
   const b = playerOf(s, bId);
-  a.allyIds = [bId];
-  b.allyIds = [aId];
-  a.allySince = { [bId]: round };
-  b.allySince = { [aId]: round };
+  if (!a.allyIds.includes(bId)) a.allyIds = [...a.allyIds, bId];
+  if (!b.allyIds.includes(aId)) b.allyIds = [...b.allyIds, aId];
+  a.allySince = { ...a.allySince, [bId]: round };
+  b.allySince = { ...b.allySince, [aId]: round };
 }
 
 /* 1. 생성 구조 */
@@ -106,7 +106,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 10, '버전 10 (v7.1)');
+  eq(g.version, 11, '버전 11 (v7.3)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -605,7 +605,8 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   me.goal = 'economy';
   g.players.forEach((p) => {
     p.stars = 10;
-    p.res = { money: 5, food: 5, energy: 3, tech: 3 };
+    // v7.3 R10 유지비(💰3 🌾3 ⚡4 🔬4)를 모두 낼 수 있는 양 — 유지비 실패로 별이 깎이지 않게
+    p.res = { money: 5, food: 5, energy: 4, tech: 4 };
   });
   me.res.money = 31; // R10 유지비 💰3을 내고 28 — 목표(20 이상) 달성
   g.players[1].res.tech = 20; // 63 — 경제 1위 공개상은 이쪽으로
@@ -621,7 +622,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 10, '세이브 버전 10');
+  eq(g.version, 11, '세이브 버전 11');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -994,14 +995,14 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
       const u = upkeepForRound(r);
       return `${u.money}/${u.food}/${u.energy}/${u.tech}`;
     }),
-    ['0/2/0/0', '0/2/0/0', '1/2/0/0', '2/2/0/0', '2/2/0/1', '2/2/1/1', '2/3/1/1', '3/3/1/1', '3/3/2/3', '3/3/3/3'],
+    ['0/2/0/0', '0/2/0/0', '1/2/0/0', '2/2/0/0', '2/2/0/1', '2/2/1/1', '2/3/1/1', '3/3/1/1', '3/3/2/3', '3/3/4/4'],
     '라운드별 유지비 표',
   );
-  eq([1, 3, 5, 6, 7, 9, 10].map((r) => upkeepValue(upkeepForRound(r))), [4, 5, 9, 12, 14, 24, 27], '유지비 가치');
+  eq([1, 3, 5, 6, 7, 9, 10].map((r) => upkeepValue(upkeepForRound(r))), [4, 5, 9, 12, 14, 24, 33], '유지비 가치');
   ok(upkeepForRound(1).money === 0 && upkeepForRound(2).money === 0, 'R1~2는 자금 유지비 없음');
   ok(upkeepForRound(3).money === 1, 'R3부터 자금 1');
   ok(upkeepForRound(9).energy === 2 && upkeepForRound(9).tech === 3, 'R9는 에너지 2·기술 3');
-  ok(upkeepForRound(10).energy === 3 && upkeepForRound(10).tech === 3, 'R10은 에너지·기술 3');
+  ok(upkeepForRound(10).energy === 4 && upkeepForRound(10).tech === 4, 'R10은 에너지·기술 4 (v7.3)');
 
   // R2: 자금 0이어도 감점 없음
   const g = base(56);
@@ -1481,7 +1482,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   }
 }
 
-/* 43. 🎁 원조 — 최소 가치·⭐·한도·같은 나라 1회 */
+/* 43. 🎁 원조 — 최소 가치·⭐·한도·동맹국 한정·3R 쿨타임 (v7.3) */
 {
   ok(aidEligible({ food: 4 }), '가치 8 — 기준 통과');
   ok(!aidEligible({ food: 2 }), '가치 4 — 기준 미달');
@@ -1490,8 +1491,18 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
   const g = humanGame(431);
   const [p1, p2, p3] = g.players;
+  // v7.3 — 원조는 동맹국끼리만. 세 나라를 이어 두고 시작한다
+  linkAlly(g, p1.id, p2.id);
+  linkAlly(g, p1.id, p3.id);
   setRes(g, p1.id, { food: 9, money: 20 });
   active(g, p1.id);
+
+  // 미동맹국과는 원조 불가 — 사유가 동맹 안내로 나온다
+  const stranger = g.players.find((p) => p.id !== p1.id && p.id !== p2.id && p.id !== p3.id);
+  if (stranger) {
+    const no = run(g, { type: 'aidOffer', target: stranger.id, give: { food: 4 } }, p1.id);
+    ok(!no.ok && /동맹국/.test(no.message ?? ''), '미동맹국에는 원조 불가(v7.3)', no.message);
+  }
   const small = run(g, { type: 'aidOffer', target: p2.id, give: { food: 2 } }, p1.id);
   ok(!small.ok, '가치 미달 원조 거절', small.message);
 
@@ -1510,12 +1521,19 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(playerOf(acc.state, p2.id).res.food, foodBefore + 4, '상대가 원조 수령');
   eq(acc.state.turnIndex, g.turnIndex + 1, '응답 뒤 제안국 턴 넘김');
 
-  // 같은 나라와 재원조 불가
+  // 같은 나라와 재원조 — 3라운드가 지나야 한다 (R1 성사 → R4부터)
   const g2 = clone(acc.state);
   active(g2, p1.id);
   setRes(g2, p1.id, { food: 12, money: 20 });
+  g2.round = 3;
+  const tooSoon = run(g2, { type: 'aidOffer', target: p2.id, give: { food: 4 } }, p1.id);
+  ok(!tooSoon.ok && /R4부터/.test(tooSoon.message ?? ''), '재원조는 3R 뒤 — R3에는 불가', tooSoon.message);
+  g2.round = 4;
   const again = run(g2, { type: 'aidOffer', target: p2.id, give: { food: 4 } }, p1.id);
-  ok(!again.ok, '같은 나라와는 원조 1회', again.message);
+  ok(again.ok && !!again.state.pendingDeal, 'R4에는 같은 나라와 재원조 가능(v7.3)', again.message);
+  const accAgain = run(again.state, { type: 'dealAccept' }, p2.id);
+  ok(accAgain.ok, '재원조 수락', accAgain.message);
+  eq(playerOf(accAgain.state, p1.id).aidLastRound?.[p2.id], 4, '재원조 라운드 갱신');
 
   // 다른 나라에는 두 번째까지, 세 번째는 한도 초과
   const g3 = clone(g2);
@@ -1536,6 +1554,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 {
   const g = humanGame(441);
   const [p1, p2] = g.players;
+  linkAlly(g, p1.id, p2.id);
   setRes(g, p2.id, { food: 10, money: 30 });
   setRes(g, p1.id, { food: 0, money: 0 });
   active(g, p1.id);
@@ -1558,6 +1577,10 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(451);
   const ai = g.players.find((p) => p.isAI)!;
   const me = playerOf(g, 'me');
+  linkAlly(g, ai.id, me.id);
+  // 미동맹국 원조는 판정 전에 거절 (v7.3)
+  const nonAlly = g.players.find((p) => p.id !== ai.id && p.id !== me.id)!;
+  ok(!aiAidVerdict(g, ai, nonAlly, 'offer', { food: 4 }, {}).ok, '동맹국이 아니면 원조 거절(v7.3)');
   // 선두가 되면 AI는 원조를 거절
   me.stars = ai.stars + 5;
   const leaderNo = aiAidVerdict(g, ai, me, 'offer', { food: 4 }, {});
@@ -1944,6 +1967,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(561);
   const ai = g.players[1];
   const leader = g.players[0];
+  linkAlly(g, ai.id, leader.id);
   g.round = 4;
   leader.stars = 12;
   ai.stars = 3;
@@ -1959,6 +1983,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g2 = base(562);
   const me2 = g2.players[0];
   const ai2 = g2.players[1];
+  linkAlly(g2, me2.id, ai2.id);
   g2.round = 5;
   setRes(g2, ai2.id, { money: 10, food: 12, energy: 9, tech: 9 });
   setRes(g2, me2.id, { money: 4, food: 4, energy: 4, tech: 4 });
@@ -1971,6 +1996,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ai2.aidGiven = 0;
   ai2.aidTaken = 2;
   const g3 = base(563);
+  linkAlly(g3, g3.players[1].id, g3.players[0].id);
   setRes(g3, g3.players[1].id, { money: 4, food: 0, energy: 3, tech: 3 });
   g3.round = 4;
   ok(aiAidVerdict(g3, g3.players[1], g3.players[0], 'offer', { food: 4 }, {}).ok, 'v7.0 — 요청 한도와 무관하게 제공 수락'); 
@@ -2080,7 +2106,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 10, '세이브 버전 10');
+  eq(SAVE_VERSION, 11, '세이브 버전 11');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2088,7 +2114,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 10, '마이그레이션 후 버전 10');
+  eq(m?.version, 11, '마이그레이션 후 버전 11');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');

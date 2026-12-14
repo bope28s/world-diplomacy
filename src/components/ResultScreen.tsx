@@ -5,6 +5,7 @@ import { resultStandings, standingStars, type Standing } from '../engine/game';
 import { goalBonus, goalDef } from '../data/goals';
 import { RULES } from '../data/rules';
 import { sfx } from '../audio/sound';
+import CountryFlag from './CountryFlag';
 
 interface Props {
   game: GameState;
@@ -96,9 +97,9 @@ export default function ResultScreen({ game, onRestart }: Props) {
             <p className="rh-sub">
               {myRank === 1
                 ? winners.length > 1
-                  ? `공동 우승 — ${winners.map((p) => `${country(p.country).flag} ${country(p.country).short}`).join(' · ')} ⭐${meRow?.total ?? 0}`
+                  ? `공동 우승 — ${winners.map((p) => country(p.country).short).join(' · ')} ⭐${meRow?.total ?? 0}`
                   : `내 별 ⭐${meRow?.total ?? 0} · ${total}개국 중 최다`
-                : `1위 ${country(leaderRow.country).flag} ${country(leaderRow.country).short} ⭐${leaderRow.total} — 나와 ${gap}별 차`}
+                : `1위 ${country(leaderRow.country).short} ⭐${leaderRow.total} — 나와 ${gap}별 차`}
             </p>
           </>
         ) : (
@@ -141,7 +142,9 @@ export default function ResultScreen({ game, onRestart }: Props) {
               }`}
             >
               <span className="rk">{champion ? '👑' : tied ? '=' : rk}</span>
-              <span className="rflag">{d.flag}</span>
+              <span className="rflag">
+                <CountryFlag id={p.country} title={`${d.short} 국기`} />
+              </span>
               <span className="rname">
                 <b>{d.name}</b>
                 <span className="rbreak">
@@ -187,7 +190,9 @@ export default function ResultScreen({ game, onRestart }: Props) {
           const g = goalDef(player?.goal ?? null);
           return (
             <div key={p.id} className="grow">
-              <span>{country(p.country).flag}</span>
+              <span>
+                <CountryFlag id={p.country} />
+              </span>
               <b>{country(p.country).short}</b>
               {stage >= 1 && g ? (
                 <>
@@ -213,7 +218,13 @@ export default function ResultScreen({ game, onRestart }: Props) {
           const top = a ? Math.max(...Object.values(a.metric)) : 0;
           const names = (a?.ids ?? []).map((id) => {
             const player = game.players.find((x) => x.id === id);
-            return `${country(player?.country ?? 'KR').flag}${country(player?.country ?? 'KR').short}`;
+            const cid = player?.country ?? 'KR';
+            return (
+              <span key={id} className="aw-who">
+                <CountryFlag id={cid} />
+                {country(cid).short}
+              </span>
+            );
           });
           return (
             <div key={row.key} className={`aw-row ${a && a.ids.includes(game.myId) ? 'is-me' : ''}`}>
@@ -222,7 +233,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
               </span>
               {stage >= 2 && a ? (
                 <>
-                  <b className={a.tie ? 'is-tie' : ''}>{names.join(' · ')}</b>
+                  <b className={a.tie ? 'is-tie' : ''}>{names}</b>
                   <span className="aw-metric">
                     {row.key === 'economy' ? `${top}` : `${top}회`}
                     {a.tie && <i>공동 1위</i>}

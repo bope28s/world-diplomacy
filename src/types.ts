@@ -100,8 +100,10 @@ export interface Player {
   aidGiven: number;
   /** 🎁 원조 요청 성공 횟수 — 최대 2회 */
   aidTaken: number;
-  /** 같은 나라와 원조를 주고받은 이력 — 방향 무관 게임당 1회 */
+  /** 같은 나라와 원조를 주고받은 이력 — 방향 무관. v7.3부터 3라운드 뒤 재원조 가능 */
   aidPairs: string[];
+  /** v7.3 원조 기록 — 상대별 마지막 원조 성사 라운드 (재원조 쿨타임 판정) */
+  aidLastRound?: Record<string, number>;
   /** 게임 중 배신 횟수 — 2번째부터 ⭐−1 */
   betrayCount: number;
   /** 첫 동맹 ⭐+1을 이미 받았는지 (게임당 1회) */
