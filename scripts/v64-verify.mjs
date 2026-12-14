@@ -112,11 +112,18 @@ const closeOverlay = async (p) => {
     await wait(p, 250);
   }
 };
-/** 대기열 팝업이 여러 개면 모두 닫는다 */
+/** 대기열 팝업이 여러 개면 모두 닫는다(즉시 협상 창은 거절로 처리) */
 const closeAll = async (p) => {
   for (let i = 0; i < 8; i += 1) {
     if (!(await p.locator('.overlay').count())) break;
-    await p.keyboard.press('Escape').catch(() => {});
+    const label = await p.evaluate(() => document.querySelector('.overlay')?.getAttribute('aria-label') ?? '');
+    if (/협상/.test(label)) {
+      const rej = p.locator('.overlay .btn-quiet', { hasText: '거절' });
+      if (await rej.count()) await rej.first().click().catch(() => {});
+      else await p.keyboard.press('Escape').catch(() => {});
+    } else {
+      await p.keyboard.press('Escape').catch(() => {});
+    }
     await wait(p, 350);
   }
 };
@@ -198,6 +205,7 @@ const p = await make(360, 700);
     await p.locator('.goal-card').first().click();
     await wait(p, 1500);
   }
+  await closeAll(p);
   const goalBtn = await p.locator('.bd-top .bd-goal').count();
   check('상단 헤더 🎯 비밀 목표 버튼', goalBtn === 1, `${goalBtn}개`);
   const fit = await fitOf(p);
@@ -208,6 +216,7 @@ const p = await make(360, 700);
   await shot(p, 'v64-02-turn1');
 
   /* 🎯 팝업 */
+  await closeAll(p);
   await p.locator('.bd-top .bd-goal').click();
   await wait(p, 450);
   const goalTxt = await text(p, '.overlay .sheet');
@@ -215,11 +224,12 @@ const p = await make(360, 700);
   check('🎯 팝업 — 내 비밀 목표·진행·보상', /내 비밀 목표/.test(goalTxt) && /진행 상황/.test(goalTxt) && /달성 ⭐\+/.test(goalTxt));
   check('🎯 팝업 — 나에게만 보인다 안내', /나에게만/.test(goalTxt));
   await shot(p, 'v64-03-goal');
-  await closeOverlay(p);
+  await closeAll(p);
 }
 
 /* 3) 자원 상세 — 자원 바 탭 */
 {
+  await closeAll(p);
   await p.locator('.bd-res .brs').first().click();
   await wait(p, 450);
   const resTxt = await text(p, '.overlay .sheet');
@@ -229,7 +239,7 @@ const p = await make(360, 700);
   check('자원 상세 — 이번/다음 유지비', /이번 라운드 유지비/.test(resTxt) && /다음 라운드/.test(resTxt));
   check('자원 상세 — 생산·보유 열', /생산/.test(resTxt) && /보유/.test(resTxt));
   await shot(p, 'v64-04-resource');
-  await closeOverlay(p);
+  await closeAll(p);
 }
 
 /* 4) 무역 협상 전망 + 행동 후 유지비 */

@@ -91,6 +91,9 @@
 - `scripts/v64-verify.mjs` **35/35 통과, 콘솔 오류 0** (`360×700`) — 🎯 목표 진행, 자원 상세(부족 행·다음 상승),
   협상 전망, 행동 후 유지비, 무역 성사 배너(자원 변화), 연속 배신 보복 2건, 유지비 부족 팝업, 입찰 공고·미리보기, Final.
 - `measure-standalone.mjs 360x700` — standalone 상단 36px·하단 50px, 겹침 0·잘림 0.
+- **라이브 검증(2026-12-14, `index-DbZOmqqv.js` = 로컬 빌드 해시 일치)** — `https://world-diplomacy.vercel.app`에서
+  `scripts/v64-verify.mjs` **35/35**, `scripts/live-v64.mjs` 20행동으로 **R1~R10 완주** → Final 4위, 콘솔 오류 0.
+  스크린샷 `screens/v64/`(로컬) · `screens/live64/`(라이브).
 - 세이브 키 `wd.game.v6`, **version 8** — 구버전(v7) 세이브는 자동 초기화됩니다.
 
 ## v6.3 — 10라운드 완주 · 동맹 2개국 · 🎁 원조 · 입찰 분리 · 등수 중심 결과
