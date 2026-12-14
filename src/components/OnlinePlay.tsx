@@ -43,6 +43,38 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     };
   }, []);
 
+  /* 새로고침·재접속 — sessionStorage에 남긴 방·좌석으로 조용히 돌아간다 */
+  useEffect(() => {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem('wd.online');
+    } catch {
+      raw = null;
+    }
+    if (!raw) return;
+    let saved: { code: string; seat: Seat } | null = null;
+    try {
+      saved = JSON.parse(raw);
+    } catch {
+      saved = null;
+    }
+    if (!saved?.code || !saved.seat) return;
+    (async () => {
+      try {
+        const r = await fetchRoom(saved!.code);
+        const mine = r?.seats.find((x) => x.id === saved!.seat.id);
+        if (!r || !mine) {
+          sessionStorage.removeItem('wd.online');
+          return;
+        }
+        attach(r, mine);
+      } catch {
+        /* 다시 들어가지 못하면 홈에 그대로 둔다 */
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // 실시간 구독이 늦거나 끊겨도 2초 폴링으로 상태를 맞춘다.
   useEffect(() => {
     if (!room?.code || !seat) return;
@@ -72,6 +104,12 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const attach = (r: RoomData, mySeat: Seat) => {
     setRoom(r);
     setSeat(mySeat);
+    // 새로고침·재접속하면 같은 방으로 돌아온다(진행 중인 온라인 게임 이어하기)
+    try {
+      sessionStorage.setItem('wd.online', JSON.stringify({ code: r.code, seat: mySeat }));
+    } catch {
+      /* ignore */
+    }
     channel.current?.unsubscribe();
     channel.current = subscribeRoom(r.code, (next) => {
       setRoom(next);
@@ -224,6 +262,11 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   );
 
   const exitAll = async () => {
+    try {
+      sessionStorage.removeItem('wd.online');
+    } catch {
+      /* ignore */
+    }
     if (room) {
       if (room.game?.phase === 'finished' || room.status === 'finished') await closeRoom(room.code);
       else await leaveRoom(room.code, seat?.id ?? '');
