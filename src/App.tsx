@@ -9,7 +9,14 @@ import { isMuted, loadMuted, setMuted as applyMuted } from './audio/sound';
 
 export default function App() {
   const [game, setGame] = useState<GameState | null>(null);
-  const [online, setOnline] = useState(false);
+  // 새로고침 뒤 진행 중이던 온라인 방이 있으면 그 방으로 바로 돌아간다
+  const [online, setOnline] = useState(() => {
+    try {
+      return !!sessionStorage.getItem('wd.online');
+    } catch {
+      return false;
+    }
+  });
   const [saved, setSaved] = useState<GameState | null>(() => loadGame());
   const [muted, setMuted] = useState(() => loadMuted());
 
