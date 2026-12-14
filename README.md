@@ -51,6 +51,8 @@
   AI 템포(간격 0.39/0.57/0.57초 · 합 1.59초), 입찰 순차 공개·모두 보기, 결과 3단계 공개·건너뛰기·공동 우승·2위 타이브레이크·4위 표기.
 - `measure-standalone.mjs 360x700` — standalone 상단 36px·하단 50px, 겹침 0·잘림 0 (v6.4와 동일).
 - `scripts/live-v65.mjs` — 라이브 390×844에서 20행동으로 **R1~R10 완주**, 콘솔 오류 0.
+- **라이브 검증(2026-12-14, `index-BZLMeH41.js` = 로컬 빌드와 일치)** — `https://world-diplomacy.vercel.app`에서
+  `v65-verify.mjs` **52/52**, `live-v65.mjs` **R1~R10 완주(20행동, 4️⃣ 4위)**, 콘솔 오류 0.
 - 스크린샷 `screens/v65/`(로컬) · `screens/live65/`(라이브).
 - 세이브 형식은 v6.4와 같습니다(`wd.game.v6`, version 8).
 
