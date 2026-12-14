@@ -270,6 +270,7 @@ if (LIVE) {
     serviceWorkers: 'block',
   });
   const p = await ctx.newPage();
+  p.setDefaultTimeout(5000);
   p.on('pageerror', (e) => errors.push(`[play] pageerror: ${e.message.slice(0, 180)}`));
   p.on('console', (m) => {
     if (m.type() === 'error') errors.push(`[play] console: ${m.text().slice(0, 180)}`);
@@ -297,7 +298,21 @@ if (LIVE) {
     if (await btn.count()) {
       await btn.first().click().catch(() => {});
       await wait(280);
+      return true;
     }
+    return false;
+  };
+  /**
+   * 어떤 팝업이 떠 있어도 진행을 막지 않게 정리한다.
+   *  · 즉시 협상 → 거절 / · 입찰 결과 → 확인 / · 입찰 공고 등 → Esc
+   */
+  const handleOverlay = async () => {
+    if (!(await p.locator('.overlay').count())) return false;
+    if (await dismissDeal()) return true;
+    if (await dismissBid()) return true;
+    await p.keyboard.press('Escape').catch(() => {});
+    await wait(260);
+    return true;
   };
 
   await p.goto(BASE, { waitUntil: 'networkidle' });
@@ -313,11 +328,11 @@ if (LIVE) {
   let acts = 0;
   const rounds = [];
   let lastRound = 0;
-  while (guard < 200) {
+  const stalls = [];
+  while (guard < 400) {
     guard += 1;
     if (await p.locator('.result').count()) break;
-    if (await dismissDeal()) continue;
-    await dismissBid();
+    if (await handleOverlay()) continue;
     const s = await st();
     if (!s) {
       await wait(220);
@@ -344,8 +359,8 @@ if (LIVE) {
         await p.locator('.bd-contract').click();
         await wait(280);
         const btn = p.locator('.sheet .btn-primary', { hasText: '비공개 입찰' });
-        if (await btn.count()) {
-          await btn.first().click();
+        if ((await btn.count()) && !(await btn.first().isDisabled())) {
+          await btn.first().click().catch(() => {});
           acts += 1;
           await wait(800);
           await dismissBid();
@@ -371,10 +386,11 @@ if (LIVE) {
     }
     const passBtn = p.locator('.bt-pass');
     if (await passBtn.count()) {
-      await passBtn.click();
+      await passBtn.click().catch(() => {});
       acts += 1;
       await wait(420);
     } else {
+      stalls.push(`R${s.round} 내 차례인데 패스 버튼 없음`);
       await wait(180);
     }
   }
@@ -382,7 +398,7 @@ if (LIVE) {
   const finished = (await p.locator('.result').count()) > 0;
   const hero = finished ? await p.locator('.result-hero h1').first().innerText().catch(() => '') : '';
   const rflags = await p.locator('.result .rflag svg.cflag').count();
-  playthrough = { rounds, acts, finished, hero, rflags };
+  playthrough = { rounds, acts, finished, hero, rflags, stalls: stalls.slice(0, 5) };
   push('live', '10라운드 완주', finished, `라운드 ${rounds.join(',')} · 행동 ${acts} · ${hero.trim()}`);
   push('live', '결과 화면 국기 SVG 4개', rflags === 4, `${rflags}개`);
   await p.screenshot({ path: `${OUT}/live-result.png` });
