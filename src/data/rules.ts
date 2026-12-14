@@ -21,8 +21,8 @@ export const PROGRESSIVE_UPKEEP: UpkeepCost[] = [
   { money: 2, food: 2, energy: 1, tech: 1 }, // R6  가치 13
   { money: 2, food: 3, energy: 1, tech: 1 }, // R7  가치 15
   { money: 3, food: 3, energy: 1, tech: 1 }, // R8  가치 16
-  { money: 3, food: 3, energy: 1, tech: 2 }, // R9  가치 20
-  { money: 3, food: 3, energy: 2, tech: 2 }, // R10 가치 23
+  { money: 3, food: 3, energy: 2, tech: 3 }, // R9  가치 24
+  { money: 3, food: 3, energy: 3, tech: 3 }, // R10 가치 27
 ];
 
 /** v6.3 기존 유지비 — 1~5R 🌾2 · 6~10R 🌾3 + 💰3 (A/B/C/D 비교의 '기존') */
@@ -39,22 +39,12 @@ export const LEGACY_UPKEEP: UpkeepCost[] = [
   { money: 3, food: 3, energy: 0, tech: 0 },
 ];
 
-/**
- * 시뮬레이션 A~F 비교용 밸런스 스위치.
- * 실제 게임(기본값)은 v7.0 종합 시뮬레이션으로 확정한 값을 쓴다.
- *
- *  · auVariant     — 호주 보정안: A(v6.5 그대로) · B(기술 생산 1→2 + 시작 자금 5→2) · C(식량 생산 3→4)
- *  · goalSet       — 비밀 목표 세트: v64(6.4 그대로) · v70(난이도·보상 개편)
- *  · aiV70         — AI 의사결정 개선(자원 판매량·원조 수락 판정·발전/입찰 손익)
- *  · aidComposite  — 복합 자원 원조(AI가 4자원을 조합해 제안·요청)
- *  · contractKingBonus — 계약왕 보상 비교(⭐3 유지 vs ⭐4 상향)
- */
+/** 확정 밸런스 값 — v6.5·v7.0·v7.1 시뮬레이션으로 정한 값만 남긴다 */
 export const BALANCE = {
   upkeep: 'progressive' as 'progressive' | 'legacy',
   /** 두 번째 동맹에도 매 라운드 생산 보상을 줄지 */
   secondAlliancePerRound: true,
   auVariant: 'C' as 'A' | 'B' | 'C',
-  goalSet: 'v70' as 'v64' | 'v70',
   aiV70: true,
   aidComposite: true,
   contractKingBonus: 3,
@@ -84,18 +74,18 @@ export const RULES = {
   /**
    * 국가 발전 Lv.1→5 — 계단식 난이도.
    * v6.3: Lv.2를 💰5 ⚡2 🔬2로 올려 시작 자원만으로는 1턴 발전이 불가능하다.
-   * 즉시 별은 단계마다 다르고(Lv.5만 +3), 다음 라운드부터 특화 생산 +1.
-   * 발전 별 합계 최대 9(Lv.2 +2 · Lv.3 +2 · Lv.4 +2 · Lv.5 +3).
+   * v7.1: 즉시 별을 1/1/2/2로 낮춰 발전 별 합계를 ⭐9 → ⭐6으로 줄였다
+   * (공개상 3종·임무와 균형을 맞추기 위한 하향). 다음 라운드부터 특화 생산 +1은 그대로.
    */
   dev: {
     max: 5,
     stars: {
-      2: 2,
-      3: 2,
+      2: 1,
+      3: 1,
       4: 2,
-      5: 3,
+      5: 2,
     } as Record<number, number>,
-    maxStars: 9,
+    maxStars: 6,
     cost: {
       2: { money: 5, energy: 2, tech: 2 },
       3: { money: 8, energy: 3, tech: 3 },
@@ -126,13 +116,16 @@ export const RULES = {
    * 국제시장 고정가 — 정수.
    * 사기: 자금을 내고 산다 / 팔기: 자원을 주고 자금을 받는다.
    * 한 번의 시장 거래는 사기 또는 팔기 한쪽만(전체 1턴).
-   * v6.3 라운드 한도는 자원 가치에 맞춰 🌾4 ⚡3 🔬2 — 한 턴 시장 효율을 💰8~9 선으로 맞춘다.
+   * v7.1: 통일 가치표(💰1 🌾2 ⚡3 🔬3)로 매도가·원조 가치·경제력 환산을 맞췄고,
+   *        매수·매도 한도를 🌾4 ⚡3 🔬3으로 통일했다(한 턴 시장 효율 💰9 상한).
    */
   market: {
-    buy: { food: 4, energy: 5, tech: 6 } as Record<Exclude<ResourceKey, 'money'>, number>,
-    sell: { food: 2, energy: 3, tech: 4 } as Record<Exclude<ResourceKey, 'money'>, number>,
-    /** 자원별 라운드당 매수 한도 — 판매는 한도 없음 */
-    limit: { food: 4, energy: 3, tech: 2 } as Record<Exclude<ResourceKey, 'money'>, number>,
+    buy: { food: 4, energy: 5, tech: 5 } as Record<Exclude<ResourceKey, 'money'>, number>,
+    sell: { food: 2, energy: 3, tech: 3 } as Record<Exclude<ResourceKey, 'money'>, number>,
+    /** 자원별 라운드당 매수 한도 */
+    limit: { food: 4, energy: 3, tech: 3 } as Record<Exclude<ResourceKey, 'money'>, number>,
+    /** 자원별 라운드당 매도 한도 — v7.1부터 매수와 같은 한도를 둔다 */
+    sellLimit: { food: 4, energy: 3, tech: 3 } as Record<Exclude<ResourceKey, 'money'>, number>,
   },
 
   /**
@@ -181,7 +174,7 @@ export const RULES = {
    *  · "1개 주고 별 복사"를 막기 위해 시장 매도가 기준 최소 가치·수량을 둔다
    */
   aid: {
-    /** 시장 매도가 기준 합계 최소 가치 (💰1 🌾2 ⚡3 🔬4) */
+    /** 시장 매도가 기준 합계 최소 가치 — v7.1 통일 가치표(💰1 🌾2 ⚡3 🔬3)에서 🔬3 = 9점 */
     minValue: 7,
     /** 최소 수량 — 자원 하나만 1개 주는 꼼수 방지 */
     minQty: 2,
@@ -198,7 +191,8 @@ export const RULES = {
    * 종료 시 합계 1위 ⭐+1, 최종 별 동점이면 경제력이 높은 나라가 단독 우승.
    */
   economy: {
-    value: { money: 1, food: 2, energy: 3, tech: 4 } as Record<ResourceKey, number>,
+    /** v7.1 통일 가치표 — 매도가·원조 가치·경제력 환산이 모두 같다(🔬4 → 3) */
+    value: { money: 1, food: 2, energy: 3, tech: 3 } as Record<ResourceKey, number>,
     bonus: 1,
   },
 
@@ -237,10 +231,27 @@ export function isEventRound(round: number): boolean {
   return RULES.eventRounds.some((r) => r === round);
 }
 
-/** 발전 단계별 즉시 별 — 도달 단계(Lv.2~5) 기준 */
-export function devStarReward(level: number): number {
-  return RULES.dev.stars[level] ?? 2;
+/**
+ * 자원 1개의 기준 가치 — v7.1 통일 가치표.
+ * 같은 값을 시장 매도가 · 원조 최소 가치 · 경제력 환산 세 곳에서 함께 쓴다.
+ */
+export function resourceValueBase(k: ResourceKey): number {
+  return RULES.economy.value[k];
 }
+
+/** 국제시장 매수 기준가 — v7.1 🔬5 (국가 능력은 game.ts에서 더한다) */
+export function marketBuyBase(k: ResourceKey): number {
+  if (k === 'money') return 1;
+  return RULES.market.buy[k];
+}
+
+/** 발전 단계별 즉시 별 — v7.1 1/1/2/2 (합계 ⭐6) */
+export function devStarReward(level: number): number {
+  return RULES.dev.stars[level] ?? RULES.dev.stars[2];
+}
+
+/** 공개 경쟁상 별 — v7.1부터 경제·무역·원조 3종 모두 단독·동률 ⭐+1 */
+export const AWARD_STAR = 1;
 
 /**
  * 동맹 보상 — 첫 동맹(slot 0)은 자금 특화 3 / 나머지 1 (체결 즉시·매 라운드 공통).
@@ -263,10 +274,21 @@ export function betrayCapFor(specialty: ResourceKey): number {
   return RULES.betray.plunder[specialty];
 }
 
-/** 자원별 라운드당 시장 매수 한도 */
+/** 자원별 라운드당 시장 매수 한도 — 🌾4 ⚡3 🔬3 */
 export function marketLimitFor(k: ResourceKey): number {
   if (k === 'money') return 0;
   return RULES.market.limit[k];
+}
+
+/** 자원별 라운드당 시장 매도 한도 — v7.1부터 매수와 같은 🌾4 ⚡3 🔬3 */
+export function marketSellLimitFor(k: ResourceKey): number {
+  if (k === 'money') return 0;
+  return RULES.market.sellLimit[k];
+}
+
+/** 남은 매도 가능 수량 — 이번 라운드 이미 판 수량을 뺀다 */
+export function sellLeftFor(sold: Partial<Record<ResourceKey, number>> | undefined, k: ResourceKey): number {
+  return Math.max(0, marketSellLimitFor(k) - (sold?.[k] ?? 0));
 }
 
 /** 라운드별 유지비 — BALANCE.upkeep에 따라 점진적(v6.4) 또는 기존(v6.3) 표를 쓴다 */
@@ -282,15 +304,15 @@ export function upkeepNextRound(round: number, maxRounds: number = RULES.maxRoun
   return upkeepForRound(round + 1);
 }
 
-/** 유지비의 시장 매도가 기준 가치 (💰1 🌾2 ⚡3 🔬4) */
+/** 유지비의 시장 매도가 기준 가치 (💰1 🌾2 ⚡3 🔬3) */
 export function upkeepValue(cost: UpkeepCost): number {
-  return cost.money + cost.food * RULES.economy.value.food + cost.energy * RULES.economy.value.energy + cost.tech * RULES.economy.value.tech;
+  return cost.money + cost.food * resourceValueBase('food') + cost.energy * resourceValueBase('energy') + cost.tech * resourceValueBase('tech');
 }
 
-/** 🎁 원조 묶음의 시장 매도가 기준 가치 */
+/** 🎁 원조 묶음의 기준 가치 (v7.1 통일 가치표면 매도가와 같다) */
 export function aidWorth(bundle: Partial<Record<ResourceKey, number>>): number {
   let sum = 0;
-  for (const k of RES_ORDER) sum += (bundle[k] ?? 0) * RULES.economy.value[k];
+  for (const k of RES_ORDER) sum += (bundle[k] ?? 0) * resourceValueBase(k);
   return sum;
 }
 
@@ -304,7 +326,7 @@ export function aidEligible(bundle: Partial<Record<ResourceKey, number>>): boole
 export function suggestedAidBundle(order: ResourceKey[], give: boolean): Partial<Record<ResourceKey, number>> {
   const out: Partial<Record<ResourceKey, number>> = {};
   for (const k of order) {
-    const unit = RULES.economy.value[k];
+    const unit = resourceValueBase(k);
     const qty = Math.max(2, Math.ceil(RULES.aid.minValue / Math.max(1, unit)));
     out[k] = qty;
     if (aidWorth(out) >= RULES.aid.minValue && (out[k] ?? 0) >= 2) break;

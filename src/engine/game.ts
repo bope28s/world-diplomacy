@@ -21,8 +21,9 @@ import type {
 import { CONTRACT_POOL } from '../data/contracts';
 import { country, DEFAULT_POOL } from '../data/countries';
 import { EVENT_POOL } from '../data/events';
-import { goalBonus, goalDef, goalDefs, goalProgress, type GoalId } from '../data/goals';
+import { goalBonus, goalDef, goalDefs, goalProgress } from '../data/goals';
 import {
+  AWARD_STAR,
   RULES,
   RES_ORDER,
   aidEligible,
@@ -32,15 +33,20 @@ import {
   devStarReward,
   isBidRound,
   isEventRound,
+  marketBuyBase,
   marketLimitFor,
+  marketSellLimitFor,
   nextBidRound,
+  resourceValueBase,
+  sellLeftFor,
   upkeepForRound,
   upkeepNextRound,
   upkeepValue,
   type UpkeepCost,
 } from '../data/rules';
 import { mulberry32, shuffle } from './rng';
-import { aiAidVerdict, aiAllianceVerdict, aiTradeVerdict, chooseAIAction } from './ai';
+import { SAVE_VERSION } from './migrate';
+import { aiAidVerdict, aiAllianceVerdict, aiTradeVerdict, chooseAIAction, pickAIMission } from './ai';
 
 export const RES_KEYS: ResourceKey[] = RES_ORDER;
 export const RES_ICON: Record<ResourceKey, string> = { money: '💰', food: '🌾', energy: '⚡', tech: '🔬' };
@@ -192,7 +198,7 @@ export function totalRes(r: Resources): number {
 /** 경제력 — 시장 매도가 기준 환산 가치 (💰1 🌾2 ⚡3 🔬4) */
 export function economyWorth(r: Resources): number {
   let sum = 0;
-  for (const k of RES_KEYS) sum += (r[k] ?? 0) * RULES.economy.value[k];
+  for (const k of RES_KEYS) sum += (r[k] ?? 0) * resourceValueBase(k);
   return sum;
 }
 
@@ -223,8 +229,10 @@ export interface Standing {
   base: number;
   /** 비밀 목표로 더해진 별 (+0~3) */
   goal: number;
-  /** 경제력 보너스 (+0~1) */
+  /** 경제 1위 공개상 (+0~1) */
   econ: number;
+  /** 무역·원조 1위 공개상 합계 (+0~2) — 공개상 단계에서 함께 더한다 */
+  awardExtra: number;
   /** 최종 별 */
   total: number;
   economy: number;
@@ -245,13 +253,15 @@ export function resultStandings(state: GameState): Standing[] {
   const rows: Standing[] = state.players.map((p) => {
     const goal = p.starBreak.goal;
     const econ = p.starBreak.economy;
+    const awardExtra = (p.starBreak.tradeAward ?? 0) + (p.starBreak.aidAward ?? 0);
     return {
       id: p.id,
       country: p.country,
       name: p.name,
-      base: p.stars - goal - econ,
+      base: p.stars - goal - econ - awardExtra,
       goal,
       econ,
+      awardExtra,
       total: p.stars,
       economy: state.economyFinal?.[p.id] ?? economyWorth(p.res),
       dev: p.dev,
@@ -275,7 +285,7 @@ export function resultStandings(state: GameState): Standing[] {
 
 /** 단계별 공개(stage 0~3)에서의 별 — 기본 → +목표 → +경제력 */
 export function standingStars(row: Standing, stage: number): number {
-  return row.base + (stage >= 1 ? row.goal : 0) + (stage >= 2 ? row.econ : 0);
+  return row.base + (stage >= 1 ? row.goal : 0) + (stage >= 2 ? row.econ + row.awardExtra : 0);
 }
 
 export interface RankInfo {
@@ -323,7 +333,7 @@ export function devCost(state: GameState, p: Player): DevCost {
 
 export function marketBuyPrice(state: GameState, p: Player, r: ResourceKey): number {
   if (r === 'money') return 1;
-  let price = RULES.market.buy[r as 'food' | 'energy' | 'tech'] + (state.event?.buyMod?.[r] ?? 0);
+  let price = marketBuyBase(r) + (state.event?.buyMod?.[r] ?? 0);
   // AU: 국제시장 에너지 구매 −1 자금 (⚡5→4)
   if (p.country === 'AU' && r === 'energy') price -= 1;
   if (p.country === 'US') price -= 1;
@@ -332,7 +342,7 @@ export function marketBuyPrice(state: GameState, p: Player, r: ResourceKey): num
 
 export function marketSellPrice(state: GameState, p: Player, r: ResourceKey): number {
   if (r === 'money') return 1;
-  let price = RULES.market.sell[r as 'food' | 'energy' | 'tech'] + (state.event?.sellMod?.[r] ?? 0);
+  let price = resourceValueBase(r) + (state.event?.sellMod?.[r] ?? 0);
   if (p.country === 'KR' && r === 'tech') price += 1;
   if (p.country === 'SA' && r === 'energy') price += 1;
   if (p.country === 'BR' && r === 'food') price += 1;
@@ -500,6 +510,7 @@ export function createPlayer(
     noAllyUntil: 0,
     retaliationChoices: [],
     tradePartners: [],
+    tradeCounts: {},
     alliedEver: [],
     alliancePaidPairs: [],
     retaliationPenalty: null,
@@ -547,7 +558,7 @@ export function createGame(opts: CreateOptions): GameState {
   }
 
   const start: GameState = {
-    version: 9,
+    version: SAVE_VERSION,
     seed,
     round: 0,
     maxRounds: opts.maxRounds ?? RULES.maxRounds,
@@ -584,52 +595,15 @@ export function createGame(opts: CreateOptions): GameState {
   start.startSeat = Math.floor(mulberry32(seed + 91)() * players.length);
   const rand = mulberry32(seed + 13);
   for (const p of players) {
-    p.goals = drawGoals(rand, p.country, 2);
-    if (p.isAI) p.goal = pickAIGoal(p);
+    // v7.1 — 모든 국가에 같은 4장의 비밀임무를 제시하고 1장을 고른다(AI는 성향으로 고른다)
+    p.goals = goalDefs()
+      .filter((g) => !g.exclude.includes(p.country))
+      .map((g) => g.id as string);
+    if (p.isAI) p.goal = pickAIMission(p, rand);
   }
   const started = startRound(start, 1);
   if (!opts.simulation) started.phase = 'goal';
   return opts.simulation ? started : runAITurns(started);
-}
-
-function drawGoals(rand: () => number, c: CountryId, n: number): string[] {
-  const pool = goalDefs().filter((g) => !g.exclude.includes(c)).map((g) => g.id as string);
-  const out: string[] = [];
-  while (out.length < n && pool.length) {
-    const idx = Math.floor(rand() * pool.length);
-    out.push(pool.splice(idx, 1)[0]);
-  }
-  return out;
-}
-
-/**
- * AI는 자기 자원·성향에 맞는 목표를 고른다.
- */
-function pickAIGoal(p: Player): GoalId {
-  const score = (id: string): number => {
-    const low = Math.min(p.res.money, p.res.food, p.res.energy, p.res.tech);
-    switch (id) {
-      case 'economy':
-        return p.style === 'economy' ? 5 : 1;
-      case 'tradeKing':
-        return p.style === 'economy' || p.style === 'diplomacy' ? 4 : 2;
-      case 'devKing':
-        return p.style === 'grow' ? 5 : 2;
-      case 'contractKing':
-        return p.style === 'rival' ? 5 : 3;
-      case 'allianceKing':
-        return p.style === 'diplomacy' ? 5 : 1;
-      case 'peacemaker':
-        return p.style === 'diplomacy' ? 3 : 2;
-      case 'aidKing':
-        return p.style === 'diplomacy' ? 4 : 1;
-      case 'balance':
-        return (p.style === 'balance' ? 4 : 2) + (low >= 3 ? 1 : 0);
-      default:
-        return 1;
-    }
-  };
-  return [...p.goals].sort((a, b) => score(b) - score(a))[0] as GoalId;
 }
 
 /* ───────────── 기록 ───────────── */
@@ -686,7 +660,7 @@ function pushEvent(
 
 function addStars(state: GameState, p: Player, source: keyof StarBreak, delta: number, note: string) {
   p.stars += delta;
-  p.starBreak[source] += delta;
+  p.starBreak[source] = (p.starBreak[source] ?? 0) + delta;
   state.starLog.push({ round: state.round, playerId: p.id, source, delta, note });
   if (state.starLog.length > 160) state.starLog.splice(0, state.starLog.length - 160);
   if (delta !== 0) {
@@ -743,6 +717,7 @@ export function startRound(state: GameState, round: number): GameState {
 
     p.locked = zeroRes();
     p.marketBought = {};
+    p.marketSold = {};
     p.tradedThisRound = [];
     p.rejectedOffers = p.rejectedOffers.filter((r) => round - r.round <= 1);
     p.foodShort = p.res.food < upkeepForRound(round).food;
@@ -906,18 +881,42 @@ export function finishGame(state: GameState, reason: 'stars' | 'rounds'): GameSt
   // 경제력(자원 환산 가치) 1위 ⭐+1 — 동률이면 해당 국가 모두
   next.economyFinal = {};
   for (const p of next.players) next.economyFinal[p.id] = economyWorth(p.res);
-  const econMax = Math.max(...Object.values(next.economyFinal));
-  const econLeaders = next.players.filter((p) => next.economyFinal?.[p.id] === econMax).map((p) => p.id);
-  for (const id of econLeaders) {
-    const p = playerOf(next, id);
-    addStars(
-      next,
-      p,
-      'economy',
-      RULES.economy.bonus,
-      econLeaders.length > 1 ? `경제력 공동 1위 ${econMax}` : `경제력 1위 ${econMax}`,
-    );
+  // 공개 경쟁상 3종 — 경제(자원 환산)·무역(교역 성사 횟수)·원조(제공+요청 성사 횟수)
+  // 단독 1위든 동률 1위든 수상국 모두 ⭐+1. 최소 1회 기준을 넘은 나라만 후보가 된다.
+  const awards: NonNullable<GameState['awards']> = {} as NonNullable<GameState['awards']>;
+  const rows: { key: 'economy' | 'trade' | 'aid'; source: keyof StarBreak; label: string; min: number }[] = [
+    { key: 'economy', source: 'economy', label: '경제 1위', min: 1 },
+    { key: 'trade', source: 'tradeAward', label: '무역 1위', min: 1 },
+    { key: 'aid', source: 'aidAward', label: '원조 1위', min: 1 },
+  ];
+  for (const row of rows) {
+    const metric: Record<string, number> = {};
+    for (const p of next.players) {
+      metric[p.id] =
+        row.key === 'economy'
+          ? next.economyFinal?.[p.id] ?? 0
+          : row.key === 'trade'
+            ? p.stats.trades
+            : p.aidGiven + p.aidTaken;
+    }
+    const top = Math.max(...Object.values(metric));
+    const ids = top >= row.min ? next.players.filter((p) => metric[p.id] === top).map((p) => p.id) : [];
+    const tie = ids.length > 1;
+    const star = ids.length ? AWARD_STAR : 0;
+    awards[row.key] = { ids, star, tie, metric };
+    if (star > 0) {
+      for (const id of ids) {
+        addStars(next, playerOf(next, id), row.source, star, `${row.label} ${tie ? '공동 1위' : '1위'} ${top}`);
+      }
+    }
+    if (ids.length) {
+      const names = ids
+        .map((id) => `${country(playerOf(next, id).country).flag}${country(playerOf(next, id).country).short}`)
+        .join(' · ');
+      news(next, tie ? '🎖️' : '🏅', `${row.label} — ${names} ⭐+${star} (${top})`, 'good');
+    }
   }
+  next.awards = awards;
 
   const max = Math.max(...next.players.map((p) => p.stars));
   let top = next.players.filter((p) => p.stars === max);
@@ -1254,6 +1253,10 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         const q = Math.floor(sells[k] ?? 0);
         if (q < 0) return fail(s, '수량을 확인해 주세요.');
         if (q === 0) continue;
+        // v7.1 — 매도도 라운드당 한도(🌾4 ⚡3 🔬3)를 둔다
+        const limit = marketSellLimitFor(k);
+        const left = sellLeftFor(actor.marketSold, k);
+        if (q > left) return fail(s, `${RES_NAME[k]} 매도는 라운드당 ${limit}개까지입니다 (남은 ${left}개).`);
         if (actor.res[k] < q) return fail(s, `${RES_NAME[k]}이(가) 부족합니다.`);
         income += marketSellPrice(s, actor, k) * q;
       }
@@ -1269,6 +1272,8 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         const q = Math.floor(sells[k] ?? 0);
         if (!q) continue;
         actor.res[k] -= q;
+        actor.marketSold = actor.marketSold ?? {};
+        actor.marketSold[k] = (actor.marketSold[k] ?? 0) + q;
       }
       actor.res.money = actor.res.money + income - cost;
 
@@ -1871,6 +1876,10 @@ function finalizeTrade(
   if (sumPartial(give) > 0 && sumPartial(want) > 0) {
     if (!from.tradePartners.includes(to.id)) from.tradePartners.push(to.id);
     if (!to.tradePartners.includes(from.id)) to.tradePartners.push(from.id);
+    from.tradeCounts = from.tradeCounts ?? {};
+    to.tradeCounts = to.tradeCounts ?? {};
+    from.tradeCounts[to.id] = (from.tradeCounts[to.id] ?? 0) + 1;
+    to.tradeCounts[from.id] = (to.tradeCounts[from.id] ?? 0) + 1;
   }
 
   // 제3자에게는 체결 사실만 — 품목·수량은 당사자에게만 보여 준다(비밀 협상)
@@ -1976,7 +1985,7 @@ function aidCheck(
 ): string | null {
   if (!sumPartial(bundle)) return kind === 'offer' ? '줄 자원을 정해 주세요.' : '요청할 자원을 정해 주세요.';
   if (!aidEligible(bundle)) {
-    return `원조는 시장 매도가 기준 가치 ${RULES.aid.minValue} 이상·${RULES.aid.minQty}개 이상이어야 합니다 (예: 🌾4 · ⚡3 · 🔬2 · 💰7).`;
+    return `원조는 시장 매도가 기준 가치 ${RULES.aid.minValue} 이상·${RULES.aid.minQty}개 이상이어야 합니다 (예: 🌾4 · ⚡3 · 🔬${Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase('tech')))} · 💰7).`;
   }
   if (kind === 'offer') {
     if (actor.aidGiven >= RULES.aid.maxGive) return `원조 제공은 게임당 ${RULES.aid.maxGive}회까지입니다.`;

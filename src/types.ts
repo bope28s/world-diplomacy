@@ -59,6 +59,10 @@ export interface StarBreak {
   aid: number;
   /** 2번째 배신부터 국제 신뢰도 하락 (배신마다 −1) */
   betray: number;
+  /** v7.1 비교안 전용 — 무역 1위 공개상 (⭐+2 단독 / +1 공동) */
+  tradeAward?: number;
+  /** v7.1 비교안 전용 — 원조 1위 공개상 (⭐+2 단독 / +1 공동) */
+  aidAward?: number;
 }
 
 export interface Player {
@@ -111,6 +115,8 @@ export interface Player {
   retaliationChoices: { betrayerId: string; round: number }[];
   /** 실질 교역한 상대 전부 — 무역왕 목표(모든 상대국과 교역) 판정용 */
   tradePartners: string[];
+  /** 상대별 교역 성사 횟수 — v7.1 2차 '다자 협력국(상대마다 2회)' 판정용 */
+  tradeCounts?: Record<string, number>;
   /** 한 번이라도 동맹한 나라 전부 — 외교왕 목표(서로 다른 3개국) 판정용 */
   alliedEver: string[];
   /** 체결 즉시 보상을 이미 받은 나라 쌍 — 해제·재체결로 중복 획득 금지 */
@@ -119,6 +125,8 @@ export interface Player {
   retaliationPenalty: { round: number; resource: ResourceKey; amount: number } | null;
   /** 라운드당 자원별 시장 매수 수량 */
   marketBought: Partial<Resources>;
+  /** 라운드당 자원별 시장 매도 수량 — v7.1 매도 한도 판정용 */
+  marketSold?: Partial<Resources>;
   /** 이번 라운드에 이미 거래한 상대 — 같은 라운드 반복 제안 방지 */
   tradedThisRound: string[];
   /** 직전 턴에 한 주요 행동 — 국가 카드에 '직전 🏭 발전'처럼 표시 */
@@ -304,8 +312,19 @@ export interface PendingDeal {
   counterLeft: number;
 }
 
-export interface RoundReport {
-  round: number;
+/** 공개 경쟁상 결과 — 단독 1위 ⭐+2 · 동률(공동 1위) 각 ⭐+1 */
+export interface AwardResult {
+  /** 수상국 id */
+  ids: string[];
+  /** 수상국이 받은 별 (2 또는 1) */
+  star: number;
+  /** 공동 1위인가 */
+  tie: boolean;
+  /** 국가별 지표값 (경제력 환산·교역 횟수·원조 성사 횟수) */
+  metric: Record<string, number>;
+}
+
+export interface RoundReport {  round: number;
   contractWinnerId: string | null;
   contractTitle: string;
   contractIcon?: string;
@@ -387,6 +406,8 @@ export interface GameState {
   tiebreak?: { reason: 'economy'; ids: string[] } | null;
   /** 종료 시 각국 경제력(자원 환산 가치) */
   economyFinal?: Record<string, number>;
+  /** v7.1 공개 경쟁상 3종 결과 — 수상국·별·지표값 */
+  awards?: Record<'economy' | 'trade' | 'aid', AwardResult>;
   /** 이번 라운드 각국 생산량(표시용) */
   production: Record<string, Resources>;
   /** 공통 이벤트 대기열 — 발생 순서대로 하나씩 처리한다 */

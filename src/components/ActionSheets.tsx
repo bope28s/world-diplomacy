@@ -11,6 +11,9 @@ import {
   betrayCapFor,
   devStarReward,
   marketLimitFor,
+  marketSellLimitFor,
+  resourceValueBase,
+  sellLeftFor,
 } from '../data/rules';
 import {
   NEED_LABEL,
@@ -542,7 +545,7 @@ export function TradeSheet({
           <p className="tiny-note" style={{ marginBottom: 8 }}>
             {marketMode === 'buy'
               ? `고정가로 사기만 — 여러 자원을 함께 살 수 있고, 라운드 매수 한도는 🌾${RULES.market.limit.food} ⚡${RULES.market.limit.energy} 🔬${RULES.market.limit.tech}개. 1턴 소모.`
-              : '고정가로 팔기만 — 여러 자원을 함께 팔 수 있고, 1턴 소모. 판 자금으로 다음 차례에 살 수 있습니다.'}
+              : `고정가로 팔기만 — 여러 자원을 함께 팔 수 있고, 라운드 매도 한도는 🌾${RULES.market.sellLimit.food} ⚡${RULES.market.sellLimit.energy} 🔬${RULES.market.sellLimit.tech}개. 1턴 소모.`}
           </p>
           <div className={`market-grid ${marketMode}`}>
             <div className="mg-header">
@@ -561,7 +564,7 @@ export function TradeSheet({
                       보유 {me.res[k]}
                       {marketMode === 'buy'
                         ? ` · 매수 ${me.marketBought[k] ?? 0}/${marketLimitFor(k)}`
-                        : ` · 최대 ${me.res[k]}개`}
+                        : ` · 매도 ${me.marketSold?.[k] ?? 0}/${marketSellLimitFor(k)}`}
                     </span>
                   </div>
                   <div className="mg-side">
@@ -583,7 +586,7 @@ export function TradeSheet({
                       <Stepper
                         label={`${RESOURCE_LABEL[k].name} 팔기`}
                         value={sells[k]}
-                        max={me.res[k]}
+                        max={Math.max(0, Math.min(me.res[k], sellLeftFor(me.marketSold, k)))}
                         onChange={(v) => setSells({ ...sells, [k]: v })}
                       />
                     )}
@@ -653,7 +656,7 @@ export function TradeSheet({
 
 /** 원조 기본 묶음 — 기준(가치 7)을 넘는 가장 작은 구성 */
 function aidBundleFor(k: ResourceKey): Resources {
-  const qty = Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, RULES.economy.value[k])));
+  const qty = Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))));
   return { ...zero(), [k]: qty };
 }
 
@@ -687,7 +690,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const partnerMaxed = target ? target.aidGiven >= RULES.aid.maxGive : false;
   const pickOne = (k: ResourceKey) => {
     sfx.tap();
-    const q = Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, RULES.economy.value[k])));
+    const q = Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))));
     // 빠른 선택은 그 자원만 기본 수량으로 채운다 — 다른 자원에 담아 둔 수량은 그대로 둔다(v7.0)
     setBundle((prev) => ({ ...prev, [k]: Math.min(q, capFor(k)) }));
   };
@@ -785,7 +788,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             onClick={() => pickOne(k)}
             aria-label={`${RESOURCE_LABEL[k].name} 원조 기본값`}
           >
-            {RESOURCE_LABEL[k].icon} {Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, RULES.economy.value[k])))}
+            {RESOURCE_LABEL[k].icon} {Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))))}
           </button>
         ))}
       </div>
@@ -834,7 +837,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       </div>
 
       <p className="tiny-note">
-        {qty}개 · 가치 {worth} — <b>합계 {RULES.aid.minValue} 이상·{RULES.aid.minQty}개 이상</b> (🌾4 · ⚡3 · 🔬2 · 💰7). 여러 자원을 섞어도 됩니다.
+        {qty}개 · 가치 {worth} — <b>합계 {RULES.aid.minValue} 이상·{RULES.aid.minQty}개 이상</b> (🌾4 · ⚡3 · 🔬3 · 💰7). 여러 자원을 섞어도 됩니다.
       </p>
       <UpkeepAfter
         game={game}
@@ -884,12 +887,12 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       <p>
         {maxed ? (
           <>
-            이미 최고 단계입니다. 발전 별 합계는 최대 <b>⭐9</b>(Lv.5 +3)로 끝납니다.
+            이미 최고 단계입니다. 발전 별 합계는 최대 <b>⭐{RULES.dev.maxStars}</b>(Lv.5 +{devStarReward(5)})로 끝납니다.
           </>
         ) : (
           <>
             발전 1회 = <b>즉시 ⭐+{devStarReward(me.dev + 1)}</b> + 다음 라운드부터 특화 생산 증가. 성공 여부와 무관하게{' '}
-            <b>1턴</b>을 씁니다. 마지막 Lv.5만 <b>⭐+3</b>(발전 별 합계 최대 ⭐9).
+            <b>1턴</b>을 씁니다. 단계별 즉시 별은 Lv.2 +1 · Lv.3 +1 · Lv.4 +2 · Lv.5 +2(합계 최대 ⭐{RULES.dev.maxStars}).
           </>
         )}
       </p>
@@ -1625,18 +1628,18 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
   );
 }
 
-/* ───────────── 🎯 비밀 목표 (v6.4) ───────────── */
+/* ───────────── 🎯 비밀임무 (v7.1) ───────────── */
 
 export function GoalSheet({ game, me, onClose }: { game: GameState; me: Player; onClose: () => void }) {
   const def = goalDef(me.goal);
   const pr = goalProgressOf(game, me);
   const others = game.players.filter((p) => p.id !== me.id);
   return (
-    <Modal onClose={onClose} title="비밀 목표" center={false}>
+    <Modal onClose={onClose} title="비밀임무" center={false}>
       <div className="sheet-grip" />
       <div className="sheet-head">
         <div>
-          <h3>🎯 내 비밀 목표</h3>
+          <h3>🎯 내 비밀임무</h3>
           <p>나에게만 보입니다 — 게임이 끝날 때 공개되고, 달성하면 보너스 별을 받습니다.</p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">

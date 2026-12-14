@@ -35,13 +35,14 @@ import {
   allianceBonusFor,
   allianceSignBonus,
   marketLimitFor,
+  sellLeftFor,
   upkeepForRound,
   upkeepValue,
 } from '../src/data/rules';
 import { applyAuVariant, COUNTRIES, country, DEFAULT_POOL } from '../src/data/countries';
-import { GOALS, goalBonus, goalDef, goalDefs } from '../src/data/goals';
+import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs, goalDifficulty } from '../src/data/goals';
 import { goalProgressOf } from '../src/engine/game';
-import { aiAidVerdict, aidGiveBundle, aidRequestBundle, chooseAIAction } from '../src/engine/ai';
+import { aiAidVerdict, aidGiveBundle, aidRequestBundle, chooseAIAction, pickAIMission } from '../src/engine/ai';
 import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, mergeBacklog } from '../src/engine/events';
 import { mergeEvents, mergeOnlineState } from '../src/engine/online';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
@@ -105,7 +106,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 9, '버전 9 (v7.0)');
+  eq(g.version, 10, '버전 10 (v7.1)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -133,7 +134,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(r.ok, '발전 성공', r.message);
   const me = playerOf(r.state, 'me');
   eq(me.dev, 2, '발전 Lv.2');
-  eq(me.stars, 2, '발전 ⭐+2');
+  eq(me.stars, 1, '발전 Lv.2 ⭐+1 (v7.1)');
   eq(me.res.money, 40 - cost.money, '자금 비용');
   eq(me.res.energy, 10 - cost.energy, '에너지 비용');
   eq(me.pendingBonus.tech, 1, '다음 라운드 기술 +1 예약');
@@ -159,19 +160,19 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(r.ok, 'Lv.4→5 발전 성공', r.message);
   const me = playerOf(r.state, 'me');
   eq(me.dev, 5, '발전 Lv.5');
-  eq(me.stars, 3, 'Lv.5 발전 ⭐+3');
-  eq(me.starBreak.dev, 3, '발전 별 내역 +3');
+  eq(me.stars, 2, 'Lv.5 발전 ⭐+2 (v7.1)');
+  eq(me.starBreak.dev, 2, '발전 별 내역 +2');
   eq(me.res.money, 24, 'Lv.5 자금 16 차감');
   eq(me.res.energy, 4, 'Lv.5 에너지 6 차감');
   eq(me.res.tech, 5, 'Lv.5 기술 5 차감');
-  eq(RULES.dev.maxStars, 9, '발전 별 합계 최대 9');
+  eq(RULES.dev.maxStars, 6, '발전 별 합계 최대 6(v7.1)');
   const costs = [2, 3, 4, 5].map((lv) => RULES.dev.cost[lv]);
   eq(
     costs.map((c) => `${c.money}/${c.energy}/${c.tech}`),
     ['5/2/2', '8/3/3', '11/4/4', '16/6/5'],
     '발전 비용 계단',
   );
-  eq([2, 3, 4, 5].map((lv) => RULES.dev.stars[lv]), [2, 2, 2, 3], '단계별 발전 별');
+  eq([2, 3, 4, 5].map((lv) => RULES.dev.stars[lv]), [1, 1, 2, 2], '단계별 발전 별 1/1/2/2');
 }
 
 /* 4. 독일 +2 · 남아공 선택 */
@@ -327,7 +328,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     const me = playerOf(r.state, 'me');
     eq(me.res.food, 4, '식량 2 매수');
     eq(me.res.tech, 3, '기술 1 매수');
-    eq(me.res.money, 60 - 4 * 2 - 6, '매수 대금 자금 차감');
+    eq(me.res.money, 60 - 4 * 2 - 5, '매수 대금 자금 차감(기술 5)');
     eq(me.marketBought.food, 2, '식량 매수 기록');
   }
 
@@ -356,7 +357,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const over = run(g2, { type: 'market', buys: { food: marketLimitFor('food') + 1 }, sells: {} });
   ok(!over.ok, '식량 매수 라운드 한도 초과 차단', over.message);
   eq(marketBuyPrice(g2, playerOf(g2, 'me'), 'food'), 4, '식량 매수 4');
-  eq(marketSellPrice(g2, playerOf(g2, 'me'), 'tech'), 5, '한국 기술 판매 4+1');
+  eq(marketSellPrice(g2, playerOf(g2, 'me'), 'tech'), 4, '한국 기술 판매 3+1');
 }
 
 /* 10. 입찰 — 3·6·9R에만, 1회 한정, 비공개·잠금 */
@@ -606,21 +607,21 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     p.stars = 10;
     p.res = { money: 5, food: 5, energy: 3, tech: 3 };
   });
-  me.res.money = 30; // R10 유지비 💰3을 내고 27 — 목표(20 이상) 달성
-  g.players[1].res.tech = 10; // 41 — 경제 보너스는 이쪽으로
+  me.res.money = 31; // R10 유지비 💰3을 내고 28 — 목표(20 이상) 달성
+  g.players[1].res.tech = 20; // 63 — 경제 1위 공개상은 이쪽으로
   const r = settleRound(g);
   eq(r.phase, 'finished', '10라운드 종료');
   eq(r.endedReason, 'rounds', '종료 사유 라운드');
   ok(!!r.goalResults?.[me.id], '목표 달성 공개');
   eq(playerOf(r, g.players[1].id).starBreak.economy, 1, '경제력 1위 +1');
-  if (r.goalResults?.[me.id]) eq(playerOf(r, me.id).stars, 13, '비밀 목표 ⭐+3 (경제 보너스는 타국)');
+  if (r.goalResults?.[me.id]) eq(playerOf(r, me.id).stars, 13, '비밀 목표 ⭐+3 (공개상은 타국)');
   eq(goalDef('economy')?.bonus, 3, '목표 보너스 3');
 }
 
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 9, '세이브 버전 9');
+  eq(g.version, 10, '세이브 버전 10');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -633,7 +634,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 5 });
   eq(g.phase, 'goal', '사람 게임은 목표 선택부터');
   const me = playerOf(g, g.myId);
-  eq(me.goals.length, 2, '목표 후보 2개');
+  eq(me.goals.length, 4, '비밀임무 후보 4장');
   const r = applyAction(g, { type: 'setGoal', goal: me.goals[0] }, g.myId);
   ok(r.ok, '목표 선택 성공', r.message);
   eq(r.state.phase, 'play', '모두 고르면 플레이');
@@ -649,7 +650,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     p.stars = 0;
     p.res = { money: 0, food: 0, energy: 0, tech: 0 };
   }
-  eq(economyWorth({ money: 1, food: 2, energy: 3, tech: 4 }), 30, '경제력 환산 💰1 🌾2 ⚡3 🔬4');
+  eq(economyWorth({ money: 1, food: 2, energy: 3, tech: 4 }), 26, '경제력 환산 💰1 🌾2 ⚡3 🔬3');
   eq(economyWorth({ money: 0, food: 0, energy: 0, tech: 0 }), 0, '경제력 0');
 
   // (a) 별 동점 + 경제력 동점 → 공동 우승
@@ -677,7 +678,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   q2.stars = 11;
   q3.stars = 3;
   q4.stars = 2;
-  q1.res.tech = 5; // 20
+  q1.res.tech = 5; // 15
   q2.res.energy = 4; // 12
   const finB = finishGame(b, 'rounds');
   eq(playerOf(finB, q1.id).starBreak.economy, 1, '경제력 1위 +1');
@@ -686,7 +687,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(finB.winnerIds, [q1.id], '별 동점 → 경제력 우위 단독 우승', JSON.stringify(finB.winnerIds));
   eq(finB.tiebreak?.reason, 'economy', '경제력 타이브레이크 기록');
   ok(finB.starLog.some((e) => e.source === 'economy' && e.playerId === q1.id), '별 내역에 경제 항목');
-  ok(finB.economyFinal?.[q1.id] === 20, '경제력 최종값 기록');
+  ok(finB.economyFinal?.[q1.id] === 15, '경제력 최종값 기록');
 }
 
 /* 22. 10라운드 배신 금지 */
@@ -993,13 +994,14 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
       const u = upkeepForRound(r);
       return `${u.money}/${u.food}/${u.energy}/${u.tech}`;
     }),
-    ['0/2/0/0', '0/2/0/0', '1/2/0/0', '2/2/0/0', '2/2/0/1', '2/2/1/1', '2/3/1/1', '3/3/1/1', '3/3/1/2', '3/3/2/2'],
+    ['0/2/0/0', '0/2/0/0', '1/2/0/0', '2/2/0/0', '2/2/0/1', '2/2/1/1', '2/3/1/1', '3/3/1/1', '3/3/2/3', '3/3/3/3'],
     '라운드별 유지비 표',
   );
-  eq([1, 3, 5, 6, 7, 9, 10].map((r) => upkeepValue(upkeepForRound(r))), [4, 5, 10, 13, 15, 20, 23], '유지비 가치');
+  eq([1, 3, 5, 6, 7, 9, 10].map((r) => upkeepValue(upkeepForRound(r))), [4, 5, 9, 12, 14, 24, 27], '유지비 가치');
   ok(upkeepForRound(1).money === 0 && upkeepForRound(2).money === 0, 'R1~2는 자금 유지비 없음');
   ok(upkeepForRound(3).money === 1, 'R3부터 자금 1');
-  ok(upkeepForRound(10).energy === 2 && upkeepForRound(10).tech === 2, 'R10은 에너지·기술 2');
+  ok(upkeepForRound(9).energy === 2 && upkeepForRound(9).tech === 3, 'R9는 에너지 2·기술 3');
+  ok(upkeepForRound(10).energy === 3 && upkeepForRound(10).tech === 3, 'R10은 에너지·기술 3');
 
   // R2: 자금 0이어도 감점 없음
   const g = base(56);
@@ -1046,7 +1048,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const b4 = playerOf(g4, 'me').stars;
   const r4 = settleRound(g4);
   eq(playerOf(r4, 'me').stars, b4 - 1, 'R10 기술 부족 ⭐−1');
-  eq(playerOf(r4, 'me').res.energy, 1, 'R10 에너지 2 차감');
+  eq(playerOf(r4, 'me').res.energy, 0, 'R10 에너지 3 차감');
 
   // 유지비 미리보기 — 행동 후 충족/부족(막지는 않음)
   const g5 = base(60);
@@ -1205,7 +1207,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(auP.country, 'AU', '호주로 시작');
   eq(marketBuyPrice(g, auP, 'energy'), 4, '호주 에너지 매수 5→4');
   eq(marketBuyPrice(g, auP, 'food'), 4, '호주 식량 매수 할인 없음');
-  eq(marketBuyPrice(g, auP, 'tech'), 6, '호주 기술 매수 할인 없음');
+  eq(marketBuyPrice(g, auP, 'tech'), 5, '호주 기술 매수 5');
   const cnP = g.players.find((p) => p.country === 'CN')!;
   eq(marketBuyPrice(g, cnP, 'energy'), 5, '다른 나라 에너지 매수는 5');
 
@@ -1347,20 +1349,44 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   }
 }
 
-/* 40. 시장 한도 — 🌾4 ⚡3 🔬2 */
+/* 40. 시장 한도 — 매수·매도 모두 🌾4 ⚡3 🔬3 (v7.1) */
 {
-  eq(RULES.market.limit.food, 4, '식량 4');
-  eq(RULES.market.limit.energy, 3, '에너지 3');
-  eq(RULES.market.limit.tech, 2, '기술 2');
+  eq(RULES.market.limit.food, 4, '식량 매수 4');
+  eq(RULES.market.limit.energy, 3, '에너지 매수 3');
+  eq(RULES.market.limit.tech, 3, '기술 매수 3');
+  eq(RULES.market.sellLimit.food, 4, '식량 매도 4');
+  eq(RULES.market.sellLimit.energy, 3, '에너지 매도 3');
+  eq(RULES.market.sellLimit.tech, 3, '기술 매도 3');
+  eq(sellLeftFor({ tech: 2 }, 'tech'), 1, '매도 남은 수량 계산');
   const g = base(401);
   setRes(g, 'me', { money: 200, food: 0, energy: 0, tech: 0 });
   active(g, 'me');
-  const over = run(g, { type: 'market', buys: { tech: 3 }, sells: {} });
-  ok(!over.ok, '기술 3개 매수는 한도 초과', over.message);
-  const okBuy = run(g, { type: 'market', buys: { tech: 2, energy: 3, food: 0 }, sells: {} });
-  ok(okBuy.ok, '기술 2·에너지 3 매수는 가능', okBuy.message);
+  const over = run(g, { type: 'market', buys: { tech: 4 }, sells: {} });
+  ok(!over.ok, '기술 4개 매수는 한도 초과', over.message);
+  const okBuy = run(g, { type: 'market', buys: { tech: 3, energy: 3, food: 0 }, sells: {} });
+  ok(okBuy.ok, '기술 3·에너지 3 매수는 가능', okBuy.message);
   const again = run(clone(okBuy.state), { type: 'market', buys: { tech: 1 }, sells: {} });
   ok(!again.ok, '같은 라운드 기술 추가 매수 불가', again.message);
+
+  // 매도 한도 — 같은 라운드에 기술 3개를 다 팔면 더 팔 수 없다
+  const gs = base(402);
+  setRes(gs, 'me', { money: 0, food: 0, energy: 0, tech: 6 });
+  active(gs, 'me');
+  const s1 = run(gs, { type: 'market', buys: {}, sells: { tech: 3 } });
+  ok(s1.ok, '기술 3개 매도 가능', s1.message);
+  if (s1.ok) {
+    eq(playerOf(s1.state, 'me').marketSold.tech, 3, '매도 수량 기록');
+    const soldState = clone(s1.state);
+    soldState.activeId = 'me';
+    soldState.pendingDeal = null;
+    const s2 = run(soldState, { type: 'market', buys: {}, sells: { tech: 1 } });
+    ok(!s2.ok, '라운드 매도 한도 소진 뒤 추가 매도 불가', s2.message);
+  }
+  const gs3 = base(403);
+  setRes(gs3, 'me', { money: 0, food: 0, energy: 0, tech: 5 });
+  active(gs3, 'me');
+  const s3 = run(gs3, { type: 'market', buys: {}, sells: { tech: 4 } });
+  ok(!s3.ok, '기술 4개 매도는 한도 초과', s3.message);
 }
 
 /* 41. 동맹 2개국 — 세 번째는 불가, 두 번째는 즉시 절반·매 라운드 0 */
@@ -1579,7 +1605,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(bal.done({ ...p, dev: 3, res: { money: 3, food: 3, energy: 3, tech: 3 } } as Player, ctx), '균형 발전국 — Lv.3 + 전 자원 3(v7.0)');
   eq(goalDef('economy')!.done({ ...p, res: { ...p.res, money: 8 } } as Player, ctx), true, '경제 대국 — 자금 8(v7.0)');
   ok(!goalDef('economy')!.done({ ...p, res: { ...p.res, money: 7 } } as Player, ctx), '경제 대국 — 자금 7은 미달');
-  eq(GOALS.length, 8, '비밀 목표 8종');
+  eq(GOALS.length, 4, '비밀임무 4종');
   ok(!goalDef('techPower') && !goalDef('energyPower'), '기술·에너지 강국 삭제');
   ok(GOALS.every((g2) => g2.bonus >= 1 && g2.bonus <= 3), '목표 보상 별 1~3(v7.0)');
   const baseP = playerOf(base(462), 'me');
@@ -1882,7 +1908,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 55. 복합 자원 원조 — 4자원 조합 임계값 */
 {
   ok(aidEligible({ food: 2, energy: 1 }), '복합 원조 🌾2+⚡1 = 가치 7 충족');
-  ok(aidEligible({ money: 3, tech: 1 }), '복합 원조 💰3+🔬1 = 가치 7 충족');
+  ok(aidEligible({ money: 1, tech: 2 }), '복합 원조 💰1+🔬2 = 가치 7 충족');
   ok(!aidEligible({ tech: 1 }), '복합 원조 — 가치 미달');
   ok(!aidEligible({ money: 1 }), '원조 — 가치·수량 모두 미달은 불가');
 
@@ -2054,7 +2080,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 9, '세이브 버전 9');
+  eq(SAVE_VERSION, 10, '세이브 버전 10');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2062,7 +2088,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 9, '마이그레이션 후 버전 9');
+  eq(m?.version, 10, '마이그레이션 후 버전 10');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');
@@ -2072,7 +2098,9 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 62. 비밀 목표 v7.0 세트 — 보상·조건 */
 {
   const ids = goalDefs().map((g2) => g2.id);
-  eq(ids.length, 8, 'v7.0 목표 8종');
+  eq(ids.length, 4, 'v7.1 비밀임무 4종');
+  eq(ids, ['peacemaker', 'multilateral', 'balanceDev', 'industryPower'], '임무 4장 구성');
+  eq(GOALS.map((g2) => g2.bonus), [1, 2, 2, 3], '임무 보상 별 ⭐1·2·2·3');
   const ctx = { opponents: 3 };
   const p = playerOf(base(621), 'me');
   eq(goalDef('allianceKing')!.bonus, 2, '외교왕 보상 ⭐2');
@@ -2086,12 +2114,115 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     goalDef('allianceKing')!.done({ ...p, alliedEver: ['a', 'b'], aidPairs: ['a'], aidGiven: 0, aidTaken: 0 } as Player, ctx),
     '외교왕 — 상대 원조 수락도 인정',
   );
-  // v6.4 세트와 스위치 분리
-  BALANCE.goalSet = 'v64';
-  eq(goalDef('peacemaker')!.bonus, 2, 'v6.4 세트로 전환하면 평화주의자 ⭐2');
-  ok(!goalDef('economy')!.done({ ...p, res: { ...p.res, money: 9 } } as Player, ctx), 'v6.4 경제 대국은 자금 10 기준');
-  BALANCE.goalSet = 'v70';
-  eq(goalDef('economy')!.done({ ...p, res: { ...p.res, money: 9 } } as Player, ctx), true, 'v7.0 경제 대국 자금 8 기준');
+  // 옛 세이브 호환 — v7.0 목표 id는 GOALS_V70에서 계속 읽는다
+  eq(GOALS_V70.length, 8, 'v7.0 목표 8종은 옛 세이브용으로 남겨 둔다');
+  eq(goalDef('economy')!.done({ ...p, res: { ...p.res, money: 9 } } as Player, ctx), true, '옛 경제 대국 목표(자금 8) 해석');
+}
+
+/* 63. v7.1 — 4종 비밀임무 판정 (사용자 확정: 균형 발전국은 4종 모두 3개 이상) */
+{
+  const ctx = { opponents: 3 };
+  const p = playerOf(base(631), 'me');
+  const multi = goalDef('multilateral')!;
+  ok(
+    !multi.done({ ...p, tradePartners: ['a', 'b', 'c'], tradeCounts: { a: 3, b: 3, c: 2 }, aidGiven: 1 } as Player, ctx),
+    '다자 협력국 — 상대 하나가 2회면 미달',
+  );
+  ok(
+    multi.done({ ...p, tradePartners: ['a', 'b', 'c'], tradeCounts: { a: 3, b: 3, c: 3 }, aidGiven: 1 } as Player, ctx),
+    '다자 협력국 — 상대마다 3회 + 원조 제공 1회',
+  );
+  ok(
+    !multi.done({ ...p, tradePartners: ['a', 'b', 'c'], tradeCounts: { a: 3, b: 3, c: 3 }, aidGiven: 0 } as Player, ctx),
+    '다자 협력국 — 원조 제공이 없으면 미달',
+  );
+  const bal = goalDef('balanceDev')!;
+  ok(
+    !bal.done({ ...p, dev: 4, res: { money: 3, food: 3, energy: 3, tech: 2 } } as Player, ctx),
+    '균형 발전국 — 4종 모두 3개 필요(기술 2는 미달)',
+  );
+  ok(
+    bal.done({ ...p, dev: 4, res: { money: 3, food: 3, energy: 3, tech: 3 } } as Player, ctx),
+    '균형 발전국 — Lv.4 + 4종 모두 3개',
+  );
+  ok(
+    !bal.done({ ...p, dev: 3, res: { money: 9, food: 9, energy: 9, tech: 9 } } as Player, ctx),
+    '균형 발전국 — 발전 Lv.3은 미달',
+  );
+  const ind = goalDef('industryPower')!;
+  const spec = playerOf(base(632), 'me').country === 'KR' ? 'tech' : 'tech';
+  ok(
+    !ind.done({ ...p, dev: 5, stats: { ...p.stats, contracts: 1 }, res: { ...p.res, [spec]: 7 } } as Player, ctx),
+    '산업 강국 — 특화 7개는 미달',
+  );
+  ok(
+    ind.done({ ...p, dev: 5, stats: { ...p.stats, contracts: 1 }, res: { ...p.res, [spec]: 8 } } as Player, ctx),
+    '산업 강국 — Lv.5 + 계약 + 특화 8개',
+  );
+  ok(
+    !ind.done({ ...p, dev: 5, stats: { ...p.stats, contracts: 0 }, res: { ...p.res, [spec]: 9 } } as Player, ctx),
+    '산업 강국 — 계약 수주가 없으면 미달',
+  );
+  eq(goalDifficulty(goalDef('peacemaker')!), '쉬움', '난이도 표기 — 평화주의자 쉬움');
+  eq(goalDifficulty(goalDef('multilateral')!), '보통', '난이도 표기 — 다자 보통');
+  eq(goalDifficulty(goalDef('balanceDev')!), '보통', '난이도 표기 — 균형 보통');
+  eq(goalDifficulty(goalDef('industryPower')!), '어려움', '난이도 표기 — 산업 어려움');
+  // 모든 국가에 같은 4장이 주어진다
+  const cg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 633 });
+  ok(cg.players.every((x) => x.goals.length === 4), '모든 국가에 4장 제시');
+  ok(cg.players.every((x) => x.goals.join(',') === GOALS.map((g2) => g2.id).join(',')), '국가별 배정 없이 같은 4장');
+  ok(cg.players.filter((x) => x.isAI).every((x) => !!x.goal && x.goals.includes(x.goal)), 'AI도 4장 중 하나를 고른다');
+  // 성향이 다르면 고르는 임무도 달라진다(외교형은 평화·다자, 성장형은 산업 쪽)
+  const picks = new Set<string>();
+  for (const st of ['economy', 'grow', 'diplomacy', 'balance', 'rival'] as const) {
+    const sg = createGame({ simulation: true, countries: ['KR', 'US', 'DE', 'BR'], strategies: [st, st, st, st], seed: 640 });
+    for (const pl of sg.players) if (pl.goal) picks.add(pl.goal);
+  }
+  ok(picks.size >= 2, 'AI 임무 선택이 한 가지로 고정되지 않는다', [...picks].join(','));
+  eq(COUNTRIES.DE.start.food, 5, '독일 시작 식량 5(v7.1)');
+}
+
+/* 64. v7.1 — 공개 경쟁상 3종 (경제·무역·원조, 단독·동률 ⭐+1, 최소 1회) */
+{
+  const mk = (seed: number) => {
+    const g = base(seed);
+    for (const p of g.players) {
+      p.goal = null;
+      p.stars = 0;
+      p.res = { money: 0, food: 0, energy: 0, tech: 0 };
+      p.stats.trades = 0;
+      p.aidGiven = 0;
+      p.aidTaken = 0;
+    }
+    return g;
+  };
+  const g = mk(641);
+  const [p1, p2, p3, p4] = g.players;
+  p1.res.money = 10; // 경제 10
+  p2.stats.trades = 4; // 무역 4회
+  p3.aidGiven = 2; // 원조 2회
+  const fin = finishGame(g, 'rounds');
+  eq(fin.awards?.economy.ids, [p1.id], '경제 1위 단독 수상');
+  eq(fin.awards?.economy.star, 1, '경제 1위 ⭐+1');
+  eq(fin.awards?.trade.ids, [p2.id], '무역 1위 — 교역 성사 횟수');
+  eq(fin.awards?.aid.ids, [p3.id], '원조 1위 — 제공+요청 성사 횟수');
+  eq(playerOf(fin, p2.id).starBreak.tradeAward, 1, '무역 1위 별 내역');
+  eq(playerOf(fin, p3.id).starBreak.aidAward, 1, '원조 1위 별 내역');
+  eq(fin.awards?.trade.metric[p2.id], 4, '무역 지표 기록');
+
+  const tie = mk(642);
+  tie.players[0].res.money = 10;
+  tie.players[1].res.food = 5; // 둘 다 10
+  const tfin = finishGame(tie, 'rounds');
+  eq(tfin.awards?.economy.ids.length, 2, '경제 공동 1위 두 나라');
+  eq(tfin.awards?.economy.tie, true, '동률 표시');
+  eq(tfin.awards?.economy.star, 1, '동률 1위도 각 ⭐+1');
+
+  const none = mk(643);
+  const nfin = finishGame(none, 'rounds');
+  eq(nfin.awards?.trade.ids, [], '교역 0회면 무역 1위 없음');
+  eq(nfin.awards?.trade.star, 0, '수상국이 없으면 별 0');
+  eq(nfin.awards?.aid.ids, [], '원조 0회면 원조 1위 없음');
 }
 
 /* 결과 */

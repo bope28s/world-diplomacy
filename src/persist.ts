@@ -2,7 +2,7 @@ import type { GameState } from './types';
 import { LEGACY_SAVE_KEY, SAVE_KEY, SAVE_VERSION, migrateSave } from './engine/migrate';
 
 /**
- * 세이브 — v7.0은 `wd.game.v7`(version 9)을 쓴다.
+ * 세이브 — v7.1은 `wd.game.v7`(version 10)을 쓴다.
  * v6.x(`wd.game.v6`, version 8) 세이브는 한 번 올려서 이어하고, 옛 키는 지운다.
  */
 export function saveGame(state: GameState | null) {

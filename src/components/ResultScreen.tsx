@@ -24,11 +24,18 @@ const SOURCES: { key: keyof Player['starBreak']; label: string }[] = [
 
 const MEDAL = ['🥇', '🥈', '🥉', '4️⃣'];
 const STAGE_AT = [420, 1180, 1960];
-const STAGE_LABEL = ['기본 별', '🎯 비밀 목표', '💠 경제력'];
+const STAGE_LABEL = ['기본 별', '🎯 비밀임무', '🏅 공개상 3종'];
+
+/** v7.1 공개 경쟁상 3종 — 단독·동률 1위 모두 ⭐+1 */
+const AWARD_ROWS = [
+  { key: 'economy', icon: '💠', label: '경제 1위', unit: '자원 환산' },
+  { key: 'trade', icon: '🤝', label: '무역 1위', unit: '교역 성사' },
+  { key: 'aid', icon: '🎁', label: '원조 1위', unit: '제공+요청' },
+] as const;
 
 /**
  * v6.5 최종 결과 — 10라운드 종료 직후 표를 바로 띄우지 않고
- * 기본 별 → 비밀 목표(+⭐2~3) → 경제력 보너스(+⭐1) → 최종 순위를 약 2초에 걸쳐 공개한다.
+ * 기본 별 → 비밀임무(+⭐1~3) → 공개상 3종(경제·무역·원조, 각 ⭐+1) → 최종 순위를 약 2초에 걸쳐 공개한다.
  * '건너뛰기'로 바로 최종 표를 볼 수 있고, 동점(같은 별·같은 경제력)은 같은 순위로 표시한다.
  */
 export default function ResultScreen({ game, onRestart }: Props) {
@@ -97,9 +104,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
         ) : (
           <>
             <h1 className="rh-gathering">최종 집계 중…</h1>
-            <p className="rh-sub">
-              기본 별 → 🎯 비밀 목표 → 💠 경제력 순서로 공개합니다.
-            </p>
+            <p className="rh-sub">기본 별 → 🎯 비밀임무 → 🏅 공개상 3종 순서로 공개합니다.</p>
           </>
         )}
 
@@ -142,8 +147,8 @@ export default function ResultScreen({ game, onRestart }: Props) {
                 <span className="rbreak">
                   {SOURCES.map((s) => (
                     <em key={s.key}>
-                      {s.label} {p.starBreak[s.key] > 0 ? '+' : ''}
-                      {p.starBreak[s.key]}
+                      {s.label} {(p.starBreak[s.key] ?? 0) > 0 ? '+' : ''}
+                      {p.starBreak[s.key] ?? 0}
                     </em>
                   ))}
                   {stage >= 1 ? (
@@ -155,9 +160,15 @@ export default function ResultScreen({ game, onRestart }: Props) {
                     <em className="is-locked">목표 ?</em>
                   )}
                   {stage >= 2 ? (
-                    <em className="is-econ">경제 +{p.econ}</em>
+                    <>
+                      <em className="is-econ">경제 +{p.econ}</em>
+                      <em className={p.starBreak.tradeAward ? 'is-econ' : 'is-dim'}>
+                        무역 +{p.starBreak.tradeAward ?? 0}
+                      </em>
+                      <em className={p.starBreak.aidAward ? 'is-econ' : 'is-dim'}>원조 +{p.starBreak.aidAward ?? 0}</em>
+                    </>
                   ) : (
-                    <em className="is-locked">경제 ?</em>
+                    <em className="is-locked">공개상 ?</em>
                   )}
                 </span>
               </span>
@@ -170,7 +181,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
       </div>
 
       <div className={`goal-reveal ${stage >= 1 ? 'is-open' : 'is-locked'}`}>
-        <span className="eyebrow">비밀 목표 공개</span>
+        <span className="eyebrow">비밀임무 공개</span>
         {rows.map((p) => {
           const player = game.players.find((x) => x.id === p.id);
           const g = goalDef(player?.goal ?? null);
@@ -184,6 +195,39 @@ export default function ResultScreen({ game, onRestart }: Props) {
                   <span className="dim" style={{ marginLeft: 'auto' }}>
                     {p.goalDone ? `달성 ⭐+${goalBonus(g)}` : '실패'}
                   </span>
+                </>
+              ) : (
+                <span className="dim" style={{ marginLeft: 'auto' }}>
+                  🔒 공개 전
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className={`award-reveal ${stage >= 2 ? 'is-open' : 'is-locked'}`}>
+        <span className="eyebrow">공개 경쟁상 3종 · 각 ⭐+1</span>
+        {AWARD_ROWS.map((row) => {
+          const a = game.awards?.[row.key];
+          const top = a ? Math.max(...Object.values(a.metric)) : 0;
+          const names = (a?.ids ?? []).map((id) => {
+            const player = game.players.find((x) => x.id === id);
+            return `${country(player?.country ?? 'KR').flag}${country(player?.country ?? 'KR').short}`;
+          });
+          return (
+            <div key={row.key} className={`aw-row ${a && a.ids.includes(game.myId) ? 'is-me' : ''}`}>
+              <span className="aw-label">
+                {row.icon} {row.label}
+              </span>
+              {stage >= 2 && a ? (
+                <>
+                  <b className={a.tie ? 'is-tie' : ''}>{names.join(' · ')}</b>
+                  <span className="aw-metric">
+                    {row.key === 'economy' ? `${top}` : `${top}회`}
+                    {a.tie && <i>공동 1위</i>}
+                  </span>
+                  <em className="aw-star">⭐+{a.star}</em>
                 </>
               ) : (
                 <span className="dim" style={{ marginLeft: 'auto' }}>

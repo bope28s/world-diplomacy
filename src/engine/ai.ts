@@ -9,6 +9,8 @@ import {
   betrayCapFor,
   devStarReward,
   marketLimitFor,
+  resourceValueBase,
+  sellLeftFor,
   upkeepForRound,
   upkeepNextRound,
 } from '../data/rules';
@@ -90,7 +92,7 @@ function others(state: GameState, id: string): Player[] {
 /** 남는 자원의 환산 가치 — 원조·배신 판단 공용 */
 function spareWorth(state: GameState, p: Player): number {
   let sum = 0;
-  for (const k of RES_ORDER) sum += surplusOf(state, p, k) * RULES.economy.value[k];
+  for (const k of RES_ORDER) sum += surplusOf(state, p, k) * resourceValueBase(k);
   return sum;
 }
 
@@ -109,18 +111,18 @@ function moneyShortfall(state: GameState, ai: Player): number {
   return Math.max(0, target - (ai.res.money + prod));
 }
 
-/** 필요한 자금을 한 번에 만드는 시장 판매 묶음 — 한 자원 2개 제한을 없앴다 */
+/** 필요한 자금을 한 번에 만드는 시장 판매 묶음 — v7.1 매도 한도가 있으면 남은 한도까지 */
 function sellPlan(state: GameState, ai: Player, needMoney: number): Partial<Resources> | null {
   if (needMoney <= 0) return null;
   const picks = RES_ORDER.filter((k) => k !== 'money')
-    .map((k) => ({ k, spare: surplusOf(state, ai, k), price: marketSellPrice(state, ai, k) }))
-    .filter((c) => c.spare > 0 && c.price > 0)
+    .map((k) => ({ k, spare: surplusOf(state, ai, k), price: marketSellPrice(state, ai, k), left: sellLeftFor(ai.marketSold, k) }))
+    .filter((c) => c.spare > 0 && c.price > 0 && c.left > 0)
     .sort((a, b) => b.price * b.spare - a.price * a.spare);
   const sells: Partial<Resources> = {};
   let left = needMoney;
   for (const c of picks) {
     if (left <= 0) break;
-    const qty = Math.min(c.spare, Math.max(1, Math.ceil(left / c.price)));
+    const qty = Math.min(c.spare, c.left, Math.max(1, Math.ceil(left / c.price)));
     if (qty <= 0) continue;
     sells[c.k] = qty;
     left -= qty * c.price;
@@ -153,7 +155,7 @@ export function bundleBenefit(state: GameState, p: Player, bundle: Partial<Resou
     const now = after.money >= cost.money && after.energy >= cost.energy && after.tech >= cost.tech;
     if (!before && now) benefit += devStarReward(p.dev + 1) * 0.7;
   }
-  const worth = RES_ORDER.reduce((s, k) => s + (bundle[k] ?? 0) * RULES.economy.value[k], 0);
+  const worth = RES_ORDER.reduce((s, k) => s + (bundle[k] ?? 0) * resourceValueBase(k), 0);
   benefit += Math.max(0, worth - RULES.aid.minValue) / 10;
   return benefit;
 }
@@ -218,7 +220,7 @@ export function aidGiveBundle(state: GameState, ai: Player, target: Player): Par
     const needQty = needs.find((n) => n.key === k)?.gap ?? 1;
     const take = Math.min(spare, Math.max(1, needQty));
     bundle[k] = take;
-    worth += take * RULES.economy.value[k];
+    worth += take * resourceValueBase(k);
     qty += take;
   }
   if (worth < RULES.aid.minValue || qty < RULES.aid.minQty) return null;
@@ -237,7 +239,7 @@ export function aidRequestBundle(state: GameState, ai: Player, donor: Player): P
     const give = Math.min(room, want);
     if (give <= 0) return;
     bundle[k] = (bundle[k] ?? 0) + give;
-    worth += give * RULES.economy.value[k];
+    worth += give * resourceValueBase(k);
     qty += give;
   };
   for (const n of needs) {
@@ -316,6 +318,12 @@ function goalMul(ai: Player, kind: ActionKind): number {
       return kind === 'aid' ? 1.5 : 1;
     case 'balance':
       return kind === 'dev' ? 1.15 : kind === 'trade' ? 1.05 : 1;
+    case 'multilateral':
+      return kind === 'trade' ? 1.25 : kind === 'aid' ? 1.15 : 1;
+    case 'balanceDev':
+      return kind === 'dev' ? 1.2 : kind === 'market' ? 1.05 : 1;
+    case 'industryPower':
+      return kind === 'dev' ? 1.3 : kind === 'contract' ? 1.3 : kind === 'market' ? 1.05 : 1;
     default:
       return 1;
   }
@@ -440,6 +448,45 @@ function allyCandidateScore(state: GameState, ai: Player, candidate: Player, slo
   return score;
 }
 
+/**
+ * v7.1 4종 비밀임무 중 하나를 고른다 — 성향·국가 특화·기대 승점을 함께 본다.
+ * 무조건 ⭐3(산업 강국)을 고르지 않도록, 임무별 기대 승점 추정 + 성향 친화도 + 약간의 난수를 쓴다.
+ */
+export function pickAIMission(p: Player, rand: () => number): string {
+  const spec = country(p.country).specialty;
+  const style = p.style;
+  // 성향 가중치 — 보상 별 × 대략의 달성률을 기본값으로 두고 성향·특화를 더한다.
+  // 실측 달성률만 쓰면 다자 협력국(⭐2)에 모두 몰려 AI 임무가 한 가지로 고정되고,
+  // 그 별을 잘 받는 자금·식량국이 승률 밴드를 벗어난다. AI는 완전 최적화 대신
+  // 성향대로 고르게 임무를 나눠 갖는다(v7.1 E3 시뮬레이션과 같은 분포).
+  const base: Record<string, number> = {
+    peacemaker: 0.8,
+    multilateral: 0.9,
+    balanceDev: 0.6,
+    industryPower: 0.66,
+  };
+  const add: Record<string, number> = {
+    peacemaker: style === 'diplomacy' ? 0.55 : style === 'balance' ? 0.12 : 0,
+    multilateral:
+      (style === 'diplomacy' ? 0.45 : style === 'economy' ? 0.3 : 0) +
+      (spec === 'money' || spec === 'food' ? 0.15 : 0),
+    balanceDev: style === 'balance' ? 0.5 : style === 'grow' ? 0.12 : 0,
+    industryPower:
+      (style === 'grow' || style === 'rival' ? 0.4 : 0) +
+      (spec === 'tech' || spec === 'energy' ? 0.2 : spec === 'food' ? 0.1 : 0),
+  };
+  let bestId = 'peacemaker';
+  let best = -Infinity;
+  for (const id of ['peacemaker', 'multilateral', 'balanceDev', 'industryPower']) {
+    const score = base[id] + add[id] + rand() * 0.25;
+    if (score > best) {
+      best = score;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+
 /* ───────────── 행동 선택 ───────────── */
 
 export function chooseAIAction(state: GameState, aiId: string): Action | null {
@@ -469,12 +516,14 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
         const needMoney = price - ai.res.money;
         const sellQty = Math.min(
           surplusOf(state, ai, sellKey),
+          sellLeftFor(ai.marketSold, sellKey),
           Math.max(1, Math.ceil(needMoney / Math.max(1, marketSellPrice(state, ai, sellKey)))),
         );
-        cands.push({
-          score: 5.2 * style.market,
-          action: { type: 'market', buys: {}, sells: { [sellKey]: sellQty } },
-        });
+        if (sellQty > 0)
+          cands.push({
+            score: 5.2 * style.market,
+            action: { type: 'market', buys: {}, sells: { [sellKey]: sellQty } },
+          });
       }
     }
     // 무역으로 식량 사 오기
@@ -709,7 +758,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
             (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
           )[0];
           const key = pick ?? 'money';
-          const qty = Math.max(2, Math.ceil(RULES.aid.minValue / Math.max(1, RULES.economy.value[key])));
+          const qty = Math.max(2, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(key))));
           const bundle: Partial<Resources> = { [key]: Math.min(qty, ai.res[key]) };
           if (aidWorth(bundle) >= RULES.aid.minValue && (bundle[key] ?? 0) >= RULES.aid.minQty) {
             const late = state.round >= 6 ? 0.8 : 0;
@@ -792,7 +841,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       .map((ally) => {
         const spec = country(ally.country).specialty;
         const loot = Math.min(betrayCapFor(spec), ally.res[spec]);
-        return { ally, spec, loot, value: loot * RULES.economy.value[spec] };
+        return { ally, spec, loot, value: loot * resourceValueBase(spec) };
       })
       .sort((a, b) => b.value - a.value);
     const best = options[0];

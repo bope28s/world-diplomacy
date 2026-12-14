@@ -84,7 +84,8 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     specialtyLabel: '기술',
     tagline: '기술로 밥상을 사 오는 산업 강국',
     produce: { money: 3, food: 1, energy: 1, tech: 3 },
-    start: { money: 9, food: 3, energy: 0, tech: 2 },
+    /** v7.1 — 독일 시작 식량 3 → 5 (기술 생산 3의 높은 초반 비용을 완화) */
+    start: { money: 9, food: 5, energy: 0, tech: 2 },
     ability: '발전 기술 −1',
     abilityDetail: '국가 발전에 드는 기술이 1 줄어든다. 기술 생산 3에 식량 생산 1 — 발전과 수출을 함께 노리는 산업 강국.',
     labelDx: -8,
@@ -206,6 +207,8 @@ export function applyBrTweaks(opts: { food?: number; money?: number; produceFood
 
 applyAuVariant(BALANCE.auVariant);
 applyBrTweaks();
+
+
 
 /** 한 판 참가국 수 */
 export const MATCH_SIZE = 4;

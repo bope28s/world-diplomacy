@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Action, GameEvent, GameState, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound, upkeepNextRound } from '../data/rules';
-import { goalBonus, goalDef } from '../data/goals';
+import { goalBonus, goalDef, goalDifficulty } from '../data/goals';
 import {
   advisorTip,
   alliesOf,
@@ -913,7 +913,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             ))}
             <button type="button" className="sb-row sb-goal" onClick={() => setSheet('goal')}>
               <span>
-                <b>🎯 비밀 목표</b>
+                <b>🎯 비밀임무</b>
                 <em>{me.goal ? '진행 상황 확인 · 나에게만' : '종료 시 공개'}</em>
               </span>
               <strong>{me.goal ? '진행 ›' : '—'}</strong>
@@ -921,7 +921,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <div className="sb-row">
               <span>
                 <b>💠 내 경제력</b>
-                <em>💰1 🌾2 ⚡3 🔬4 환산 · 지금 {econRank}위</em>
+                <em>💰1 🌾2 ⚡3 🔬3 환산 · 지금 {econRank}위</em>
               </span>
               <strong>{economyWorth(me.res)}</strong>
             </div>
@@ -995,35 +995,49 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       )}
 
       {game.phase === 'goal' && (
-        <Modal onClose={() => {}} title="비밀 목표">
-          <span className="eyebrow">Secret Objective</span>
-          <h3 style={{ marginTop: 6 }}>🎯 비밀 목표를 고르세요</h3>
-          <p>둘 중 하나. 다른 나라에 공개되지 않고, 게임이 끝날 때 달성하면 ⭐+3.</p>
+        <Modal onClose={() => {}} title="비밀임무 선택">
+          <span className="eyebrow">Secret Mission · 4장 중 1장</span>
+          <h3 style={{ marginTop: 6 }}>🎯 비밀임무를 고르세요</h3>
+          <p>
+            네 장 모두 같은 조건으로 주어집니다. 다른 나라에 공개되지 않고, 게임이 끝날 때 달성하면 카드의 보상 별을 받습니다.
+          </p>
           {me.goal ? (
-            <div className="goal-wait">🕐 선택 완료 — 다른 참가자를 기다리는 중입니다…</div>
+            <div className="goal-wait">
+              🕐 선택 완료 — {goalDef(me.goal)?.label ?? '임무'} 선택
+              <br />
+              다른 참가자를 기다리는 중입니다…
+            </div>
           ) : (
-            <div className="goal-list">
+            <div className="goal-list is-mission">
               {me.goals.map((gid) => {
                 const g = goalDef(gid);
                 if (!g) return null;
+                const diff = goalDifficulty(g);
                 return (
                   <button
                     key={gid}
                     type="button"
-                    className="goal-card"
+                    className={`goal-card mission-card is-${diff === '쉬움' ? 'easy' : diff === '보통' ? 'mid' : 'hard'}`}
+                    aria-label={`${g.label} ${diff} 달성 별 ${goalBonus(g)}`}
                     onClick={() => {
                       sfx.select();
                       run({ type: 'setGoal', goal: g.id });
                     }}
                   >
-                    <b>{g.label}</b>
-                    <span>{g.hint}</span>
-                    <em>달성 ⭐+{goalBonus(g)}</em>
+                    <span className="gm-top">
+                      <b>{g.label}</b>
+                      <em className="gm-star">달성 ⭐+{goalBonus(g)}</em>
+                    </span>
+                    <span className="gm-diff">
+                      난이도 <i>{diff}</i>
+                    </span>
+                    <span className="gm-hint">{g.hint}</span>
                   </button>
                 );
               })}
             </div>
           )}
+          {!me.goal && <p className="tiny-note" style={{ marginTop: 10 }}>한 번 고르면 바꿀 수 없습니다. 🎯 버튼으로 진행 상황을 언제든 확인하세요.</p>}
         </Modal>
       )}
 

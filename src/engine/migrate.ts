@@ -1,11 +1,14 @@
 import type { GameState, Player } from '../types';
+import { goalDefs } from '../data/goals';
 
 /**
- * 세이브 형식 v7.0 — version 9.
- * v6.x(version 8) 세이브는 구조가 같아 필드 기본값만 채워 그대로 이어할 수 있다.
+ * 세이브 형식 v7.1 — version 10.
+ * v6.x(version 8)·v7.0(version 9) 세이브는 구조가 같아 필드 기본값만 채워 그대로 이어할 수 있다.
+ *  · version 10에서 늘어난 필드: `marketSold`(라운드 매도 한도), `tradeCounts`(상대별 교역 횟수)
+ *  · v7.0 세이브가 아직 임무를 고르기 전(`phase: 'goal'`)이면 후보를 v7.1 4장으로 바꿔 준다.
  * 그보다 오래된 형식은 규칙이 달라 초기화한다(화면에서 '이어하기'가 사라진다).
  */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 export const SAVE_KEY = 'wd.game.v7';
 /** v6.x 시절 키 — 마이그레이션 뒤 지운다 */
@@ -57,10 +60,12 @@ function fillPlayer(p: Player): Player {
     noAllyUntil: p.noAllyUntil ?? 0,
     retaliationChoices: p.retaliationChoices ?? [],
     tradePartners: p.tradePartners ?? [],
+    tradeCounts: p.tradeCounts ?? {},
     alliedEver: p.alliedEver ?? [],
     alliancePaidPairs: p.alliancePaidPairs ?? [],
     retaliationPenalty: p.retaliationPenalty ?? null,
     marketBought: p.marketBought ?? {},
+    marketSold: p.marketSold ?? {},
     tradedThisRound: p.tradedThisRound ?? [],
     rejectedOffers: p.rejectedOffers ?? [],
     foodShort: p.foodShort ?? false,
@@ -75,10 +80,16 @@ export function migrateSave(raw: unknown): GameState | null {
   if (parsed.phase === 'finished') return null;
   if (typeof parsed.version !== 'number') return null;
   if (parsed.version > SAVE_VERSION) return null;
+  const missionIds = goalDefs().map((g) => g.id as string);
   const migrated: GameState = {
     ...parsed,
     version: SAVE_VERSION,
-    players: parsed.players.map((p) => fillPlayer(p)),
+    players: parsed.players.map((p) => {
+      const filled = fillPlayer(p);
+      // v7.0에서 아직 임무를 고르지 않은 세이브는 v7.1 4장을 다시 제시한다
+      if (parsed.version < 10 && parsed.phase === 'goal' && !filled.goal) filled.goals = missionIds;
+      return filled;
+    }),
     proposals: parsed.proposals ?? [],
     pendingDeal: parsed.pendingDeal ?? null,
     news: parsed.news ?? [],

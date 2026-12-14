@@ -1115,7 +1115,9 @@ button {
   width: 100%;
   max-width: 540px;
   max-height: 86vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--card-2);
   border: 2px solid #fff;
   border-bottom: none;
@@ -1613,6 +1615,81 @@ button {
   padding: 2px 8px;
 }
 
+/* ── v7.1 비밀임무 4장 선택 (360×700 모바일·standalone 대응) ── */
+.goal-list.is-mission {
+  gap: 7px;
+  margin-top: 10px;
+}
+.mission-card {
+  margin-bottom: 0;
+  padding: 10px 12px;
+  border-left-width: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mission-card.is-easy {
+  border-left-color: #7bbf6a;
+}
+.mission-card.is-mid {
+  border-left-color: #e2a93c;
+}
+.mission-card.is-hard {
+  border-left-color: #d0685f;
+}
+.mission-card .gm-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mission-card .gm-top b {
+  font-size: 14px;
+  margin: 0;
+  flex: 1 1 auto;
+}
+.mission-card .gm-star {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold-2);
+  background: #fff5df;
+  border: 1px solid #f0d79a;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.mission-card .gm-diff {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+.mission-card .gm-diff i {
+  font-style: normal;
+  font-weight: 800;
+  color: #6b5320;
+  background: #f6efdd;
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin-left: 2px;
+}
+.mission-card .gm-hint {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #4d5b64;
+}
+@media (max-width: 380px) {
+  .mission-card {
+    padding: 9px 10px;
+  }
+  .mission-card .gm-top b {
+    font-size: 13.5px;
+  }
+  .mission-card .gm-hint {
+    font-size: 11px;
+  }
+}
+
 .room-code-card {
   display: flex;
   flex-direction: column;
@@ -1724,7 +1801,8 @@ button {
 .result {
   flex: 1;
   overflow-y: auto;
-  padding: max(30px, env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
+  /* v7.1 — 맨 아래 '새 게임 시작' 버튼이 화면 끝에 걸리지 않게 여백을 넉넉히 둔다 */
+  padding: max(30px, env(safe-area-inset-top)) 18px calc(36px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1830,6 +1908,80 @@ button {
 .goal-reveal .no {
   color: var(--dim);
   text-decoration: line-through;
+}
+
+/* ── v7.1 결과 화면 — 공개 경쟁상 3종 (경제·무역·원조) ── */
+.award-reveal {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffaf0, #fdf6e6);
+  border: 1.5px solid #f0dcb0;
+}
+.award-reveal .eyebrow {
+  margin-bottom: 2px;
+}
+.award-reveal.is-locked .aw-row {
+  opacity: 0.62;
+}
+.aw-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1.5px solid var(--line-2);
+}
+.aw-row.is-me {
+  border-color: #e9c268;
+  background: #fffdf5;
+}
+.aw-row .aw-label {
+  flex: 0 0 auto;
+  font-weight: 800;
+  color: #6b5320;
+}
+.aw-row b {
+  font-size: 12px;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-row b.is-tie::after {
+  content: ' 동률';
+  font-size: 10px;
+  font-weight: 700;
+  color: #8a6a2a;
+}
+.aw-row .aw-metric {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.aw-row .aw-metric i {
+  font-style: normal;
+  margin-left: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #8a6a2a;
+  background: #f8eedb;
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+.aw-row .aw-star {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 11px;
+  color: var(--gold-2);
 }
 .result-stats {
   display: grid;
@@ -3967,6 +4119,32 @@ button {
   gap: 8px;
   margin-top: 12px;
 }
+
+/* ── v7.1 바텀시트 하단 실행 버튼 고정 ──
+   내용이 길어도(원조 시트 등) 실행 버튼이 스크롤 아래로 숨지 않게 시트 바닥에 붙인다. */
+.sheet > .sheet-cta {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 10px -16px 0;
+  padding: 10px 16px 12px;
+  background: var(--card-2);
+  box-shadow: 0 -10px 16px -10px rgba(48, 68, 82, 0.28);
+}
+.sheet > .sheet-cta.is-row {
+  margin-top: 10px;
+}
+/* 버튼 위로 지나가는 마지막 줄이 잘린 선처럼 보이지 않게 부드럽게 덮는다 */
+.sheet > .sheet-cta::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -16px;
+  height: 16px;
+  background: linear-gradient(180deg, rgba(253, 250, 242, 0), var(--card-2));
+  pointer-events: none;
+}
 .sheet-cta .btn {
   flex: 1;
 }
@@ -5996,6 +6174,17 @@ button {
   .diplo {
     padding-bottom: max(50px, calc(18px + env(safe-area-inset-bottom, 0px)));
   }
+  /* v7.1 — 시트 하단 실행 버튼(고정)이 안전 여백까지 직접 갖는다 */
+  .sheet {
+    padding-bottom: 0;
+  }
+  .sheet > .sheet-cta {
+    padding-bottom: max(30px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  }
+  /* v7.1 — 결과 화면 맨 아래 버튼 전체가 보이도록 */
+  .result {
+    padding-bottom: max(60px, calc(24px + env(safe-area-inset-bottom, 0px)));
+  }
   .overlay.center {
     padding-top: max(24px, calc(8px + env(safe-area-inset-top, 0px)));
     padding-bottom: max(24px, calc(8px + env(safe-area-inset-bottom, 0px)));
@@ -6382,9 +6571,30 @@ button {
 }
 /* v7.0: 360×700에서 복합 원조 시트가 스크롤 없이 한 화면에 들어오게 압축 */
 .sheet:has(.aid-board) {
-  max-height: 94vh;
+  max-height: 90dvh;
   padding-top: 10px;
-  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+/* v7.1 — 스테퍼·요약이 한눈에 들어오도록 행 간격을 더 좁힌다 */
+.sheet:has(.aid-board) .aid-board .tb-row {
+  margin-top: 2px;
+}
+.sheet:has(.aid-board) .aid-board .tb-head {
+  margin-bottom: 3px;
+}
+.sheet:has(.aid-board) .aid-chip {
+  padding: 4px 8px;
+}
+.sheet:has(.aid-board) .field label {
+  margin-bottom: 3px;
+}
+.sheet:has(.aid-board) .tiny-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.sheet:has(.aid-board) .hint-line {
+  margin-top: 4px;
 }
 .sheet:has(.aid-board) .sheet-grip {
   margin-bottom: 6px;
@@ -6704,8 +6914,19 @@ button {
   .rh-score {
     grid-template-columns: repeat(2, 1fr);
   }
+  /* v7.1 — 원조 요약은 3칸을 유지해 세로 길이를 줄인다(하단 실행 버튼과 겹침 방지) */
   .aid-summary {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
+  .aid-summary > div {
+    padding: 5px 6px;
+  }
+  .aid-summary span {
+    font-size: 9px;
+  }
+  .aid-summary b {
+    font-size: 11.5px;
   }
 }
 

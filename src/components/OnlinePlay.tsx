@@ -17,6 +17,26 @@ import {
 } from '../net/room';
 import GameScreen from './GameScreen';
 import { sfx } from '../audio/sound';
+import { clearOnlineSession, loadOnlineSession, saveOnlineSession, touchOnlineSession } from '../onlineSession';
+
+/** 상태가 실제로 달라졌을 때만 리렌더한다 — 2초 폴링마다 전체 화면이 다시 그려지지 않게 */
+function sameGame(a: GameState | null, b: GameState | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return JSON.stringify({ ...a, myId: '' }) === JSON.stringify({ ...b, myId: '' });
+}
+
+function sameRoom(a: RoomData | null, b: RoomData): boolean {
+  if (!a) return false;
+  return (
+    a.status === b.status &&
+    a.hostId === b.hostId &&
+    a.seats.length === b.seats.length &&
+    a.seats.every((s, i) => s.id === b.seats[i].id && s.country === b.seats[i].country && s.name === b.seats[i].name) &&
+    (a.game?.turnSerial ?? -1) === (b.game?.turnSerial ?? -1) &&
+    (a.game?.phase ?? '') === (b.game?.phase ?? '')
+  );
+}
 
 interface Props {
   onExit: () => void;
@@ -43,33 +63,22 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     };
   }, []);
 
-  /* 새로고침·재접속 — sessionStorage에 남긴 방·좌석으로 조용히 돌아간다 */
+  /* 새로고침·재접속 — localStorage에 남긴 방·좌석으로 조용히 돌아간다 (12시간 만료) */
   useEffect(() => {
-    let raw: string | null = null;
-    try {
-      raw = sessionStorage.getItem('wd.online');
-    } catch {
-      raw = null;
-    }
-    if (!raw) return;
-    let saved: { code: string; seat: Seat } | null = null;
-    try {
-      saved = JSON.parse(raw);
-    } catch {
-      saved = null;
-    }
-    if (!saved?.code || !saved.seat) return;
+    const saved = loadOnlineSession();
+    if (!saved) return;
     (async () => {
       try {
-        const r = await fetchRoom(saved!.code);
-        const mine = r?.seats.find((x) => x.id === saved!.seat.id);
+        const r = await fetchRoom(saved.code);
+        const mine = r?.seats.find((x) => x.id === saved.seat.id);
         if (!r || !mine) {
-          sessionStorage.removeItem('wd.online');
+          // 방이 닫혔거나 내 자리가 사라졌으면 표식을 지우고 홈에 남는다
+          clearOnlineSession();
           return;
         }
         attach(r, mine);
       } catch {
-        /* 다시 들어가지 못하면 홈에 그대로 둔다 */
+        /* 다시 들어가지 못하면 홈에 그대로 둔다 — 네트워크가 돌아오면 새로고침으로 재시도 */
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -82,17 +91,22 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       try {
         const next = await fetchRoom(room.code);
         if (!next) return;
-        setRoom(next);
+        touchOnlineSession(next.code, seat);
+        // 달라진 점이 없으면 상태를 갱신하지 않는다(불필요한 리렌더·DB 쓰기 방지)
+        setRoom((prev) => (sameRoom(prev, next) ? prev : next));
         if (next.game) {
-          const remote = repairStart({ ...next.game, myId: seat.id });
+          // myId를 덧붙인 새 객체가 아니라 원본을 먼저 검사해야 실제 수리가 있었는지 알 수 있다
+          const repaired = repairStart(next.game);
+          const remote = repaired === next.game ? { ...next.game, myId: seat.id } : { ...repaired, myId: seat.id };
           setGame((prev) => {
-            // 사건 기록을 합쳐 서버가 확정한 순서 그대로 재생한다
             const merged = prev ? mergeOnlineState(prev, remote) : remote;
-            if (prev && JSON.stringify({ ...prev, myId: undefined }) === JSON.stringify({ ...merged, myId: undefined })) return prev;
-            return merged;
+            return sameGame(prev, merged) ? prev : merged;
           });
-          setPhase(next.status === 'lobby' ? 'lobby' : 'playing');
-          if (remote !== next.game) persistGame(remote);
+          setPhase((prev) => {
+            const want = next.status === 'lobby' ? 'lobby' : 'playing';
+            return prev === want ? prev : want;
+          });
+          if (repaired !== next.game) persistGame(remote);
         }
       } catch {
         /* 폴링 실패는 조용히 넘긴다 */
@@ -104,21 +118,25 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const attach = (r: RoomData, mySeat: Seat) => {
     setRoom(r);
     setSeat(mySeat);
-    // 새로고침·재접속하면 같은 방으로 돌아온다(진행 중인 온라인 게임 이어하기)
-    try {
-      sessionStorage.setItem('wd.online', JSON.stringify({ code: r.code, seat: mySeat }));
-    } catch {
-      /* ignore */
-    }
+    // 새로고침·재접속·앱 재시작해도 같은 방으로 돌아온다(진행 중인 온라인 게임 이어하기)
+    saveOnlineSession(r.code, mySeat);
     channel.current?.unsubscribe();
     channel.current = subscribeRoom(r.code, (next) => {
-      setRoom(next);
+      touchOnlineSession(next.code, mySeat);
+      setRoom((prev) => (sameRoom(prev, next) ? prev : next));
       if (next.game) {
-        const remote = { ...next.game, myId: mySeat.id };
-        const fixed = repairStart(remote);
-        setGame((prev) => (prev ? mergeOnlineState(prev, fixed) : fixed));
-        setPhase(next.status === 'playing' || next.status === 'finished' ? 'playing' : 'lobby');
-        if (fixed !== remote) persistGame(fixed);
+        // 원본으로 수리 여부를 먼저 판단한다 — 새 객체를 넘기면 항상 '바뀐 것'이 된다
+        const fixed = repairStart(next.game);
+        const remote = fixed === next.game ? { ...next.game, myId: mySeat.id } : { ...fixed, myId: mySeat.id };
+        setGame((prev) => {
+          const merged = prev ? mergeOnlineState(prev, remote) : remote;
+          return sameGame(prev, merged) ? prev : merged;
+        });
+        setPhase((prev) => {
+          const want = next.status === 'playing' || next.status === 'finished' ? 'playing' : 'lobby';
+          return prev === want ? prev : want;
+        });
+        if (fixed !== next.game) persistGame(remote);
       }
     });
     if (r.game) {
@@ -149,6 +167,8 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const persistGame = (g: GameState) => {
     if (!room || !seat) return;
     const next = kickAI(g);
+    // 실제로 바뀐 것이 없으면(수리 없음·AI 진행 없음) DB를 건드리지 않는다
+    if (next === g && room.game && room.game.phase === g.phase) return;
     updateRoom(room.code, (r) => {
       if (!r.game) return r;
       if ((r.game.turnSerial ?? 0) > (next.turnSerial ?? 0)) return r;
@@ -199,7 +219,9 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const seats = room.seats.map((s) => ({
+      // 방장 화면의 좌석 목록이 낡았을 수 있다(막 들어온 참가자) — 시작 직전에 서버에서 다시 읽는다
+      const fresh = (await fetchRoom(room.code)) ?? room;
+      const seats = fresh.seats.map((s) => ({
         id: s.id,
         name: s.name,
         country: s.country,
@@ -207,6 +229,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
         advisor: s.advisor,
       }));
       const g = createGame({ myCountry: seat.country, seats, seed: Date.now(), myId: seat.id });
+      if (fresh !== room) setRoom(fresh);
       const next = await updateRoom(room.code, (r) => ({ ...r, status: 'playing', game: g }));
       const mine = { ...(next.game as GameState), myId: seat.id };
       setGame(mine);
@@ -262,11 +285,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   );
 
   const exitAll = async () => {
-    try {
-      sessionStorage.removeItem('wd.online');
-    } catch {
-      /* ignore */
-    }
+    clearOnlineSession();
     if (room) {
       if (room.game?.phase === 'finished' || room.status === 'finished') await closeRoom(room.code);
       else await leaveRoom(room.code, seat?.id ?? '');

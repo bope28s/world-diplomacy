@@ -6,17 +6,13 @@ import OnlinePlay from './components/OnlinePlay';
 import { createGame } from './engine/game';
 import { clearGame, loadGame, saveGame } from './persist';
 import { isMuted, loadMuted, setMuted as applyMuted } from './audio/sound';
+import { loadOnlineSession } from './onlineSession';
 
 export default function App() {
   const [game, setGame] = useState<GameState | null>(null);
-  // 새로고침 뒤 진행 중이던 온라인 방이 있으면 그 방으로 바로 돌아간다
-  const [online, setOnline] = useState(() => {
-    try {
-      return !!sessionStorage.getItem('wd.online');
-    } catch {
-      return false;
-    }
-  });
+  // 새로고침·탭 복귀·앱 재시작 뒤에도 진행 중이던 온라인 방으로 바로 돌아간다
+  // (localStorage 표식 — 12시간이 지나거나 정상 종료하면 지워진다)
+  const [online, setOnline] = useState(() => !!loadOnlineSession());
   const [saved, setSaved] = useState<GameState | null>(() => loadGame());
   const [muted, setMuted] = useState(() => loadMuted());
 

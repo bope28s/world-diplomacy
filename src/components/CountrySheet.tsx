@@ -108,7 +108,7 @@ export default function CountrySheet({
         </div>
       </div>
       <p className="cs-econ-note">
-        💠 경제력 = 자원 환산(💰1 🌾2 ⚡3 🔬4). 게임 종료 때 1위(동률이면 모두) ⭐+1, 최종 별 동점이면 경제력 우선.
+        💠 경제력 = 자원 환산(💰1 🌾2 ⚡3 🔬3). 게임 종료 때 1위(동률이면 모두) ⭐+1, 최종 별 동점이면 경제력 우선.
       </p>
 
       <div className="cs-block">

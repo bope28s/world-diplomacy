@@ -9,3 +9,5 @@ screens
 *.local
 dist/emoji.ttf
 dist/emoji-mono.woff2
+
+log

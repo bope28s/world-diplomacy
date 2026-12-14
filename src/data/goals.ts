@@ -22,7 +22,11 @@ export type GoalId =
   | 'allianceKing'
   | 'peacemaker'
   | 'aidKing'
-  | 'balance';
+  | 'balance'
+  /** v7.1 4종 선택형 비밀임무 */
+  | 'multilateral'
+  | 'balanceDev'
+  | 'industryPower';
 
 /** 목표 진행 판정에 필요한 판 정보 — 상대 수(4인전 3)만 있으면 된다 */
 export interface GoalContext {
@@ -303,17 +307,117 @@ export const GOALS_V70: GoalDef[] = [
   },
 ];
 
-/** 지금 밸런스 스위치가 고른 목표 세트 */
-export function goalDefs(): GoalDef[] {
-  return BALANCE.goalSet === 'v64' ? GOALS_V64 : GOALS_V70;
+/**
+ * v7.1 4종 선택형 비밀임무 — 모든 국가에 같은 4장을 제시하고 1장을 고른다.
+ * (v7.0까지의 국가별 8종 2장 배정을 없앴다.)
+ *  · ⭐1 평화주의자   : 배신 없이 최종 동맹 2개국
+ *  · ⭐2 다자 협력국 : 모든 상대국(3개국)과 각 3회 이상 교역 + 원조 제공 1회 이상
+ *  · ⭐2 균형 발전국 : 발전 Lv.4 이상 + 종료 시 4종 자원 모두 3개 이상 보유
+ *  · ⭐3 산업 강국    : 발전 Lv.5 + 특별 계약 1회 이상 수주 + 종료 시 특화 자원 8개 이상
+ */
+export const GOALS_V71: GoalDef[] = [
+  {
+    id: 'peacemaker',
+    label: '평화주의자',
+    hint: '배신하지 않고, 게임이 끝날 때 동맹 2개국 유지',
+    bonus: 1,
+    exclude: [],
+    done: (p) => p.betrayCount === 0 && finalAllies(p) >= 2,
+    progress: (p) => {
+      const allies = finalAllies(p);
+      return {
+        now: Math.min(allies, 2) + (p.betrayCount === 0 ? 1 : 0),
+        need: 3,
+        text: `동맹 ${Math.min(allies, 2)}/2개국 · 배신 ${p.betrayCount}회`,
+        done: p.betrayCount === 0 && allies >= 2,
+      };
+    },
+  },
+  {
+    id: 'multilateral',
+    label: '다자 협력국',
+    hint: '모든 상대국(3개국)과 각 3회 이상 교역 + 원조 제공 1회 이상',
+    bonus: 2,
+    exclude: [],
+    done: (p, ctx) => minPartnerTrades(p, ctx.opponents) >= 3 && p.aidGiven >= 1,
+    progress: (p, ctx) => {
+      const low = Math.min(3, minPartnerTrades(p, ctx.opponents));
+      const aid = Math.min(1, p.aidGiven);
+      return {
+        now: low + aid,
+        need: 4,
+        text: `상대당 최소 교역 ${low}/3회 · 원조 제공 ${aid}/1회`,
+        done: low >= 3 && aid >= 1,
+      };
+    },
+  },
+  {
+    id: 'balanceDev',
+    label: '균형 발전국',
+    hint: '발전 Lv.4 이상 + 종료 시 4종 자원 모두 3개 이상 보유',
+    bonus: 2,
+    exclude: [],
+    done: (p) => p.dev >= 4 && [p.res.money, p.res.food, p.res.energy, p.res.tech].every((v) => v >= 3),
+    progress: (p) => {
+      const got = [p.res.money, p.res.food, p.res.energy, p.res.tech].filter((v) => v >= 3).length;
+      const lv = p.dev >= 4 ? 1 : 0;
+      return {
+        now: lv + got,
+        need: 5,
+        text: `발전 Lv.${p.dev}/4 · 자원 3개 이상 ${got}/4종`,
+        done: p.dev >= 4 && got === 4,
+      };
+    },
+  },
+  {
+    id: 'industryPower',
+    label: '산업 강국',
+    hint: '발전 Lv.5 + 특별 계약 1회 이상 수주 + 종료 시 특화 자원 8개 이상',
+    bonus: 3,
+    exclude: [],
+    done: (p) => p.dev >= 5 && p.stats.contracts >= 1 && p.res[SPECIALTY_OF[p.country]] >= 8,
+    progress: (p) => {
+      const spec = Math.min(p.res[SPECIALTY_OF[p.country]], 8);
+      const lv = Math.min(p.dev, 5);
+      const ct = Math.min(p.stats.contracts, 1) * 8;
+      return {
+        now: lv + ct + spec,
+        need: 21,
+        text: `발전 Lv.${p.dev}/5 · 계약 ${Math.min(p.stats.contracts, 1)}/1 · 특화 ${spec}/8`,
+        done: p.dev >= 5 && p.stats.contracts >= 1 && spec >= 8,
+      };
+    },
+  },
+];
+
+/** 임무 난이도 표기 — 보상 별이 클수록 어렵다(목표 선택 카드 배지) */
+export function goalDifficulty(def: GoalDef): '쉬움' | '보통' | '어려움' {
+  if (def.bonus >= 3) return '어려움';
+  if (def.bonus <= 1) return '쉬움';
+  return '보통';
 }
 
-/** 화면·엔진이 쓰는 기본 목표 목록 (v7.0 세트) */
-export const GOALS: GoalDef[] = GOALS_V70;
+/** 상대국 중 가장 적게 교역한 상대의 교역 횟수 — 3개국 전부와 2회 이상이어야 한다 */
+function minPartnerTrades(p: Player, opponents: number): number {
+  if (p.tradePartners.length < opponents) return 0;
+  const counts = p.tradeCounts ?? {};
+  let min = Number.POSITIVE_INFINITY;
+  for (const id of p.tradePartners) min = Math.min(min, counts[id] ?? 0);
+  return Number.isFinite(min) ? min : 0;
+}
 
+/** 화면·엔진이 쓰는 목표 세트 — v7.1 4종 선택형 */
+export function goalDefs(): GoalDef[] {
+  return GOALS_V71;
+}
+
+/** 화면·엔진이 쓰는 기본 목표 목록 (v7.1 세트) */
+export const GOALS: GoalDef[] = GOALS_V71;
+
+/** 목표 정의 찾기 — v7.0 이전 세이브의 목표 id도 계속 읽을 수 있게 옛 세트까지 본다 */
 export function goalDef(id: string | null): GoalDef | undefined {
   if (!id) return undefined;
-  return goalDefs().find((g) => g.id === id) ?? GOALS_V70.find((g) => g.id === id);
+  return goalDefs().find((g) => g.id === id) ?? GOALS_V70.find((g) => g.id === id) ?? GOALS_V64.find((g) => g.id === id);
 }
 
 /** 목표 달성 보상 별 — 계약왕만 3/4 비교 스위치를 따른다 */
