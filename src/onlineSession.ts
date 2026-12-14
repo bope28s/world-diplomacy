@@ -55,8 +55,11 @@ export function saveOnlineSession(code: string, seat: Seat): void {
   }
 }
 
-/** 방에 머무는 동안 만료 시계를 다시 감는다(폴링·구독이 살아 있을 때) */
+let lastTouch = 0;
+/** 방에 머무는 동안 만료 시계를 다시 감는다(폴링·구독이 살아 있을 때, 1분에 한 번) */
 export function touchOnlineSession(code: string, seat: Seat): void {
+  if (Date.now() - lastTouch < 60_000) return;
+  lastTouch = Date.now();
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return;
