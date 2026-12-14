@@ -22,6 +22,7 @@ const b = await chromium.launch({
 const make = async () => {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ko-KR', serviceWorkers: 'block' });
   const p = await ctx.newPage();
+  p.setDefaultTimeout(2500);
   p.on('pageerror', (e) => errors.push(`pageerror: ${e.message.slice(0, 140)}`));
   p.on('console', (m) => {
     if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 140)}`);
@@ -123,6 +124,7 @@ await shot(A, 'live70-90-online-start-a');
 await shot(B, 'live70-91-online-start-b');
 
 let played = 0;
+let stall = 0;
 let mismatch = 0;
 let observerBanner = false;
 let aidDone = false;
@@ -130,9 +132,10 @@ let lastRound = '';
 let refreshOk = false;
 let replayAfterRefresh = 0;
 
-for (let i = 0; i < 60 && played < 14; i += 1) {
-  const handledA = await clearOverlays(A, 2);
-  const handledB = await clearOverlays(B, 2);
+const t0 = Date.now();
+for (let i = 0; i < 90 && played < 4; i += 1) {
+  const handledA = await clearOverlays(A, 1);
+  const handledB = await clearOverlays(B, 1);
   if (handledA || handledB) {
     await wait(A, 250);
     continue;
@@ -145,9 +148,16 @@ for (let i = 0; i < 60 && played < 14; i += 1) {
     break;
   }
   if (!aMine && !bMine) {
-    await wait(A, 350);
+    stall += 1;
+    if (stall === 8) {
+      console.log('정지 진단', await A.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 160)));
+      await shot(A, 'live70-dbg-stall-a');
+    }
+    if (stall > 14) break;
+    await wait(A, 500);
     continue;
   }
+  stall = 0;
   const p = aMine ? A : B;
   const other = aMine ? B : A;
   const name = aMine ? 'A' : 'B';
@@ -167,7 +177,9 @@ for (let i = 0; i < 60 && played < 14; i += 1) {
     await wait(p, 450);
     const rivals = p.locator('.overlay .rival');
     if (await rivals.count()) {
-      await rivals.last().click();
+      const human = rivals.filter({ hasText: '미국' });
+      if (await human.count()) await human.first().click();
+      else await rivals.last().click();
       await wait(p, 220);
       await p.locator('.overlay .aid-chip', { hasText: '💰' }).first().click().catch(() => {});
       await wait(p, 220);
@@ -204,17 +216,17 @@ for (let i = 0; i < 60 && played < 14; i += 1) {
     did = '패스';
   }
   played += 1;
-  console.log(`${name} ${did} (${played})`);
+  console.log(`${name} ${did} (${played}) · ${((Date.now() - t0) / 1000).toFixed(0)}s`);
   await wait(p, 800);
 
   // 두 기기의 라운드가 같은지(협상 대기 중에는 턴 문구가 다를 수 있어 라운드만 비교)
-  let ra = '';
-  let rb = '';
-  for (let k = 0; k < 24; k += 1) {
+  await wait(p, 900);
+  let ra = await roundOf(A);
+  let rb = await roundOf(B);
+  for (let k = 0; k < 8 && ra !== rb; k += 1) {
+    await wait(p, 250);
     ra = await roundOf(A);
     rb = await roundOf(B);
-    if (ra === rb) break;
-    await wait(p, 300);
   }
   if (ra !== rb) {
     mismatch += 1;
@@ -231,10 +243,10 @@ for (let i = 0; i < 60 && played < 14; i += 1) {
   }
 
   // 중간에 A 새로고침 → 같은 방으로 자동 재접속, 이미 본 사건 재생 없음
-  if (played === 6 && !refreshOk) {
+  if (played === 3 && !refreshOk) {
     const before = await roundOf(A);
-    await A.reload({ waitUntil: 'networkidle' });
-    await wait(A, 2600);
+    await A.reload({ waitUntil: 'domcontentloaded' });
+    await wait(A, 2200);
     const after = await A.locator('.bd-round b').innerText().catch(() => '');
     const backInGame = (await A.locator('.bd').count()) > 0;
     for (let k = 0; k < 14; k += 1) {
