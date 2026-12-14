@@ -21,7 +21,7 @@ import type {
 import { CONTRACT_POOL } from '../data/contracts';
 import { country, DEFAULT_POOL } from '../data/countries';
 import { EVENT_POOL } from '../data/events';
-import { GOALS, goalDef, goalProgress, type GoalId } from '../data/goals';
+import { goalBonus, goalDef, goalDefs, goalProgress, type GoalId } from '../data/goals';
 import {
   RULES,
   RES_ORDER,
@@ -547,7 +547,7 @@ export function createGame(opts: CreateOptions): GameState {
   }
 
   const start: GameState = {
-    version: 8,
+    version: 9,
     seed,
     round: 0,
     maxRounds: opts.maxRounds ?? RULES.maxRounds,
@@ -593,7 +593,7 @@ export function createGame(opts: CreateOptions): GameState {
 }
 
 function drawGoals(rand: () => number, c: CountryId, n: number): string[] {
-  const pool = GOALS.filter((g) => !g.exclude.includes(c)).map((g) => g.id as string);
+  const pool = goalDefs().filter((g) => !g.exclude.includes(c)).map((g) => g.id as string);
   const out: string[] = [];
   while (out.length < n && pool.length) {
     const idx = Math.floor(rand() * pool.length);
@@ -900,8 +900,8 @@ export function finishGame(state: GameState, reason: 'stars' | 'rounds'): GameSt
     const def = goalDef(p.goal);
     const done = def ? def.done(p, goalCtx) : false;
     next.goalResults[p.id] = done;
-    // 목표별 보상 별 — v6.3은 어려운 목표 3, 비교적 쉬운 목표 2로 편차를 고르게 맞춤
-    if (done && def) addStars(next, p, 'goal', def.bonus, `비밀 목표: ${def.label}`);
+    // 목표별 보상 별 — v7.0: 계약왕 3/4 비교 등 목표별 스위치를 반영한다
+    if (done && def) addStars(next, p, 'goal', goalBonus(def), `비밀 목표: ${def.label}`);
   }
   // 경제력(자원 환산 가치) 1위 ⭐+1 — 동률이면 해당 국가 모두
   next.economyFinal = {};

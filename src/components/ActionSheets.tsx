@@ -34,7 +34,7 @@ import {
   upkeepPreview,
   zaBonusPick,
 } from '../engine/game';
-import { goalDef } from '../data/goals';
+import { goalBonus, goalDef } from '../data/goals';
 import Modal from './Modal';
 import { sfx } from '../audio/sound';
 
@@ -688,7 +688,8 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const pickOne = (k: ResourceKey) => {
     sfx.tap();
     const q = Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, RULES.economy.value[k])));
-    setBundle({ ...zero(), [k]: Math.min(q, capFor(k)) });
+    // 빠른 선택은 그 자원만 기본 수량으로 채운다 — 다른 자원에 담아 둔 수량은 그대로 둔다(v7.0)
+    setBundle((prev) => ({ ...prev, [k]: Math.min(q, capFor(k)) }));
   };
 
   const blockedReason = !myTurn
@@ -713,8 +714,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         <div>
           <h3>🎁 원조 — 주고받는 별</h3>
           <p>
-            제안하면 상대에게 그 자리에서 [수락/거절] 창이 뜨고 응답은 턴 무료. 제안은 성공 여부와 무관하게 1턴 소모.
-            원조를 <b>주는 쪽이 ⭐+{RULES.aid.star}</b>을 받습니다.
+            원조를 <b>주는 쪽이 ⭐+{RULES.aid.star}</b> · 제안은 1턴, 응답은 턴 무료.
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -752,7 +752,13 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                 onClick={() => {
                   sfx.tap();
                   setTargetId(o.id);
-                  setBundle(aidBundleFor(mode === 'offer' ? offerKey : requestKey));
+                  // 대상이 바뀌어도 담아 둔 조합은 유지하고, 새 대상의 보유량까지만 줄인다
+                  setBundle((prev) => {
+                    const cap = mode === 'offer' ? me.res : o.res;
+                    const next = { ...prev };
+                    for (const k of ORDER) next[k] = Math.min(next[k], cap[k]);
+                    return next;
+                  });
                 }}
                 title={used ? '이미 원조를 주고받은 나라' : undefined}
               >
@@ -800,7 +806,8 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                 value={bundle[k]}
                 max={capFor(k)}
                 onChange={(v) => {
-                  setBundle({ ...zero(), [k]: v });
+                  // 스테퍼는 그 자원만 바꾼다 — 다른 자원에 담아 둔 수량을 지우지 않는다(v7.0)
+                  setBundle((prev) => ({ ...prev, [k]: v }));
                 }}
               />
             </div>
@@ -814,7 +821,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
           <div>
             <span>시장 가치</span>
             <b className={eligible ? 'ok' : 'bad'}>
-              {worth} / {RULES.aid.minValue}
+              {worth} / {RULES.aid.minValue} {eligible ? '✓ 충족' : '✗ 미달'}
             </b>
           </div>
           <div>
@@ -827,8 +834,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       </div>
 
       <p className="tiny-note">
-        {qty}개 · 가치 {worth}. 원조는 <b>가치 {RULES.aid.minValue} 이상</b>(예: 🌾4 · ⚡3 · 🔬2 · 💰7)이어야 합니다. 선두가 주는 원조는
-        상대 AI가 선두 견제로 거절하기 쉽습니다.
+        {qty}개 · 가치 {worth} — <b>합계 {RULES.aid.minValue} 이상·{RULES.aid.minQty}개 이상</b> (🌾4 · ⚡3 · 🔬2 · 💰7). 여러 자원을 섞어도 됩니다.
       </p>
       <UpkeepAfter
         game={game}
@@ -1644,7 +1650,7 @@ export function GoalSheet({ game, me, onClose }: { game: GameState; me: Player; 
           <div className="goal-live">
             <div className="gl-top">
               <b>{def.label}</b>
-              <em>달성 ⭐+{def.bonus}</em>
+              <em>달성 ⭐+{goalBonus(def)}</em>
             </div>
             <p>{def.hint}</p>
             <div className="gl-bar">

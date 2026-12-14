@@ -1,5 +1,6 @@
 import type { Action, GameState, Player, ResourceKey, Resources, Strategy } from '../types';
 import {
+  BALANCE,
   RULES,
   RES_ORDER,
   aidWorth,
@@ -91,6 +92,160 @@ function spareWorth(state: GameState, p: Player): number {
   let sum = 0;
   for (const k of RES_ORDER) sum += surplusOf(state, p, k) * RULES.economy.value[k];
   return sum;
+}
+
+/* ───────────── v7.0 AI 판단 도우미 ─────────────
+ *  · 자원 판매량: 필요한 자금(이번·다음 유지비 + 발전)을 계산해 한 번에 확보
+ *  · 원조: 4자원을 조합하고, 받는 쪽·주는 쪽 모두 '별 환산' 손익으로 판단
+ */
+
+/** 이번·다음 유지비와 발전 비용을 합친 자금 수요 — 예상 생산량을 빼고 남은 부족분 */
+function moneyShortfall(state: GameState, ai: Player): number {
+  const up = upkeepForRound(state.round);
+  const next = upkeepNextRound(state.round, state.maxRounds);
+  const dev = ai.dev < RULES.dev.max ? devCost(state, ai).money : 0;
+  const prod = (state.production[ai.id]?.money ?? country(ai.country).produce.money) + (ai.pendingBonus.money ?? 0);
+  const target = up.money + (next ? next.money : 0) + dev;
+  return Math.max(0, target - (ai.res.money + prod));
+}
+
+/** 필요한 자금을 한 번에 만드는 시장 판매 묶음 — 한 자원 2개 제한을 없앴다 */
+function sellPlan(state: GameState, ai: Player, needMoney: number): Partial<Resources> | null {
+  if (needMoney <= 0) return null;
+  const picks = RES_ORDER.filter((k) => k !== 'money')
+    .map((k) => ({ k, spare: surplusOf(state, ai, k), price: marketSellPrice(state, ai, k) }))
+    .filter((c) => c.spare > 0 && c.price > 0)
+    .sort((a, b) => b.price * b.spare - a.price * a.spare);
+  const sells: Partial<Resources> = {};
+  let left = needMoney;
+  for (const c of picks) {
+    if (left <= 0) break;
+    const qty = Math.min(c.spare, Math.max(1, Math.ceil(left / c.price)));
+    if (qty <= 0) continue;
+    sells[c.k] = qty;
+    left -= qty * c.price;
+  }
+  return Object.keys(sells).length ? sells : null;
+}
+
+/**
+ * 자원 묶음을 받았을 때 내 별에 주는 실질 이익(별 환산).
+ *  유지비를 지켜 ⭐−1을 막으면 +1, 발전을 가능하게 하면 발전 보상의 0.7배,
+ *  그 밖의 잉여는 경제력 가치로 환산한다(가치 10 ≈ ⭐1).
+ */
+export function bundleBenefit(state: GameState, p: Player, bundle: Partial<Resources>): number {
+  const up = upkeepForRound(state.round);
+  let benefit = 0;
+  const gaps = RES_ORDER.map((k) => Math.max(0, up[k] - p.res[k]));
+  const gapTotal = gaps.reduce((s, v) => s + v, 0);
+  if (gapTotal > 0) {
+    let covered = 0;
+    RES_ORDER.forEach((k, i) => {
+      if (gaps[i] > 0) covered += Math.min(gaps[i], bundle[k] ?? 0);
+    });
+    benefit += (covered / gapTotal) * 1.2;
+  }
+  const cost = devCost(state, p);
+  if (p.dev < RULES.dev.max) {
+    const after = { ...p.res };
+    for (const k of RES_ORDER) after[k] += bundle[k] ?? 0;
+    const before = p.res.money >= cost.money && p.res.energy >= cost.energy && p.res.tech >= cost.tech;
+    const now = after.money >= cost.money && after.energy >= cost.energy && after.tech >= cost.tech;
+    if (!before && now) benefit += devStarReward(p.dev + 1) * 0.7;
+  }
+  const worth = RES_ORDER.reduce((s, k) => s + (bundle[k] ?? 0) * RULES.economy.value[k], 0);
+  benefit += Math.max(0, worth - RULES.aid.minValue) / 10;
+  return benefit;
+}
+
+/** 남을 도울 때 내가 잃는 별 환산 — 유지비·발전 재료를 깨면 크다 */
+function grantCost(state: GameState, p: Player, bundle: Partial<Resources>): number {
+  const up = upkeepForRound(state.round);
+  const after = { ...p.res };
+  for (const k of RES_ORDER) after[k] -= bundle[k] ?? 0;
+  let cost = 0;
+  if (RES_ORDER.some((k) => up[k] > 0 && after[k] < up[k] && p.res[k] >= up[k])) cost += 1.2;
+  const c = devCost(state, p);
+  if (p.dev < RULES.dev.max) {
+    const before = p.res.money >= c.money && p.res.energy >= c.energy && p.res.tech >= c.tech;
+    const now = after.money >= c.money && after.energy >= c.energy && after.tech >= c.tech;
+    if (before && !now) cost += devStarReward(p.dev + 1) * 0.8;
+  }
+  if (RES_ORDER.some((k) => after[k] < 0)) cost += 3;
+  return cost;
+}
+
+/** 이 나라가 지금 아쉬워하는 자원 — 이번·다음 유지비 · 발전 비용 · 입찰 재료 */
+function needsOf(state: GameState, p: Player): { key: ResourceKey; gap: number; weight: number }[] {
+  const up = upkeepForRound(state.round);
+  const next = upkeepNextRound(state.round, state.maxRounds);
+  const cost = p.dev < RULES.dev.max ? devCost(state, p) : null;
+  const rows = RES_ORDER.map((k) => {
+    let gap = Math.max(0, up[k] - p.res[k]);
+    let weight = gap > 0 ? 3 : 0;
+    if (cost) {
+      const need = k === 'money' ? cost.money : k === 'energy' ? cost.energy : k === 'tech' ? cost.tech : 0;
+      if (need > p.res[k]) {
+        gap = Math.max(gap, need - p.res[k]);
+        weight = Math.max(weight, 2);
+      }
+    }
+    if (next && next[k] > p.res[k]) {
+      gap = Math.max(gap, next[k] - p.res[k]);
+      weight = Math.max(weight, 1.5);
+    }
+    if (bidOpen(state) && state.contract.resource === k && !state.contract.submitted.includes(p.id)) {
+      gap = Math.max(gap, state.contract.minBid - p.res[k]);
+      weight = Math.max(weight, 2);
+    }
+    return { key: k, gap, weight };
+  });
+  return rows.filter((r) => r.gap > 0).sort((a, b) => b.weight * b.gap - a.weight * a.gap);
+}
+
+/** 🎁 원조 제공 묶음 — 내 잉여 4자원을 대상의 부족에 맞춰 조합(가치 7 이상·2개 이상) */
+export function aidGiveBundle(state: GameState, ai: Player, target: Player): Partial<Resources> | null {
+  const needs = needsOf(state, target);
+  const order = needs.map((n) => n.key);
+  const orderAll = [...order, ...RES_ORDER.filter((k) => !order.includes(k))];
+  const bundle: Partial<Resources> = {};
+  let worth = 0;
+  let qty = 0;
+  for (const k of orderAll) {
+    if (worth >= RULES.aid.minValue && qty >= RULES.aid.minQty) break;
+    const spare = surplusOf(state, ai, k);
+    if (spare <= 0) continue;
+    const needQty = needs.find((n) => n.key === k)?.gap ?? 1;
+    const take = Math.min(spare, Math.max(1, needQty));
+    bundle[k] = take;
+    worth += take * RULES.economy.value[k];
+    qty += take;
+  }
+  if (worth < RULES.aid.minValue || qty < RULES.aid.minQty) return null;
+  return bundle;
+}
+
+/** 🙏 원조 요청 묶음 — 내 부족(유지비·다음 라운드·발전·입찰)을 4자원으로 조합 */
+export function aidRequestBundle(state: GameState, ai: Player, donor: Player): Partial<Resources> | null {
+  const needs = needsOf(state, ai);
+  if (!needs.length) return null;
+  const bundle: Partial<Resources> = {};
+  let worth = 0;
+  let qty = 0;
+  const takeFor = (k: ResourceKey, want: number) => {
+    const room = Math.max(0, donor.res[k] - (k === 'money' ? 0 : reserveOf(state, donor, k)));
+    const give = Math.min(room, want);
+    if (give <= 0) return;
+    bundle[k] = (bundle[k] ?? 0) + give;
+    worth += give * RULES.economy.value[k];
+    qty += give;
+  };
+  for (const n of needs) {
+    if (worth >= RULES.aid.minValue && qty >= RULES.aid.minQty) break;
+    takeFor(n.key, n.gap);
+  }
+  if (worth < RULES.aid.minValue || qty < RULES.aid.minQty) return null;
+  return bundle;
 }
 
 /* ───────────── 라운드 구간·비밀 목표 가중치 (v6.4) ───────────── */
@@ -231,12 +386,16 @@ function makeOffer(
 
 /* ───────────── 입찰 수량 ───────────── */
 
-function bidQty(state: GameState, ai: Player): number {
+function bidQty(state: GameState, ai: Player, risk = false): number {
   const c = state.contract;
   const stock = ai.res[c.resource];
   if (stock < c.minBid) return 0;
   const hardReserve = c.resource === 'food' ? upkeepForRound(state.round).food : 0;
-  if (stock - hardReserve < c.minBid) return 0;
+  if (stock - hardReserve < c.minBid) {
+    // v7.0: 유지비 별 1개를 잃더라도 계약 ⭐3이 더 크면 최소 입찰은 한다(자원은 남아 있어야 함)
+    if (risk && stock >= c.minBid) return c.minBid;
+    return 0;
+  }
   const reserve =
     c.resource === 'food'
       ? upkeepForRound(state.round).food + 1
@@ -334,29 +493,44 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
     // 🎁 원조 요청 — 자금도 무역 상대도 마땅치 않으면 잘 사는 나라에 손을 벌린다
     if (ai.aidTaken < RULES.aid.maxTake) {
-      const donor = others(state, ai.id)
+      const donors = others(state, ai.id)
         .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && !ai.aidPairs.includes(o.id))
-        .sort((a, b) => b.res.food - a.res.food)[0];
-      const wantQty = Math.max(4, gap);
-      if (donor && donor.res.food >= wantQty + 1) {
-        const want = { food: wantQty };
-        cands.push({
-          score: 4.4 * style.aid,
-          action: { type: 'aidRequest', target: donor.id, want },
-        });
+        .sort((a, b) => spareWorth(state, b) - spareWorth(state, a));
+      if (BALANCE.aidComposite) {
+        // 4자원을 조합해 요청 — 식량만이 아니라 다음 유지비·발전 재료까지 한 번에
+        const donor = donors.find((o) => aidRequestBundle(state, ai, o));
+        const want = donor ? aidRequestBundle(state, ai, donor) : null;
+        if (donor && want) {
+          cands.push({ score: 4.6 * style.aid, action: { type: 'aidRequest', target: donor.id, want } });
+        }
+      } else {
+        const donor = donors[0];
+        const wantQty = Math.max(4, gap);
+        if (donor && donor.res.food >= wantQty + 1) {
+          cands.push({
+            score: 4.4 * style.aid,
+            action: { type: 'aidRequest', target: donor.id, want: { food: wantQty } },
+          });
+        }
       }
     }
   }
 
   /* 1b) 6~10R 자금 유지비 — 남는 자원을 팔거나 무역으로 자금을 채운다 */
   if (up.money > 0) {
-    const sellKey = RES_ORDER.filter((k) => k !== 'money' && surplusOf(state, ai, k) > 0).sort(
-      (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
-    )[0];
-    if (sellKey) {
-      const qty = Math.min(2, surplusOf(state, ai, sellKey));
-      if (qty > 0) {
-        cands.push({ score: 5.5 * style.market, action: { type: 'market', buys: {}, sells: { [sellKey]: qty } } });
+    if (BALANCE.aiV70) {
+      // 필요한 자금(이번·다음 유지비 + 발전)을 계산해 한 번에 판다 — 2개 제한 없음
+      const plan = sellPlan(state, ai, moneyShortfall(state, ai));
+      if (plan) cands.push({ score: 5.8 * style.market, action: { type: 'market', buys: {}, sells: plan } });
+    } else {
+      const sellKey = RES_ORDER.filter((k) => k !== 'money' && surplusOf(state, ai, k) > 0).sort(
+        (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
+      )[0];
+      if (sellKey) {
+        const qty = Math.min(2, surplusOf(state, ai, sellKey));
+        if (qty > 0) {
+          cands.push({ score: 5.5 * style.market, action: { type: 'market', buys: {}, sells: { [sellKey]: qty } } });
+        }
       }
     }
     for (const other of others(state, ai.id)) {
@@ -370,25 +544,40 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
-  /* 2) 국가 발전 — 가장 확실한 별 +2 */
-  if (ai.dev < RULES.dev.max && canPay(ai, cost) && ai.res.money >= cost.money + up.money) {
+  /* 2) 국가 발전 — 가장 확실한 별 +2. 자금을 다 쓰면 유지비 별 1개를 잃지만 발전 2~3별이 더 크다 */
+  if (ai.dev < RULES.dev.max && canPay(ai, cost)) {
     const leftRounds = state.maxRounds - state.round;
     const reward = devStarReward(ai.dev + 1);
-    const score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
-    cands.push({
-      score,
-      action: { type: 'dev', bonusPick: ai.country === 'ZA' ? zaBonusPick(ai) : undefined },
-    });
+    if (BALANCE.aiV70) {
+      // 유지비 부족으로 별 1개를 잃더라도 발전으로 2~3개를 얻는 게 이기면 과감히 실행
+      const afterMoney = ai.res.money - cost.money;
+      const risky =
+        afterMoney < up.money || ai.res.energy - cost.energy < up.energy || ai.res.tech - cost.tech < up.tech;
+      let score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
+      if (risky) score -= 1.15;
+      cands.push({
+        score,
+        action: { type: 'dev', bonusPick: ai.country === 'ZA' ? zaBonusPick(ai) : undefined },
+      });
+    } else if (ai.res.money >= cost.money + up.money) {
+      const score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
+      cands.push({
+        score,
+        action: { type: 'dev', bonusPick: ai.country === 'ZA' ? zaBonusPick(ai) : undefined },
+      });
+    }
   }
 
   /* 3) 특별 계약 비공개 입찰 — 3·6·9라운드 1회 */
   if (bidOpen(state) && !state.contract.submitted.includes(ai.id)) {
     const c = state.contract;
-    const qty = bidQty(state, ai);
+    const qty = bidQty(state, ai, BALANCE.aiV70);
     if (qty > 0) {
       const second = ranks[1]?.stars ?? 0;
       const runaway = ai.stars - second >= 3 ? 0.85 : 1;
-      const score = (4.9 + c.reward * 0.25) * style.contract * runaway - (gap > 0 ? 1.4 : 0);
+      // 유지비를 깨고 입찰하는 경우 별 1개 손실을 감안해도 계약 ⭐3이 크다
+      const risky = c.resource !== 'money' && ai.res[c.resource] - qty < upkeepForRound(state.round)[c.resource];
+      const score = (4.9 + c.reward * 0.25) * style.contract * runaway - (gap > 0 ? 1.4 : 0) - (risky ? 1.05 : 0);
       cands.push({ score, action: { type: 'bid', qty } });
     }
   }
@@ -411,12 +600,17 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       cands.push({ score: 2.6 * style.market * style.dev, action: { type: 'market', buys, sells: {} } });
     }
     if (ai.res.money < 6 + up.money) {
-      const sellKey = RES_ORDER.filter((k) => k !== 'money' && surplusOf(state, ai, k) > 0).sort(
-        (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
-      )[0];
-      if (sellKey) {
-        const qty = Math.min(2, surplusOf(state, ai, sellKey));
-        cands.push({ score: 2.0 * style.market, action: { type: 'market', buys: {}, sells: { [sellKey]: qty } } });
+      if (BALANCE.aiV70) {
+        const plan = sellPlan(state, ai, moneyShortfall(state, ai));
+        if (plan) cands.push({ score: 2.4 * style.market, action: { type: 'market', buys: {}, sells: plan } });
+      } else {
+        const sellKey = RES_ORDER.filter((k) => k !== 'money' && surplusOf(state, ai, k) > 0).sort(
+          (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
+        )[0];
+        if (sellKey) {
+          const qty = Math.min(2, surplusOf(state, ai, sellKey));
+          cands.push({ score: 2.0 * style.market, action: { type: 'market', buys: {}, sells: { [sellKey]: qty } } });
+        }
       }
     }
     // 이번 입찰 재료도 시장에서 보충한다
@@ -478,44 +672,79 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
 
   /* 6b) 🎁 원조 — 남는 자원을 별로 바꾼다. 선두가 아니고 자원이 남을 때만, 제공 최대 2회 */
   if (ai.aidGiven < RULES.aid.maxGive) {
-    const spare = spareWorth(state, ai);
-    if (spare >= 7) {
-      const donor = others(state, ai.id)
+    if (BALANCE.aidComposite) {
+      // 4자원 복합 묶음 — 상대가 지금 아쉬워하는 자원을 골라 가치 7 이상으로
+      const targets = others(state, ai.id)
         .filter((o) => !ai.aidPairs.includes(o.id) && o.aidGiven < RULES.aid.maxGive)
         .sort((a, b) => {
           const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
-          return lead(a) - lead(b) || spareWorth(state, b) - spareWorth(state, a) || a.stars - b.stars;
-        })[0];
-      if (donor) {
-        const pick = RES_ORDER.filter((k) => surplusOf(state, ai, k) >= 2 && k !== 'food').sort(
-          (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
-        )[0];
-        const key = pick ?? 'money';
-        const qty = Math.max(2, Math.ceil(RULES.aid.minValue / Math.max(1, RULES.economy.value[key])));
-        const bundle: Partial<Resources> = { [key]: Math.min(qty, ai.res[key]) };
-        if (aidWorth(bundle) >= RULES.aid.minValue && (bundle[key] ?? 0) >= RULES.aid.minQty) {
-          const late = state.round >= 6 ? 0.8 : 0;
-          cands.push({
-            score: (1.25 + late + (ai.stars + 2 <= (leader?.stars ?? 0) ? 0.5 : 0)) * style.aid,
-            action: { type: 'aidOffer', target: donor.id, give: bundle },
-          });
+          return lead(a) - lead(b) || a.stars - b.stars || spareWorth(state, b) - spareWorth(state, a);
+        });
+      let best: { score: number; bundle: Partial<Resources>; target: Player } | null = null;
+      for (const t of targets) {
+        const bundle = aidGiveBundle(state, ai, t);
+        if (!bundle) continue;
+        const needHit = needsOf(state, t).reduce(
+          (s, n) => s + Math.min(n.gap, bundle[n.key] ?? 0) * n.weight,
+          0,
+        );
+        const late = state.round >= 6 ? 0.8 : 0;
+        const score =
+          (1.25 + late + (ai.stars + 2 <= (leader?.stars ?? 0) ? 0.5 : 0)) * style.aid +
+          Math.min(1.4, needHit * 0.18);
+        if (!best || score > best.score) best = { score, bundle, target: t };
+      }
+      if (best) cands.push({ score: best.score, action: { type: 'aidOffer', target: best.target.id, give: best.bundle } });
+    } else {
+      const spare = spareWorth(state, ai);
+      if (spare >= 7) {
+        const donor = others(state, ai.id)
+          .filter((o) => !ai.aidPairs.includes(o.id) && o.aidGiven < RULES.aid.maxGive)
+          .sort((a, b) => {
+            const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
+            return lead(a) - lead(b) || spareWorth(state, b) - spareWorth(state, a) || a.stars - b.stars;
+          })[0];
+        if (donor) {
+          const pick = RES_ORDER.filter((k) => surplusOf(state, ai, k) >= 2 && k !== 'food').sort(
+            (a, b) => surplusOf(state, ai, b) - surplusOf(state, ai, a),
+          )[0];
+          const key = pick ?? 'money';
+          const qty = Math.max(2, Math.ceil(RULES.aid.minValue / Math.max(1, RULES.economy.value[key])));
+          const bundle: Partial<Resources> = { [key]: Math.min(qty, ai.res[key]) };
+          if (aidWorth(bundle) >= RULES.aid.minValue && (bundle[key] ?? 0) >= RULES.aid.minQty) {
+            const late = state.round >= 6 ? 0.8 : 0;
+            cands.push({
+              score: (1.25 + late + (ai.stars + 2 <= (leader?.stars ?? 0) ? 0.5 : 0)) * style.aid,
+              action: { type: 'aidOffer', target: donor.id, give: bundle },
+            });
+          }
         }
       }
     }
   }
 
   /* 6c) 🎁 원조 요청 — 발전 재료가 없고 자금도 마땅치 않으면 잘 사는 나라에 손을 벌린다 */
-  if (ai.aidTaken < RULES.aid.maxTake && ai.dev < RULES.dev.max && ai.res.money < cost.money) {
-    const lacks = ai.res.energy < cost.energy || ai.res.tech < cost.tech;
-    if (lacks) {
-      const donor = others(state, ai.id)
+  if (ai.aidTaken < RULES.aid.maxTake && ai.dev < RULES.dev.max) {
+    if (BALANCE.aidComposite) {
+      // 유지비·발전·입찰 부족을 4자원으로 조합해 요청 — 제공 한도는 '주는 쪽' 기준으로 따로 본다
+      const donors = others(state, ai.id)
         .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && !ai.aidPairs.includes(o.id))
-        .sort((a, b) => b.res.energy + b.res.tech - (a.res.energy + a.res.tech))[0];
-      if (donor) {
-        const want: Partial<Resources> =
-          donor.res.tech >= RULES.aid.minQty && ai.res.tech < cost.tech ? { tech: RULES.aid.minQty } : { energy: 3 };
-        if (canPay(donor, want)) {
-          cands.push({ score: 2.6 * style.aid, action: { type: 'aidRequest', target: donor.id, want } });
+        .sort((a, b) => spareWorth(state, b) - spareWorth(state, a));
+      const donor = donors.find((o) => aidRequestBundle(state, ai, o));
+      const want = donor ? aidRequestBundle(state, ai, donor) : null;
+      if (donor && want) cands.push({ score: 2.9 * style.aid, action: { type: 'aidRequest', target: donor.id, want } });
+    } else {
+      const lacks = ai.res.energy < cost.energy || ai.res.tech < cost.tech;
+      if (lacks) {
+        const donor = others(state, ai.id)
+          .filter((o) => o.id !== leader?.id && o.aidGiven < RULES.aid.maxGive && !ai.aidPairs.includes(o.id))
+          .sort((a, b) => b.res.energy + b.res.tech - (a.res.energy + a.res.tech))[0];
+        if (donor) {
+          const want: Partial<Resources> =
+            donor.res.tech >= RULES.aid.minQty && ai.res.tech < cost.tech ? { tech: RULES.aid.minQty } : { energy: 3 };
+          if (canPay(donor, want)) {
+            cands.push({ score: 2.6 * style.aid, action: { type: 'aidRequest', target: donor.id, want } });
+          }
         }
       }
     }
@@ -760,6 +989,30 @@ export function aiAidVerdict(
   const worth = aidWorth(bundle);
   if (!worth) return { ok: false, reason: '원조 품목이 없습니다.' };
   if (ai.aidPairs.includes(other.id)) return { ok: false, reason: '이미 원조를 주고받은 사이입니다.' };
+
+  /* v7.0 — 받는 쪽·주는 쪽 모두 '내 별에 생기는 실질 손익'으로 판단한다.
+     상대가 1위여도 내가 얻는 이익이 상대 이익(⭐+1)보다 크면 수락한다. */
+  if (BALANCE.aiV70) {
+    if (kind === 'offer') {
+      const mine = bundleBenefit(state, ai, bundle);
+      const theirGain = RULES.aid.star;
+      if (mine >= theirGain) return { ok: true, reason: '' };
+      // 막판에 선두를 도우면 순위가 굳는다 — 이익이 확실히 클 때만
+      if (state.round >= state.maxRounds - 1 && other.id === leader?.id && mine < theirGain + 0.8) {
+        return { ok: false, reason: '막판 선두를 도울 수는 없습니다.' };
+      }
+      if (mine >= theirGain * 0.55) return { ok: true, reason: '' };
+      return { ok: false, reason: '지금 받아도 내 별에 이득이 없습니다.' };
+    }
+    // request — 내가 준다. 내 유지비·발전을 깨지 않으면 받아 준다
+    if (ai.aidGiven >= RULES.aid.maxGive) return { ok: false, reason: `원조 제공은 게임당 ${RULES.aid.maxGive}회까지입니다.` };
+    const cost = grantCost(state, ai, want);
+    if (cost >= 1.1) return { ok: false, reason: '내 유지비·발전 재료가 부족해집니다.' };
+    if (state.round >= state.maxRounds - 1 && other.stars >= ai.stars) {
+      return { ok: false, reason: '막판에 경쟁자를 도울 수는 없습니다.' };
+    }
+    return { ok: true, reason: '' };
+  }
 
   if (kind === 'offer') {
     // 선두가 주는 원조는 선두의 별을 늘린다 — 웬만하면 거절(선두 견제)

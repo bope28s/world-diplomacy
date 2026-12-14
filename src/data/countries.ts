@@ -1,4 +1,5 @@
 import type { CountryDef, CountryId } from '../types';
+import { BALANCE } from './rules';
 
 /**
  * 참가 8개국 — v6.3 시작 자원. 핵심 원칙: **어느 나라도 1턴에 곧바로 발전할 수 없다.**
@@ -10,6 +11,7 @@ import type { CountryDef, CountryId } from '../types';
  * 1라운드 시작 때 기본 생산이 한 번 들어가므로, 생산 후에도 에너지나 기술 한쪽이 2 미만이거나
  * (CN·ZA는) 자금이 발전비에 못 미치도록 맞췄다 — 8개국 모두 1턴 발전 불가.
  * 기본 생산은 v6.1과 같고, 국가마다 고유 능력 1개(US 시장 구매 −1, AU 에너지 구매 −1).
+ * v7.0 호주만 BALANCE.auVariant에 따라 생산·시작 자원이 바뀐다(A 원본 / B 기본 · C 식량).
  */
 export const COUNTRIES: Record<CountryId, CountryDef> = {
   KR: {
@@ -168,6 +170,42 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
 
 /** 후보 8개국 — 한 판에 4개국이 겨룬다(8C4 = 70조합) */
 export const DEFAULT_POOL: CountryId[] = ['KR', 'US', 'CN', 'DE', 'BR', 'SA', 'ZA', 'AU'];
+
+/* ───────────── 호주 보정안 (v7.0) ─────────────
+ * v6.5 기준 호주 승률은 17.9~19.2%로 밴드(20~30%) 아래였다.
+ *  · A: v6.5 그대로 — 💰2/🌾3/⚡2/🔬1 · 시작 5/5/1/0
+ *  · B: 기본 기술 생산 1→2(환산 가치 18→22) + 1턴 바로 발전을 막기 위해 시작 자금 5→2
+ *  · C: 기본 식량 생산 3→4
+ * B·C 모두 R1 생산 후에도 발전 비용(💰5 ⚡2 🔬2)을 바로 낼 수 없다 — 첫 턴은 교역·동맹·시장·원조로 재료를 모은다.
+ */
+const AU_STOCK: Record<'A' | 'B' | 'C', { produce: CountryDef['produce']; start: CountryDef['start'] }> = {
+  A: { produce: { money: 2, food: 3, energy: 2, tech: 1 }, start: { money: 5, food: 5, energy: 1, tech: 0 } },
+  B: { produce: { money: 2, food: 3, energy: 2, tech: 2 }, start: { money: 2, food: 5, energy: 1, tech: 0 } },
+  C: { produce: { money: 2, food: 4, energy: 2, tech: 1 }, start: { money: 5, food: 5, energy: 1, tech: 0 } },
+};
+
+/** 호주 보정안을 적용한다 — 시뮬레이션이 변형별로 호출하고, 실제 게임은 기본값 B를 쓴다 */
+export function applyAuVariant(v: 'A' | 'B' | 'C' = BALANCE.auVariant) {
+  const stock = AU_STOCK[v] ?? AU_STOCK.B;
+  COUNTRIES.AU.produce = { ...stock.produce };
+  COUNTRIES.AU.start = { ...stock.start };
+  COUNTRIES.AU.abilityDetail =
+    '국제시장에서 에너지 1개를 살 때마다 1 자금을 덜 낸다(⚡5→4). ' +
+    `💰${stock.produce.money} 🌾${stock.produce.food} ⚡${stock.produce.energy} 🔬${stock.produce.tech} 생산으로 ` +
+    '브라질과는 다른 결의 남반구 자원국 — 기술·에너지를 팔아 식량을 지킨다.';
+}
+
+/** 브라질 미세 보정 — AI 개선 뒤 밴드(20~30%)를 넘지 않게 하는 스위치 */
+export function applyBrTweaks(opts: { food?: number; money?: number; produceFood?: number } = {}) {
+  const food = opts.food ?? BALANCE.brStartFood;
+  const money = opts.money ?? BALANCE.brStartMoney;
+  const produceFood = opts.produceFood ?? BALANCE.brProduceFood;
+  COUNTRIES.BR.start = { ...COUNTRIES.BR.start, food, money };
+  COUNTRIES.BR.produce = { ...COUNTRIES.BR.produce, food: produceFood };
+}
+
+applyAuVariant(BALANCE.auVariant);
+applyBrTweaks();
 
 /** 한 판 참가국 수 */
 export const MATCH_SIZE = 4;

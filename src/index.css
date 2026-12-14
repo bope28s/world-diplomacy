@@ -6380,6 +6380,41 @@ button {
   flex-direction: column;
   gap: 8px;
 }
+/* v7.0: 360×700에서 복합 원조 시트가 스크롤 없이 한 화면에 들어오게 압축 */
+.sheet:has(.aid-board) {
+  max-height: 94vh;
+  padding-top: 10px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+.sheet:has(.aid-board) .sheet-grip {
+  margin-bottom: 6px;
+}
+.sheet:has(.aid-board) .aid-board {
+  gap: 6px;
+}
+.sheet:has(.aid-board) .aid-counts,
+.sheet:has(.aid-board) .aid-pick {
+  margin-bottom: 6px;
+}
+.sheet:has(.aid-board) .sheet-cta {
+  margin-top: 6px;
+}
+.sheet:has(.aid-board) .sheet-head p {
+  display: none;
+}
+.sheet:has(.aid-board) .seg.aid-seg button {
+  padding: 6px 4px;
+  font-size: 11px;
+}
+.sheet:has(.aid-board) .rival-row .rival {
+  padding: 5px 8px;
+}
+.sheet:has(.aid-board) .aid-summary > div {
+  padding: 5px 7px;
+}
+.sheet:has(.aid-board) .sheet-head {
+  margin-bottom: 4px;
+}
 .aid-summary {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -6497,7 +6532,43 @@ button {
 .event-flash.is-alliance {
   background: linear-gradient(100deg, #cfe4ff, #f0f7ff);
   color: #1b3f6b;
-  animation-duration: 1.55s;
+}
+
+/* 선두 변경(0.8초) · 내 자원 변화(1.0초) — 사건 배너보다 아래에서 짧게 */
+.notice-flash {
+  position: fixed;
+  left: 50%;
+  top: 55%;
+  z-index: 94;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  padding: 8px 16px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: #fff6df;
+  background: rgba(18, 34, 54, 0.9);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 215, 122, 0.35);
+  animation: noticeFlash 1s ease-out both;
+}
+@keyframes noticeFlash {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.02);
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -54%) scale(1);
+  }
 }
 @keyframes eventFlash {
   0% {

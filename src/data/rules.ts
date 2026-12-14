@@ -40,13 +40,28 @@ export const LEGACY_UPKEEP: UpkeepCost[] = [
 ];
 
 /**
- * 시뮬레이션 A/B/C/D 비교용 밸런스 스위치.
- * 실제 게임(기본값)은 4번 시뮬레이션으로 확정한 값을 쓴다.
+ * 시뮬레이션 A~F 비교용 밸런스 스위치.
+ * 실제 게임(기본값)은 v7.0 종합 시뮬레이션으로 확정한 값을 쓴다.
+ *
+ *  · auVariant     — 호주 보정안: A(v6.5 그대로) · B(기술 생산 1→2 + 시작 자금 5→2) · C(식량 생산 3→4)
+ *  · goalSet       — 비밀 목표 세트: v64(6.4 그대로) · v70(난이도·보상 개편)
+ *  · aiV70         — AI 의사결정 개선(자원 판매량·원조 수락 판정·발전/입찰 손익)
+ *  · aidComposite  — 복합 자원 원조(AI가 4자원을 조합해 제안·요청)
+ *  · contractKingBonus — 계약왕 보상 비교(⭐3 유지 vs ⭐4 상향)
  */
 export const BALANCE = {
   upkeep: 'progressive' as 'progressive' | 'legacy',
   /** 두 번째 동맹에도 매 라운드 생산 보상을 줄지 */
   secondAlliancePerRound: true,
+  auVariant: 'C' as 'A' | 'B' | 'C',
+  goalSet: 'v70' as 'v64' | 'v70',
+  aiV70: true,
+  aidComposite: true,
+  contractKingBonus: 3,
+  /** AI 개선 뒤 브라질이 밴드(20~30%)를 넘어 시작 자금만 7→4로 낮추는 최소 보정 */
+  brStartFood: 6,
+  brStartMoney: 4,
+  brProduceFood: 5,
 };
 
 /** 규칙·밸런스 상수 — v6.4: 점진적 유지비 · 동맹 2개국 생산 보상 · 8종 비밀 목표 */

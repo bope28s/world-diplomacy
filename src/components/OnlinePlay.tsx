@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CountryId, GameState } from '../types';
 import { COUNTRIES, DEFAULT_POOL, country } from '../data/countries';
 import { createGame, runAITurns } from '../engine/game';
+import { mergeOnlineState } from '../engine/online';
 import {
   closeRoom,
   createRoom,
@@ -52,9 +53,11 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
         setRoom(next);
         if (next.game) {
           setGame((prev) => {
-            const mine = { ...next.game!, myId: seat.id };
-            if (prev && JSON.stringify({ ...prev, myId: undefined }) === JSON.stringify({ ...mine, myId: undefined })) return prev;
-            return mine;
+            const remote = { ...next.game!, myId: seat.id };
+            // 사건 기록을 합쳐 서버가 확정한 순서 그대로 재생한다
+            const merged = prev ? mergeOnlineState(prev, remote) : remote;
+            if (prev && JSON.stringify({ ...prev, myId: undefined }) === JSON.stringify({ ...merged, myId: undefined })) return prev;
+            return merged;
           });
           setPhase(next.status === 'lobby' ? 'lobby' : 'playing');
         }
@@ -72,7 +75,10 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     channel.current = subscribeRoom(r.code, (next) => {
       setRoom(next);
       if (next.game) {
-        setGame({ ...next.game, myId: mySeat.id });
+        setGame((prev) => {
+          const remote = { ...next.game!, myId: mySeat.id };
+          return prev ? mergeOnlineState(prev, remote) : remote;
+        });
         setPhase(next.status === 'playing' || next.status === 'finished' ? 'playing' : 'lobby');
       }
     });
@@ -165,7 +171,8 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           };
           if (merged.players.filter((p) => !p.isAI).every((p) => p.goal)) {
             merged.phase = 'play';
-            if (merged.players.find((p) => p.id === merged.activeId)?.isAI) {
+            // AI는 방장 기기 한 곳에서만 진행한다 — 기기마다 다시 계산하면 상태가 갈라진다
+            if (r.hostId === seat.id && merged.players.find((p) => p.id === merged.activeId)?.isAI) {
               merged = runAITurns(merged);
             }
           }
@@ -181,7 +188,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       })
         .then((r) => {
           setRoom(r);
-          if (r.game) setGame({ ...r.game, myId: seat.id });
+          if (r.game) setGame((prev) => (prev ? mergeOnlineState(prev, { ...r.game!, myId: seat.id }) : { ...r.game!, myId: seat.id }));
         })
         .catch((e) => setError(e instanceof Error ? e.message : '동기화 실패'));
     },

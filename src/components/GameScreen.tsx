@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Action, GameEvent, GameEventKind, GameState, ResourceKey } from '../types';
+import type { Action, GameEvent, GameState, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound, upkeepNextRound } from '../data/rules';
-import { goalDef } from '../data/goals';
+import { goalBonus, goalDef } from '../data/goals';
 import {
   advisorTip,
   alliesOf,
@@ -25,6 +25,15 @@ import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
 import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, ResourceSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
+import {
+  BANNER_KINDS,
+  RES_FLASH_MS,
+  LEADER_FLASH_MS,
+  MERGED_FLASH_MS,
+  bannerMs,
+  collectEvents,
+  mergeBacklog,
+} from '../engine/events';
 
 interface Props {
   game: GameState;
@@ -50,8 +59,7 @@ type Sheet =
   | 'goal';
 
 const RES_ORDER = ['money', 'food', 'energy', 'tech'] as const;
-/** 자동으로 사라지는 배너 종류 — 나머지는 확인 팝업 */
-const BANNER_KINDS: GameEventKind[] = ['tradeDone', 'allianceOther', 'aidDone'];
+/** 자동으로 사라지는 배너 종류 — engine/events의 BANNER_KINDS를 쓴다 */
 
 /* ── 행동 연출(v6.5) — 상태 변화에서 바로 감지해 실제 결과와 어긋나지 않게 한다 ── */
 type FxKind = 'dev' | 'trade' | 'aid' | 'alliance' | 'betray' | 'market' | 'star' | 'res' | 'leader';
@@ -107,8 +115,24 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const [betrayFx, setBetrayFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [starFloat, setStarFloat] = useState<number | null>(null);
   const [turnFlash, setTurnFlash] = useState<number | null>(null);
+  /** 선두 변경 0.8초 · 내 자원 변화 1.0초 짧은 알림 (v7.0) */
+  const [notice, setNotice] = useState<{ id: number; text: string; ms: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
+  const noticeTimer = useRef<number | null>(null);
+  /** 같은 효과음이 한 행동에서 두 번 울리지 않게 — 320ms 안 중복은 건너뛴다 */
+  const soundAt = useRef<Record<string, number>>({});
+  const playSfx = useCallback((key: string, fn: () => void, gap = 320) => {
+    const now = Date.now();
+    if (now - (soundAt.current[key] ?? 0) < gap) return;
+    soundAt.current[key] = now;
+    fn();
+  }, []);
+  const showNotice = useCallback((text: string, ms: number) => {
+    setNotice({ id: Date.now(), text, ms });
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), ms);
+  }, []);
   const prevStars = useRef(me.stars);
   const prevRound = useRef(game.round);
   const prevMyTurn = useRef(game.activeId === game.myId && game.phase === 'play');
@@ -148,19 +172,19 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       if (!a || !b) continue;
       if (b.dev > a.dev) {
         push({ kind: 'dev', id: p.id });
-        sfx.dev();
+        playSfx('dev', () => sfx.dev());
       }
       if (b.tradeSuccess > a.tradeSuccess) {
         push({ kind: 'trade', id: p.id });
-        sfx.trade();
+        playSfx('trade', () => sfx.trade());
       }
       if (b.aid > a.aid) {
         push({ kind: 'aid', id: p.id });
-        sfx.aid();
+        playSfx('aid', () => sfx.aid());
       }
       if (b.market > a.market) {
         push({ kind: 'market', id: p.id });
-        sfx.market();
+        playSfx('market', () => sfx.market());
       }
       if (!settle) {
         if (b.stars !== a.stars) push({ kind: 'star', id: p.id });
@@ -171,18 +195,35 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       if (prev.pairs.includes(pair)) continue;
       const [aId, bId] = pair.split('|');
       push({ kind: 'alliance', a: aId, b: bId });
-      sfx.alliance();
+      playSfx('alliance', () => sfx.alliance());
     }
     if (cur.betraySerial !== prev.betraySerial && cur.betraySerial >= 0) {
       if (game.lastBetrayal) {
         push({ kind: 'betray', id: game.lastBetrayal.byId });
         push({ kind: 'betray', id: game.lastBetrayal.toId });
       }
-      sfx.betray();
+      playSfx('betray', () => sfx.betray());
     }
-    if (cur.leaderId && prev.leaderId && cur.leaderId !== prev.leaderId) push({ kind: 'leader', id: cur.leaderId });
+    // 선두 변경 0.8초 · 내게 중요한 자원 변화 1.0초 — 짧은 알림으로만 알린다
+    if (cur.leaderId && prev.leaderId && cur.leaderId !== prev.leaderId) {
+      push({ kind: 'leader', id: cur.leaderId });
+      const lp = game.players.find((p) => p.id === cur.leaderId);
+      if (lp) showNotice(`👑 ${country(lp.country).flag} ${country(lp.country).short} 선두`, LEADER_FLASH_MS);
+    }
+    const mineBefore = prev.players[game.myId];
+    const mineAfter = cur.players[game.myId];
+    if (mineBefore && mineAfter && !settle) {
+      const v = { money: 1, food: 2, energy: 3, tech: 4 } as const;
+      const delta = RES_ORDER.reduce((s, k) => s + (mineAfter.res[k] - mineBefore.res[k]) * v[k], 0);
+      if (Math.abs(delta) >= 5) {
+        const chips = RES_ORDER.filter((k) => mineAfter.res[k] !== mineBefore.res[k])
+          .map((k) => `${RESOURCE_LABEL[k].icon}${mineAfter.res[k] - mineBefore.res[k] > 0 ? '+' : ''}${mineAfter.res[k] - mineBefore.res[k]}`)
+          .join(' ');
+        if (chips) showNotice(chips, RES_FLASH_MS);
+      }
+    }
     addFx(out);
-  }, [game, addFx]);
+  }, [game, addFx, playSfx, showNotice]);
 
   /**
    * 공통 이벤트 대기열 — 엔진이 붙인 seq 순서대로 하나씩 보여 준다.
@@ -190,11 +231,40 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
    */
   const [queue, setQueue] = useState<GameEvent[]>([]);
   const [activeEvent, setActiveEvent] = useState<GameEvent | null>(null);
-  const eventCursor = useRef<number>(
-    (game.events ?? []).reduce((m, e) => Math.max(m, e.seq), 0),
-  );
+  /**
+   * 사건 커서 — '지금까지 화면에 보여 준 마지막 seq'.
+   * 온라인은 방 코드별로 sessionStorage에 남겨 새로고침·재접속에서도
+   * 이미 본 사건은 다시 뜨지 않고, 못 본 사건만 이어서 뜨게 한다.
+   */
+  const cursorKey = online?.code ? `wd.evcur.${online.code}` : '';
+  const processedCursor = useRef<number>(-1);
+  if (processedCursor.current < 0) {
+    let saved: number | null = null;
+    if (cursorKey) {
+      try {
+        const raw = sessionStorage.getItem(cursorKey);
+        if (raw !== null && Number.isFinite(Number(raw))) saved = Number(raw);
+      } catch {
+        /* ignore */
+      }
+    }
+    processedCursor.current = saved ?? (game.events ?? []).reduce((m, e) => Math.max(m, e.seq), 0);
+  }
   const queuedIds = useRef<Set<string>>(new Set());
   const booted = useRef(false);
+  const markProcessed = useCallback(
+    (seq: number) => {
+      if (seq <= processedCursor.current) return;
+      processedCursor.current = seq;
+      if (!cursorKey) return;
+      try {
+        sessionStorage.setItem(cursorKey, String(seq));
+      } catch {
+        /* ignore */
+      }
+    },
+    [cursorKey],
+  );
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -216,18 +286,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   useEffect(() => {
     if (game.round !== prevRound.current) {
       prevRound.current = game.round;
-      sfx.event();
+      playSfx('round', () => sfx.event(), 600);
     }
-  }, [game.round]);
+  }, [game.round, playSfx]);
 
   // 새 사건 수집 — 내가 볼 사건(audience=all 또는 나)만, 아직 보여 주지 않은 것만 큐에 넣는다
   useEffect(() => {
-    const all = game.events ?? [];
-    const maxSeq = all.reduce((m, e) => Math.max(m, e.seq), 0);
-    const fresh = all
-      .filter((e) => e.seq > eventCursor.current && (e.audience === 'all' || e.audience === game.myId))
-      .sort((a, b) => a.seq - b.seq);
-    eventCursor.current = Math.max(eventCursor.current, maxSeq);
+    const { fresh } = collectEvents(game.events ?? [], processedCursor.current, game.myId);
     if (!fresh.length) return;
     const add = fresh.filter((e) => !queuedIds.current.has(e.id));
     if (!add.length) return;
@@ -238,9 +303,22 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   // 한 번에 하나 — 협상 창(pendingDeal)이 떠 있으면 그 응답이 끝난 뒤에 보여 준다
   useEffect(() => {
     if (activeEvent || !queue.length || game.pendingDeal) return;
+    // 연출이 밀렸을 때(대기열 4건 초과) 배너 종류는 한 줄로 묶어 보여 준다
+    const { remaining, merged } = mergeBacklog(queue);
+    if (merged) {
+      const maxSeq = queue
+        .filter((e) => BANNER_KINDS.includes(e.kind))
+        .reduce((m, e) => Math.max(m, e.seq), merged.seq);
+      setQueue(remaining);
+      setActiveEvent(merged);
+      markProcessed(maxSeq);
+      window.setTimeout(() => setActiveEvent(null), MERGED_FLASH_MS);
+      return;
+    }
     const [next, ...rest] = queue;
     setQueue(rest);
     setActiveEvent(next);
+    markProcessed(next.seq);
     if (BANNER_KINDS.includes(next.kind)) {
       if (next.kind === 'tradeDone' && next.data?.aId && next.data?.bId) {
         const aId = next.data.aId;
@@ -253,12 +331,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           { kind: 'trade', id: bId },
         ]);
       }
-      const ms = next.kind === 'allianceOther' ? 1500 : 1200;
+      const ms = bannerMs(next);
       window.setTimeout(() => setActiveEvent(null), ms);
     } else {
-      sfx.event();
+      playSfx('event', () => sfx.event());
     }
-  }, [queue, activeEvent, game.pendingDeal]);
+  }, [queue, activeEvent, game.pendingDeal, addFx, markProcessed, playSfx]);
 
   const closeEvent = () => setActiveEvent(null);
 
@@ -328,10 +406,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (wasMine || !myTurnNow) return;
     const no = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
     setTurnFlash(no);
-    sfx.turn();
+    playSfx('turn', () => sfx.turn(), 500);
     if (flashTimer.current) window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(() => setTurnFlash(null), 1200);
-  }, [myTurnNow, game.turnOrder, game.turnIndex, game.myId]);
+  }, [myTurnNow, game.turnOrder, game.turnIndex, game.myId, playSfx]);
 
   /* ── v6.5: AI 3개국 턴 — 0.5~0.7초 간격으로 한 나라씩 진행해 템포를 만든다 ── */
   const aiFirst = useRef(true);
@@ -387,7 +465,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const deal = game.pendingDeal;
   const dealForMe = !!deal && deal.toId === game.myId;
   const dealElsewhere = !!deal && deal.toId !== game.myId;
-  const canAct = myTurn && !deal;
+  // 중요 확인 팝업(입찰 공고·배신 피해·입찰 결과)이 떠 있는 동안은 새 행동을 받지 않는다
+  const awaitingConfirm = !!activeEvent && !BANNER_KINDS.includes(activeEvent.kind);
+  const canAct = myTurn && !deal && !awaitingConfirm;
   const dealTarget = dealElsewhere ? playerOf(game, deal!.toId) : null;
   const actionNo = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
   // 속보 1줄 — 배신·동맹·계약 수주·선두 변경 같은 중요 소식이 일반 소식에 덮이지 않는다
@@ -938,7 +1018,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                   >
                     <b>{g.label}</b>
                     <span>{g.hint}</span>
-                    <em>달성 ⭐+{g.bonus}</em>
+                    <em>달성 ⭐+{goalBonus(g)}</em>
                   </button>
                 );
               })}
@@ -1110,10 +1190,23 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </Modal>
       )}
 
-      {/* 무역 성사·원조 완료·동맹 — 1.2~1.5초 중앙 배너 */}
+      {/* 무역 성사·원조 완료·동맹 — v7.0 단축 배너(무역·원조 0.7초 · 동맹 0.8초) */}
       {banner && (
-        <div key={activeEvent?.id} className={`event-flash is-${banner.kind}`} role="status" aria-live="polite">
+        <div
+          key={activeEvent?.id}
+          className={`event-flash is-${banner.kind}`}
+          role="status"
+          aria-live="polite"
+          style={{ animationDuration: `${activeEvent ? bannerMs(activeEvent) : MERGED_FLASH_MS}ms` }}
+        >
           {banner.text}
+        </div>
+      )}
+
+      {/* 선두 변경 0.8초 · 내 자원 변화 1.0초 — 사건 배너와 다른 높이에서 짧게 뜬다 */}
+      {notice && (
+        <div key={notice.id} className="notice-flash" role="status" aria-live="polite" style={{ animationDuration: `${notice.ms}ms` }}>
+          {notice.text}
         </div>
       )}
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
 import { resultStandings, standingStars, type Standing } from '../engine/game';
-import { goalDef } from '../data/goals';
+import { goalBonus, goalDef } from '../data/goals';
 import { RULES } from '../data/rules';
 import { sfx } from '../audio/sound';
 
@@ -182,7 +182,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
                 <>
                   <span className={p.goalDone ? 'ok' : 'no'}>{g.label}</span>
                   <span className="dim" style={{ marginLeft: 'auto' }}>
-                    {p.goalDone ? `달성 ⭐+${g.bonus}` : '실패'}
+                    {p.goalDone ? `달성 ⭐+${goalBonus(g)}` : '실패'}
                   </span>
                 </>
               ) : (
