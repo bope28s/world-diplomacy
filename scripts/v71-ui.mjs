@@ -73,6 +73,26 @@ await p.waitForSelector('.overlay[aria-label="비밀임무 선택"]', { state: '
 await wait(700);
 await shot('03-board');
 
+/** AI가 건 즉시 협상(동맹·무역·원조) 창을 거절하고 닫는다 */
+const dismissOffer = async () => {
+  for (let i = 0; i < 3; i += 1) {
+    const ov = p.locator('.overlay', { hasText: 'INSTANT NEGOTIATION' }).first();
+    if (!(await ov.count())) {
+      const any = p.locator('.overlay[aria-label*="제안"]').first();
+      if (!(await any.count())) return false;
+    }
+    const rej = p.locator('.overlay button', { hasText: '거절' });
+    if (await rej.count()) {
+      await rej.first().click().catch(() => {});
+      await wait(400);
+    } else {
+      await p.keyboard.press('Escape').catch(() => {});
+      await wait(300);
+    }
+  }
+  return true;
+};
+
 /** 내 차례가 될 때까지 기다린다(AI가 먼저 움직이는 판) */
 const waitMyTurn = async (limit = 20000) => {
   const until = Date.now() + limit;
@@ -85,6 +105,7 @@ const waitMyTurn = async (limit = 20000) => {
 
 /* ── 원조 시트 — 하단 버튼이 스크롤 없이 보이는지 ── */
 const openAid = async () => {
+  await dismissOffer();
   await waitMyTurn();
   await p.locator('.bact.act-aid').first().click();
   await p.waitForSelector('.sheet .aid-board', { timeout: 8000 });
@@ -110,6 +131,8 @@ await p.keyboard.press('Escape');
 await wait(300);
 
 /* ── 시장 — 매도 한도 표기 ── */
+await dismissOffer();
+await waitMyTurn();
 await p.locator('.bact.act-trade').first().click();
 await p.waitForSelector('.tabs', { timeout: 8000 });
 await p.locator('.tabs button', { hasText: '국제시장' }).first().click();
@@ -153,6 +176,12 @@ if (await resBtn.count()) {
   console.log('[resource]', res);
   await p.keyboard.press('Escape');
   await wait(250);
+}
+
+if (process.env.SKIP_PLAY === '1') {
+  console.log('[console-errors]', errors.length ? JSON.stringify(errors, null, 1) : '0건');
+  await b.close();
+  process.exit(0);
 }
 
 /* ── 10라운드 완주 (사람은 계속 패스) ── */
