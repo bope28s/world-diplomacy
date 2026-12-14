@@ -2043,6 +2043,13 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   b.players[1].goal = 'aidKing';
   const mg = mergeOnlineState(a, b);
   eq(mg.players[0].goal, 'economy', '온라인 병합 — 이미 고른 목표 유지');
+  // 같은 turnSerial이어도 goal→play로 진행된 쪽을 쓴다(목표 선택 경쟁)
+  const goalState = clone(g);
+  goalState.phase = 'goal';
+  const playState = clone(g);
+  playState.phase = 'play';
+  playState.turnSerial = goalState.turnSerial;
+  eq(mergeOnlineState(goalState, playState).phase, 'play', '온라인 병합 — 단계가 앞선 상태 채택');
 }
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */

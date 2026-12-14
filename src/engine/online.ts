@@ -17,9 +17,16 @@ export function mergeEvents(a: GameEvent[] = [], b: GameEvent[] = []): GameEvent
   return [...map.values()].sort((x, y) => x.seq - y.seq).slice(-140);
 }
 
-/** 더 최신 턴(turnSerial)의 상태를 쓰되, 사건 기록과 목표 선택은 합친다 */
+const PHASE_RANK: Record<GameState['phase'], number> = { goal: 0, play: 1, finished: 2 };
+
+/**
+ * 더 진행된 상태를 쓴다 — turnSerial이 같아도 goal→play처럼 단계가 앞선 쪽을 채택한다.
+ * (목표 선택 동시 저장 경쟁에서 두 기기가 goal 화면에 갇히던 문제)
+ */
 export function mergeOnlineState(local: GameState, remote: GameState): GameState {
-  const base = (remote.turnSerial ?? 0) > (local.turnSerial ?? 0) ? remote : local;
+  const remoteAhead = (remote.turnSerial ?? 0) > (local.turnSerial ?? 0);
+  const phaseAhead = PHASE_RANK[remote.phase] > PHASE_RANK[local.phase];
+  const base = remoteAhead || phaseAhead ? remote : local;
   return {
     ...base,
     events: mergeEvents(local.events ?? [], remote.events ?? []),

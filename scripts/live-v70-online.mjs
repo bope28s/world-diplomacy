@@ -53,13 +53,7 @@ const goOnline = async (p, countryLabel = '한국') => {
 };
 const isMine = async (p) => (await p.locator('.bd-turn.is-mine').count()) > 0;
 const roundOf = async (p) => (await p.locator('.bd-round b').innerText().catch(() => 'R?')).trim();
-const activeOf = (p) =>
-  p.evaluate(() => {
-    const raw = localStorage.getItem('wd.game.v7');
-    if (!raw) return null;
-    const s = JSON.parse(raw);
-    return { activeId: s.activeId, round: s.round, myId: s.myId, phase: s.phase };
-  });
+const turnOf = async (p) => (await p.locator('.bd-turn').innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
 
 const A = await make();
 await goOnline(A, '한국');
@@ -90,8 +84,8 @@ for (const p of [A, B]) {
 // 목표 선택이 서버에 반영되면 phase가 play로 바뀐다 — 늦게 뜨는 기기를 한 번 더 눌러 준다
 let started = false;
 for (let k = 0; k < 30; k += 1) {
-  const s = await activeOf(A);
-  if (s?.phase === 'play') {
+  const modalGone = (await A.locator('text=선택 완료').count()) === 0;
+  if (modalGone && /R1/.test(await roundOf(A))) {
     started = true;
     break;
   }
@@ -158,17 +152,21 @@ for (let i = 0; i < 30 && played < 12; i += 1) {
   console.log(`${name} ${didDev ? '발전' : '패스'} (${played})`);
   await wait(p, 800);
   // 두 기기의 상태가 같은지(라운드·현재 차례)
-  let sa = null;
-  let sb = null;
+  let ra = '';
+  let rb = '';
+  let ta = '';
+  let tb = '';
   for (let k = 0; k < 24; k += 1) {
-    sa = await activeOf(A);
-    sb = await activeOf(B);
-    if (sa && sb && sa.round === sb.round && sa.activeId === sb.activeId) break;
+    ra = await roundOf(A);
+    rb = await roundOf(B);
+    ta = await turnOf(A);
+    tb = await turnOf(B);
+    if (ra === rb && ta === tb) break;
     await wait(p, 300);
   }
-  if (!sa || !sb || sa.round !== sb.round || sa.activeId !== sb.activeId) {
+  if (ra !== rb || ta !== tb) {
     mismatch += 1;
-    console.log('오류: 상태 불일치', JSON.stringify(sa), JSON.stringify(sb));
+    console.log('오류: 상태 불일치', ra, rb, '·', ta, '|', tb);
   }
   const banners = await other.evaluate(() => {
     window.__obs?.disconnect();
