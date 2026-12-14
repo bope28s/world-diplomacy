@@ -15,6 +15,8 @@ export default function Modal({ title, onClose, children, center = true }: Props
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const dragFrom = useRef<{ y: number; x: number; active: boolean } | null>(null);
   const [dragY, setDragY] = useState(0);
+  /** 마지막 끌어내린 거리 — touchend에서 상태 지연 없이 판정하려고 ref에도 둔다 */
+  const dragYRef = useRef(0);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -41,9 +43,11 @@ export default function Modal({ title, onClose, children, center = true }: Props
     const dy = t.clientY - from.y;
     const dx = Math.abs(t.clientX - from.x);
     if (dy <= 0 || dx > dy) {
+      dragYRef.current = 0;
       setDragY(0);
       return;
     }
+    dragYRef.current = Math.min(320, dy);
     setDragY(Math.min(320, dy));
   };
 
@@ -51,7 +55,8 @@ export default function Modal({ title, onClose, children, center = true }: Props
     const from = dragFrom.current;
     dragFrom.current = null;
     if (!from?.active) return;
-    const dy = dragY;
+    const dy = dragYRef.current;
+    dragYRef.current = 0;
     setDragY(0);
     if (dy >= 90) onClose();
   };

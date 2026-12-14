@@ -273,6 +273,30 @@ const p = await make(360, 700);
   });
   check('간편 카드 + 버튼으로 수량 증가', after === before + 1, `${before} → ${after}`);
   await shot(p, 'v63-03-trade-simple');
+
+  // 바텀시트 아래로 쓸어내려 닫기 (터치 90px 이상)
+  const swiped = await p.evaluate(() => {
+    const sheet = document.querySelector('.sheet');
+    if (!sheet) return 'no-sheet';
+    const mk = (type, y) => {
+      const t = new Touch({ identifier: 1, target: sheet, clientX: 180, clientY: y, pageX: 180, pageY: y });
+      return new TouchEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        touches: type === 'touchend' ? [] : [t],
+        targetTouches: type === 'touchend' ? [] : [t],
+        changedTouches: [t],
+      });
+    };
+    sheet.dispatchEvent(mk('touchstart', 300));
+    sheet.dispatchEvent(mk('touchmove', 340));
+    sheet.dispatchEvent(mk('touchmove', 420));
+    sheet.dispatchEvent(mk('touchend', 430));
+    return 'ok';
+  });
+  await wait(p, 400);
+  const stillOpen = await p.locator('.overlay').count();
+  check('바텀시트 쓸어내려 닫기', swiped === 'ok' && stillOpen === 0, `swiped ${swiped} · overlay ${stillOpen}`);
   await closeOverlay(p);
   await wait(p, 200);
 }

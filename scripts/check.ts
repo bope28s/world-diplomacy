@@ -19,7 +19,15 @@ import {
   zeroRes,
   relationOf,
 } from '../src/engine/game';
-import { RULES, RESOURCE_LABEL, aidEligible, allianceBonusFor, allianceSignBonus, upkeepForRound } from '../src/data/rules';
+import {
+  RULES,
+  RESOURCE_LABEL,
+  aidEligible,
+  allianceBonusFor,
+  allianceSignBonus,
+  marketLimitFor,
+  upkeepForRound,
+} from '../src/data/rules';
 import { country, DEFAULT_POOL } from '../src/data/countries';
 import { GOALS, goalDef } from '../src/data/goals';
 import { aiAidVerdict } from '../src/engine/ai';
@@ -331,8 +339,8 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   let g2 = base(11);
   setRes(g2, 'me', { money: 99, food: 2, energy: 2, tech: 2 });
   active(g2, 'me');
-  const over = run(g2, { type: 'market', buys: { food: RULES.market.limitPerRound + 1 }, sells: {} });
-  ok(!over.ok, '자원별 매수 3개 한도');
+  const over = run(g2, { type: 'market', buys: { food: marketLimitFor('food') + 1 }, sells: {} });
+  ok(!over.ok, '식량 매수 라운드 한도 초과 차단', over.message);
   eq(marketBuyPrice(g2, playerOf(g2, 'me'), 'food'), 4, '식량 매수 4');
   eq(marketSellPrice(g2, playerOf(g2, 'me'), 'tech'), 5, '한국 기술 판매 4+1');
 }
