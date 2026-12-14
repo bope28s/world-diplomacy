@@ -80,6 +80,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     (game.events ?? []).reduce((m, e) => Math.max(m, e.seq), 0),
   );
   const queuedIds = useRef<Set<string>>(new Set());
+  const booted = useRef(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -139,6 +140,54 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   }, [queue, activeEvent, game.pendingDeal]);
 
   const closeEvent = () => setActiveEvent(null);
+
+  // 이어하기 — 지금 라운드에 이미 들어와 있는 사건(입찰 공고·내가 당한 배신)은 한 번만 다시 알린다.
+  // (새 사건은 위의 seq 대기열이 맡고, 여기서는 마운트 시점의 상태만 본다)
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    if (game.phase !== 'play') return;
+    const boot: GameEvent[] = [];
+    if (bidOpen(game)) {
+      boot.push({
+        id: `boot-bid-${game.round}`,
+        seq: -1000,
+        round: game.round,
+        kind: 'bidOpen',
+        audience: 'all',
+        text: `R${game.round} ${game.contract.title} 입찰 공고`,
+        data: {
+          title: game.contract.title,
+          icon: game.contract.icon,
+          resource: game.contract.resource,
+          minBid: game.contract.minBid,
+          reward: game.contract.reward,
+        },
+      });
+    }
+    for (const c of me.retaliationChoices ?? []) {
+      if (c.round !== game.round) continue;
+      const last = game.lastBetrayal;
+      const known = last && last.byId === c.betrayerId && last.toId === game.myId;
+      boot.push({
+        id: `boot-betray-${c.betrayerId}-${game.round}`,
+        seq: -1000,
+        round: game.round,
+        kind: 'betrayed',
+        audience: game.myId,
+        text: '배신당했습니다',
+        data: {
+          byId: c.betrayerId,
+          toId: game.myId,
+          resource: known ? last.resource : 'money',
+          amount: known ? last.amount : 0,
+        },
+      });
+    }
+    if (boot.length) setQueue((q) => [...boot, ...q]);
+    // 최초 1회만 — me/goal은 마운트 시점 값으로 충분하다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 배신 — 지도에 붉은 선이 끊긴다(피해 팝업은 이벤트 대기열이 담당)
   useEffect(() => {
@@ -417,7 +466,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </span>
           <span className="bn-more">전체 ›</span>
         </button>
-        {toast && !activeEvent && !game.pendingDeal && <div className="toast">{toast}</div>}
+        {toast && !activeEvent && !game.pendingDeal && !sheet && <div className="toast">{toast}</div>}
       </div>
 
       <div className="v51-deck">

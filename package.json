@@ -12,7 +12,9 @@
     "sim": "tsx scripts/sim.ts 50",
     "check": "tsx scripts/check.ts",
     "live": "tsx scripts/live-verify.mjs",
-    "live:online": "tsx scripts/live-online.mjs"
+    "live:online": "tsx scripts/live-online.mjs",
+    "sim:v64": "tsx scripts/sim-v64.ts",
+    "verify:v64": "node scripts/v64-verify.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

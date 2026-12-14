@@ -331,6 +331,7 @@ export function TradeSheet({
 
           {mode === 'simple' && simple && simpleTarget ? (
             <>
+              <NegoBlock game={game} me={me} target={simpleTarget} give={simple.give} want={simple.want} />
               <div className="sd-card">
                 <div className="sd-target">
                   <span>{country(simpleTarget.country).flag}</span>
@@ -422,7 +423,6 @@ export function TradeSheet({
                 </p>
               </div>
 
-              <NegoBlock game={game} me={me} target={simpleTarget} give={simple.give} want={simple.want} />
               <p className="hint-line">{tradeHint(game, me, simple.give, simple.want)}</p>
               <div className="sheet-cta is-row">
                 <button type="button" className="btn btn-ghost" onClick={toManual}>
