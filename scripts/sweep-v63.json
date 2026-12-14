@@ -1,0 +1,67 @@
+[
+  {
+    "name": "food-equal",
+    "overrides": {
+      "KR": { "produce": { "food": 2, "energy": 0, "tech": 4 }, "start": { "food": 4 } },
+      "US": { "produce": { "food": 2 }, "start": { "food": 4 } },
+      "CN": { "produce": { "food": 2 }, "start": { "food": 4 } },
+      "DE": { "produce": { "food": 2, "tech": 3 }, "start": { "food": 4 } },
+      "BR": { "produce": { "food": 4 }, "start": { "food": 4 } },
+      "SA": { "produce": { "food": 2 }, "start": { "food": 4 } },
+      "ZA": { "produce": { "food": 2 }, "start": { "food": 4 } },
+      "AU": { "produce": { "food": 3 }, "start": { "food": 4 } }
+    }
+  },
+  {
+    "name": "food-equal+tech",
+    "overrides": {
+      "KR": { "produce": { "food": 2, "energy": 0, "tech": 4 }, "start": { "food": 4 } },
+      "US": { "produce": { "food": 2, "tech": 3 }, "start": { "food": 4 } },
+      "CN": { "produce": { "food": 2, "tech": 3 }, "start": { "food": 4 } },
+      "DE": { "produce": { "food": 2, "tech": 3 }, "start": { "food": 4 } },
+      "BR": { "produce": { "food": 4, "tech": 2 }, "start": { "food": 4 } },
+      "SA": { "produce": { "food": 2, "tech": 2 }, "start": { "food": 4 } },
+      "ZA": { "produce": { "food": 2, "tech": 2 }, "start": { "food": 4 } },
+      "AU": { "produce": { "food": 3, "tech": 2 }, "start": { "food": 4 } }
+    }
+  },
+  {
+    "name": "food-equal+energy",
+    "overrides": {
+      "KR": { "produce": { "food": 2, "energy": 1, "tech": 4 }, "start": { "food": 4 } },
+      "US": { "produce": { "food": 2, "energy": 2 }, "start": { "food": 4 } },
+      "CN": { "produce": { "food": 2, "energy": 2 }, "start": { "food": 4 } },
+      "DE": { "produce": { "food": 2, "energy": 2, "tech": 3 }, "start": { "food": 4 } },
+      "BR": { "produce": { "food": 4, "energy": 2 }, "start": { "food": 4 } },
+      "SA": { "produce": { "food": 2, "energy": 4 }, "start": { "food": 4 } },
+      "ZA": { "produce": { "food": 2, "energy": 2 }, "start": { "food": 4 } },
+      "AU": { "produce": { "food": 3, "energy": 2 }, "start": { "food": 4 } }
+    }
+  },
+  {
+    "name": "flat-produce",
+    "overrides": {
+      "KR": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } },
+      "US": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } },
+      "CN": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } },
+      "DE": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } },
+      "BR": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } },
+      "SA": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } },
+      "ZA": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } },
+      "AU": { "produce": { "money": 2, "food": 2, "energy": 2, "tech": 2 }, "start": { "food": 4 } }
+    }
+  },
+  {
+    "name": "flat-start",
+    "overrides": {
+      "KR": { "start": { "money": 5, "food": 4, "energy": 1, "tech": 1 } },
+      "US": { "start": { "money": 5, "food": 4, "energy": 1, "tech": 1 } },
+      "CN": { "start": { "money": 5, "food": 4, "energy": 2, "tech": 1 } },
+      "DE": { "start": { "money": 5, "food": 4, "energy": 1, "tech": 1 } },
+      "BR": { "start": { "money": 5, "food": 4, "energy": 1, "tech": 1 } },
+      "SA": { "start": { "money": 5, "food": 4, "energy": 1, "tech": 1 } },
+      "ZA": { "start": { "money": 5, "food": 4, "energy": 1, "tech": 1 } },
+      "AU": { "start": { "money": 5, "food": 4, "energy": 1, "tech": 1 } }
+    }
+  }
+]

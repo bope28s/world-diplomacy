@@ -1,0 +1,61 @@
+[
+  {
+    "name": "a-za7",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 } },
+      "BR": { "start": { "money": 7 } }
+    }
+  },
+  {
+    "name": "a-za7-us2",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 } },
+      "BR": { "start": { "money": 7 } },
+      "US": { "start": { "food": 2 } }
+    }
+  },
+  {
+    "name": "a-za7-sa3",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 } },
+      "BR": { "start": { "money": 7 } },
+      "SA": { "start": { "money": 3 } }
+    }
+  },
+  {
+    "name": "a-za7-de5",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9, "food": 5 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 } },
+      "BR": { "start": { "money": 7 } }
+    }
+  },
+  {
+    "name": "a-za7-us2-sa3-de5",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9, "food": 5 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 } },
+      "BR": { "start": { "money": 7 } },
+      "US": { "start": { "food": 2 } },
+      "SA": { "start": { "money": 3 } }
+    }
+  },
+  {
+    "name": "a-za7-sa-energy4",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 } },
+      "BR": { "start": { "money": 7 } },
+      "SA": { "produce": { "energy": 4 } }
+    }
+  }
+]

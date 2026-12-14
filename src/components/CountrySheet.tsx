@@ -2,6 +2,7 @@ import type { GameState, ResourceKey, Strategy } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound } from '../data/rules';
 import {
+  alliesOf,
   devCost,
   economyWorth,
   upkeepGap,
@@ -56,7 +57,7 @@ export default function CountrySheet({
   const need = upkeepForRound(game.round);
   const rel = isMe ? null : relationship(game, game.myId, p.id);
   const score = isMe ? 0 : relationOf(game, game.myId, p.id).score;
-  const ally = p.allyId ? playerOf(game, p.allyId) : null;
+  const allies = alliesOf(game, p);
   const cost = devCost(game, p);
   const canTrade = !isMe && game.phase === 'play';
   const worth = economyWorth(p.res);
@@ -158,12 +159,14 @@ export default function CountrySheet({
         <div className="cs-h">관계 · 동맹</div>
         {isMe ? (
           <div className="cs-rel">
-            {ally ? (
-              <span className="cs-rel-main">
-                🤝 {country(ally.country).flag} {country(ally.country).short}와 영구 동맹 (R{game.round} 기준)
-              </span>
+            {allies.length ? (
+              allies.map((a) => (
+                <span key={a.id} className="cs-rel-main">
+                  🤝 {country(a.country).flag} {country(a.country).short}와 동맹 (R{p.allySince?.[a.id] ?? game.round} 체결)
+                </span>
+              ))
             ) : (
-              <span className="cs-rel-main">아직 동맹 없음 · 동시에 1개국만</span>
+              <span className="cs-rel-main">아직 동맹 없음 · 최대 {RULES.alliance.max}개국</span>
             )}
             {p.retaliationChoice && (
               <span className="cs-rel-warn">
@@ -182,12 +185,14 @@ export default function CountrySheet({
               {rel ? REL_ICON[rel] : ''} {rel ? REL_LABEL[rel] : ''} ({score > 0 ? '+' : ''}
               {score})
             </span>
-            {ally && ally.id === game.myId && <span className="cs-rel-main">🤝 나와 영구 동맹</span>}
-            {ally && ally.id !== game.myId && (
-              <span className="cs-rel-main">
-                🤝 {country(ally.country).flag} {country(ally.country).short}와 동맹 중
-              </span>
-            )}
+            {allies.some((a) => a.id === game.myId) && <span className="cs-rel-main">🤝 나와 동맹 중</span>}
+            {allies
+              .filter((a) => a.id !== game.myId)
+              .map((a) => (
+                <span key={a.id} className="cs-rel-main">
+                  🤝 {country(a.country).flag} {country(a.country).short}와 동맹 중
+                </span>
+              ))}
             {p.noAllyUntil >= game.round && <span className="cs-rel-warn">재동맹 금지 R{p.noAllyUntil}까지</span>}
             {p.retaliationPenalty && p.retaliationPenalty.round === game.round && (
               <span className="cs-rel-warn">⚔️ 보복으로 특화 생산 −{p.retaliationPenalty.amount} (이번 라운드)</span>

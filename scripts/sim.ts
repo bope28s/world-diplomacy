@@ -49,6 +49,17 @@ interface Stats {
   tiebreaks: number;
   /** 경제력 1위 보너스를 받은 횟수(참가자 기준) */
   econBonuses: number;
+  /** v6.3 — 1라운드 행동 분포·1턴 발전·자원 인플레·원조 */
+  r1Actions: Record<string, number>;
+  devTurn1: number;
+  econR1: number;
+  econR1n: number;
+  econR10: number;
+  econR10n: number;
+  aidsGiven: number;
+  aidsTaken: number;
+  aidStars: number;
+  allies2: number;
   styleBreak: Record<string, { dev: number; trade: number; contract: number; upkeep: number; goal: number; economy: number; alliance: number; betray: number; contracts: number }>;
 }
 
@@ -77,6 +88,16 @@ function blank(): Stats {
     winnerCount: 0,
     tiebreaks: 0,
     econBonuses: 0,
+    r1Actions: {},
+    devTurn1: 0,
+    econR1: 0,
+    econR1n: 0,
+    econR10: 0,
+    econR10n: 0,
+    aidsGiven: 0,
+    aidsTaken: 0,
+    aidStars: 0,
+    allies2: 0,
     styleBreak: {},
   };
 }
@@ -94,12 +115,28 @@ function play(countries: CountryId[], styles: Strategy[], seed: number, stats: S
     guard += 1;
     const active = playerOf(g, g.activeId);
     const action = chooseAIAction(g, active.id) ?? { type: 'pass' as const };
+    const idxBefore = g.turnIndex;
+    const roundBefore = g.round;
     const res = applyAction(g, action, active.id, false);
     if (!res.ok) {
+      // 규칙상 불가능한 선택은 패스로 넘기고 계속한다(게임이 멈추지 않게)
       stats.errors.push(`${action.type}: ${res.message}`);
-      break;
+      const fb = applyAction(g, { type: 'pass' }, active.id, false);
+      if (!fb.ok) break;
+      g = fb.state;
+      continue;
     }
     g = res.state;
+    // 1라운드 첫 순환(4칸)에서 발전이 나오는가 — '1턴 발전' 지표
+    if (roundBefore === 1 && idxBefore < g.players.length && action.type === 'dev') stats.devTurn1 += 1;
+    if (roundBefore === 1 && action.type !== 'pass') add(stats.r1Actions, action.type);
+    // R1 정산 직후 자원 가치 표본
+    if (res.state.roundReport?.round === 1 && lastReport === 0) {
+      for (const p of g.players) {
+        stats.econR1 += p.res.money + p.res.food * 2 + p.res.energy * 3 + p.res.tech * 4;
+        stats.econR1n += 1;
+      }
+    }
     if (g.turnSerial === prevSerial) stats.errors.push('turnSerial 정지');
     prevSerial = g.turnSerial;
     if (g.roundReport && g.roundReport.round > lastReport) {
@@ -121,6 +158,14 @@ function play(countries: CountryId[], styles: Strategy[], seed: number, stats: S
       `미종료 R${g.round} ${g.phase} turn ${g.turnIndex}/${g.turnOrder.length} active ${g.activeId} seed ${seed} ${countries.join(',')}`,
     );
     return g;
+  }
+  for (const p of g.players) {
+    stats.aidsGiven += p.aidGiven;
+    stats.aidsTaken += p.aidTaken;
+    stats.aidStars += p.starBreak.aid;
+    if ((p.allyIds ?? []).length >= 2) stats.allies2 += 1;
+    stats.econR10 += p.res.money + p.res.food * 2 + p.res.energy * 3 + p.res.tech * 4;
+    stats.econR10n += 1;
   }
   stats.games += 1;
   stats.rounds.push(g.round);
@@ -227,6 +272,27 @@ console.log(
 console.log(
   `우승자 별 구성 — 발전 ${(stats.winBreak.dev / Math.max(1, stats.winnerCount)).toFixed(1)} · 교역 ${(stats.winBreak.trade / Math.max(1, stats.winnerCount)).toFixed(1)} · 계약 ${(stats.winBreak.contract / Math.max(1, stats.winnerCount)).toFixed(1)} · 유지 ${(stats.winBreak.upkeep / Math.max(1, stats.winnerCount)).toFixed(1)} · 목표 ${(stats.winBreak.goal / Math.max(1, stats.winnerCount)).toFixed(1)} · 경제 ${(stats.winBreak.economy / Math.max(1, stats.winnerCount)).toFixed(1)} · 동맹 ${(stats.winBreak.alliance / Math.max(1, stats.winnerCount)).toFixed(1)} · 배신 ${(stats.winBreak.betray / Math.max(1, stats.winnerCount)).toFixed(1)}`,
 );
+
+console.log('\n[v6.3 검증] 1턴 발전·행동 분포·자원 인플레·원조·다중 동맹');
+{
+  const total = Math.max(1, stats.games * 4 * 1);
+  const firstRound = Object.entries(stats.r1Actions);
+  const sumFirst = firstRound.reduce((a, [, v]) => a + v, 0);
+  console.log(
+    `1순환(첫 턴) 발전 ${stats.devTurn1}회 (${pct(stats.devTurn1, total)}) · 원조 제공 ${(stats.aidsGiven / Math.max(1, stats.games)).toFixed(2)}/판 · 요청 성공 ${(stats.aidsTaken / Math.max(1, stats.games)).toFixed(2)}/판 · 원조 별 ${(stats.aidStars / Math.max(1, stats.games)).toFixed(2)}/판`,
+  );
+  console.log(
+    `1라운드 행동 분포 — ${firstRound
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `${k} ${pct(v, sumFirst)}`)
+      .join(' · ')}`,
+  );
+  console.log(
+    `자원 인플레 — R1 평균 환산 ${(stats.econR1 / Math.max(1, stats.econR1n)).toFixed(1)} → R10 ${(
+      stats.econR10 / Math.max(1, stats.econR10n)
+    ).toFixed(1)} (증가 ${(((stats.econR10 / Math.max(1, stats.econR10n)) / Math.max(0.01, stats.econR1 / Math.max(1, stats.econR1n)) - 1) * 100).toFixed(0)}%) · 동맹 2개국 ${pct(stats.allies2, stats.games * 4)}`,
+  );
+}
 
 console.log('\n[전략별] 승률 / 평균 별');
 for (const s of STYLES) {

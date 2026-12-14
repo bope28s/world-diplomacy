@@ -6211,3 +6211,426 @@ button {
   font-size: 10px;
   font-weight: 800;
 }
+
+/* ════════════════════════════════════════════════════════════
+   v6.3 — 10라운드 완주 · 동맹 2개국 · 🎁 원조 · 입찰 분리 · 등수 중심 결과
+   ════════════════════════════════════════════════════════════ */
+
+/* 시트·모달 닫기(✕) — 배경·글자 대비를 높여 뚜렷하게 */
+.sheet-head .icon-btn,
+.modal .icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(48, 68, 82, 0.34);
+  background: #e9eef3;
+  color: #1d2d3a;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 7px rgba(48, 68, 82, 0.2), inset 0 1px 0 #fff;
+}
+.sheet-head .icon-btn:active,
+.modal .icon-btn:active {
+  transform: scale(0.95);
+  background: #dde5ec;
+}
+
+/* 시트를 아래로 쓸어내려 닫는 손잡이 — 잡기 쉽게 조금 더 크게 */
+.sheet-grip {
+  width: 52px;
+  height: 5px;
+  background: #cfc3aa;
+  margin: 2px auto 12px;
+}
+.sheet {
+  touch-action: pan-y;
+}
+
+/* ── 입찰: 하단 버튼에서 분리, R3·6·9에만 지도 위 강조 버튼 ── */
+.bd-contract.bid-loud {
+  border-color: rgba(255, 215, 122, 0.9);
+  background:
+    linear-gradient(100deg, rgba(255, 196, 106, 0.36), rgba(255, 255, 255, 0.06) 62%),
+    rgba(255, 255, 255, 0.05);
+  box-shadow: 0 0 0 1px rgba(255, 215, 122, 0.45), 0 8px 22px rgba(255, 176, 58, 0.28);
+  animation: bidPulse 1.7s ease-in-out infinite;
+}
+.bd-contract.bid-loud .bc-main b {
+  font-size: 13.5px;
+  color: #fff3d2;
+}
+@keyframes bidPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(255, 215, 122, 0.45), 0 8px 22px rgba(255, 176, 58, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(255, 215, 122, 0.28), 0 10px 26px rgba(255, 176, 58, 0.42);
+  }
+}
+.bid-tiebreak {
+  margin: 4px 0 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: #fff8e8;
+  border: 1.5px solid #f0dcae;
+}
+.bid-tiebreak b {
+  font-size: 11.5px;
+  color: #8a5a12;
+}
+.bid-tiebreak ol {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bid-tiebreak li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+.bid-tiebreak li span {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+}
+.contract-facts.is-announce {
+  margin-top: 10px;
+}
+
+/* ── 🎁 원조 버튼·시트 ── */
+.bact-aid {
+  border-color: rgba(255, 154, 196, 0.42);
+  background: linear-gradient(180deg, rgba(255, 154, 196, 0.2), rgba(255, 154, 196, 0.05));
+}
+.bact-aid em {
+  color: #ffb8d6;
+}
+.seg.aid-seg {
+  margin-bottom: 8px;
+}
+.seg.aid-seg button {
+  font-size: 11px;
+}
+.aid-counts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.aid-counts span {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink-2);
+  background: #f1ece0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.aid-counts span.is-off {
+  color: #a8a29a;
+  text-decoration: line-through;
+}
+.aid-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.aid-pick-label {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.aid-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--card-2);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+.aid-chip.is-on {
+  border-color: var(--coral);
+  background: #fdeee7;
+  color: #a9502c;
+}
+.aid-chip:disabled {
+  opacity: 0.35;
+}
+.aid-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.aid-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.aid-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  background: #f6f0e2;
+  border: 1px solid var(--line-2);
+}
+.aid-summary span {
+  font-size: 9.5px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.aid-summary b {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.aid-summary b.ok {
+  color: var(--green-2);
+}
+.aid-summary b.bad {
+  color: var(--red);
+}
+.aid-summary b.gold {
+  color: var(--gold-2);
+}
+.rival.is-used {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+.hint-line.is-warn {
+  color: #a9572f;
+}
+
+/* ── 무역 간편 카드 안 수량 - / + ── */
+.sd-terms.has-steps {
+  align-items: flex-start;
+}
+.sd-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.sd-step {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 9px;
+  background: #f4efe3;
+  border: 1px solid var(--line);
+}
+.sd-step > span {
+  font-size: 13px;
+  margin-right: 1px;
+}
+.sd-step button {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--ink);
+}
+.sd-step button:disabled {
+  opacity: 0.35;
+}
+.sd-step b {
+  min-width: 15px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.sd-steps .is-empty {
+  font-size: 11.5px;
+  color: var(--dim);
+  font-weight: 700;
+}
+
+/* ── 중앙 자동 소멸 배너(무역 성사·원조 완료·타국 동맹) ── */
+.event-flash {
+  position: fixed;
+  left: 50%;
+  top: 42%;
+  z-index: 95;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  padding: 12px 22px;
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: #123;
+  box-shadow: 0 14px 32px rgba(20, 36, 56, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  animation: eventFlash 1.25s ease-out both;
+}
+.event-flash.is-trade {
+  background: linear-gradient(100deg, #b8f0d2, #e8fff3);
+  color: #14503a;
+}
+.event-flash.is-aid {
+  background: linear-gradient(100deg, #ffd5e6, #fff1f7);
+  color: #7a2447;
+}
+.event-flash.is-alliance {
+  background: linear-gradient(100deg, #cfe4ff, #f0f7ff);
+  color: #1b3f6b;
+  animation-duration: 1.55s;
+}
+@keyframes eventFlash {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.86);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+  26% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ── 배신당했을 때 팝업 ── */
+.betray-plunder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: #fdecea;
+  border: 1.5px solid #f3c1b8;
+}
+.betray-plunder span {
+  font-size: 22px;
+}
+.betray-plunder b {
+  font-size: 15px;
+  color: #8d2b1c;
+}
+.betray-plunder em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10.5px;
+  color: #a9572f;
+  font-weight: 700;
+}
+
+/* ── 동맹 2자리 ── */
+.ally-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.ally-slot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--line);
+  background: #faf5e9;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ally-slot b {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.ally-slot em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--dim);
+  font-weight: 700;
+}
+.as-badge {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  background: var(--dk-alliance);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  flex: 0 0 auto;
+}
+.ally-card.is-slot {
+  border-color: rgba(87, 156, 245, 0.45);
+}
+.target-card.is-mine {
+  border-color: rgba(87, 156, 245, 0.5);
+  background: #f2f7ff;
+}
+
+/* ── 결과 화면: 등수 중심 ── */
+.result-hero.is-champion h1 {
+  color: var(--gold-2);
+  text-shadow: 0 1px 0 #fff, 0 6px 18px rgba(220, 169, 78, 0.35);
+}
+.rh-sub {
+  font-weight: 700;
+  color: var(--ink-2) !important;
+}
+.rh-score {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 12px;
+}
+.rh-score > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: var(--card);
+  border: 1.5px solid #fff;
+  box-shadow: var(--shadow-sm);
+}
+.rh-score span {
+  font-size: 9.5px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.rh-score b {
+  font-size: 16px;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+@media (max-width: 380px) {
+  .rh-score {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .aid-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+}

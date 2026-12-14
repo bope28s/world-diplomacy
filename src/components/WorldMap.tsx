@@ -277,7 +277,7 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
                 <span className="marker-score">
                   ⭐{m.player.stars}
                   {rel && rel.score >= 2 ? ' 😊' : rel && rel.score <= -2 ? ' 😠' : ''}
-                  {m.player.allyId ? ' 🤝' : ''}
+                  {(m.player.allyIds ?? []).length ? ' 🤝' : ''}
                 </span>
               </button>
             );

@@ -1,0 +1,49 @@
+[
+  {
+    "name": "k1-kr-en",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 }, "produce": { "energy": 1, "tech": 3 } },
+      "BR": { "start": { "money": 7 } }
+    }
+  },
+  {
+    "name": "k2-sa-money4",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 } },
+      "BR": { "start": { "money": 7 } },
+      "SA": { "start": { "money": 4 } }
+    }
+  },
+  {
+    "name": "k3-both",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 10 }, "produce": { "energy": 1, "tech": 3 } },
+      "BR": { "start": { "money": 7 } },
+      "SA": { "start": { "money": 4 } }
+    }
+  },
+  {
+    "name": "k4-kr-money12",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 12 } },
+      "BR": { "start": { "money": 7 } }
+    }
+  },
+  {
+    "name": "k5-kr-en-money8",
+    "overrides": {
+      "DE": { "devQty": 1, "start": { "money": 9 } },
+      "ZA": { "produce": { "food": 1 }, "start": { "food": 7 } },
+      "KR": { "start": { "money": 8 }, "produce": { "energy": 1, "tech": 3 } },
+      "BR": { "start": { "money": 7 } }
+    }
+  }
+]

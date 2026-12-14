@@ -1,4 +1,4 @@
-/** 『세계 외교 대전』(WORLD DIPLOMACY) v6 — 4대 행동 · 결정 중심 턴 · 즉시 협상 */
+/** 『세계 외교 대전』(WORLD DIPLOMACY) v6.3 — 4대 행동(발전·무역·외교·원조) · 10라운드 완주 · 다중 동맹 */
 
 export type CountryId = 'KR' | 'US' | 'CN' | 'DE' | 'BR' | 'SA' | 'ZA' | 'AU';
 
@@ -24,6 +24,8 @@ export interface CountryDef {
   tagline: string;
   produce: Resources;
   start: Resources;
+  /** 발전 시 다음 라운드부터 오르는 특화 생산량 (기본 1, 독일 2) */
+  devQty?: number;
   /** 국가 고유 능력 한 줄 */
   ability: string;
   abilityDetail: string;
@@ -53,6 +55,8 @@ export interface StarBreak {
   economy: number;
   /** 게임 첫 동맹 체결 +1 (게임당 1회) */
   alliance: number;
+  /** 🎁 원조 — 내가 준 원조가 성사될 때마다 +1 (최대 2) */
+  aid: number;
   /** 2번째 배신부터 국제 신뢰도 하락 (배신마다 −1) */
   betray: number;
 }
@@ -84,10 +88,16 @@ export interface Player {
   /** 비밀 목표 후보 2개와 선택 */
   goals: string[];
   goal: string | null;
-  /** 동맹 상대 — 배신·해제 전까지 영구 */
-  allyId: string | null;
-  /** 동맹을 맺은 라운드 — 다음 라운드 생산부터 특화 +1 */
-  allySince: number;
+  /** 동맹 상대 — 최대 2개국(v6.3), 배신·해제 전까지 영구 */
+  allyIds: string[];
+  /** 동맹별 체결 라운드 — 다음 라운드 생산부터 특화 보너스 */
+  allySince: Record<string, number>;
+  /** 🎁 원조 제공 성공 횟수 — 최대 2회(⭐+2) */
+  aidGiven: number;
+  /** 🎁 원조 요청 성공 횟수 — 최대 2회 */
+  aidTaken: number;
+  /** 같은 나라와 원조를 주고받은 이력 — 방향 무관 게임당 1회 */
+  aidPairs: string[];
   /** 게임 중 배신 횟수 — 2번째부터 ⭐−1 */
   betrayCount: number;
   /** 첫 동맹 ⭐+1을 이미 받았는지 (게임당 1회) */
@@ -144,6 +154,8 @@ export interface NewsItem {
   priority?: number;
   /** 무역 체결 — 품목·수량은 당사자에게만 보여 준다(제3자에겐 비밀 협상) */
   trade?: { aId: string; bId: string; terms: string };
+  /** 화면 연출용 — 무역 성사·원조 완료·타국 동맹 체결 배너 */
+  flash?: { kind: 'trade' | 'aid' | 'alliance'; aId: string; bId: string };
 }
 
 export interface WorldEvent {
@@ -204,7 +216,10 @@ export interface Proposal {
 export interface PendingDeal {
   fromId: string;
   toId: string;
-  kind: 'trade' | 'alliance';
+  /** aid = 🎁 원조(제공 또는 요청) — 응답은 턴 무료, 역제안 없음 */
+  kind: 'trade' | 'alliance' | 'aid';
+  /** aid 전용 — 원조 제안 종류(내 자원을 주는 쪽/받는 쪽) */
+  aidKind?: 'offer' | 'request';
   /** 제안국이 주는 것 */
   give: Partial<Resources>;
   /** 제안국이 받는 것 */
@@ -241,7 +256,9 @@ export type Action =
   | { type: 'market'; buys: Partial<Resources>; sells: Partial<Resources> }
   | { type: 'bid'; qty: number }
   | { type: 'allianceOffer'; target: string }
-  | { type: 'allianceRelease' }
+  | { type: 'allianceRelease'; target?: string }
+  | { type: 'aidOffer'; target: string; give: Partial<Resources> }
+  | { type: 'aidRequest'; target: string; want: Partial<Resources> }
   | { type: 'betray'; target: string }
   | { type: 'retaliate'; yes: boolean }
   | { type: 'tradeAccept'; proposalId: string }
@@ -297,10 +314,15 @@ export interface GameState {
   tiebreak?: { reason: 'economy'; ids: string[] } | null;
   /** 종료 시 각국 경제력(자원 환산 가치) */
   economyFinal?: Record<string, number>;
-  /** 목표 점수 */
-  targetStars: number;
   /** 이번 라운드 각국 생산량(표시용) */
   production: Record<string, Resources>;
-  /** 지도 붉은선 연출용 — 마지막 배신 */
-  lastBetrayal: { byId: string; toId: string; round: number; serial: number } | null;
+  /** 지도 붉은선 연출용 — 마지막 배신(탈취 내역 포함) */
+  lastBetrayal: {
+    byId: string;
+    toId: string;
+    round: number;
+    serial: number;
+    resource: ResourceKey;
+    amount: number;
+  } | null;
 }

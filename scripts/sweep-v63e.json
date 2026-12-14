@@ -1,0 +1,5 @@
+[
+  { "name": "cn-food3", "overrides": { "CN": { "start": { "food": 3 } } } },
+  { "name": "cn-food2", "overrides": { "CN": { "start": { "food": 2 } } } },
+  { "name": "cn-food3-au6", "overrides": { "CN": { "start": { "food": 3 } }, "AU": { "start": { "money": 6 } } } }
+]

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface Props {
   title?: string;
@@ -7,7 +7,15 @@ interface Props {
   center?: boolean;
 }
 
+/**
+ * 시트·모달 공용 껍데기.
+ * v6.3: 모바일 바텀시트는 아래로 쓸어내려 닫는다(터치 스와이프, 90px 이상).
+ */
 export default function Modal({ title, onClose, children, center = true }: Props) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const dragFrom = useRef<{ y: number; x: number; active: boolean } | null>(null);
+  const [dragY, setDragY] = useState(0);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -15,6 +23,38 @@ export default function Modal({ title, onClose, children, center = true }: Props
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (center) return;
+    const el = sheetRef.current;
+    if (!el) return;
+    // 시트 안쪽 스크롤이 맨 위일 때만 끌어내리기를 시작한다
+    if (el.scrollTop > 2) return;
+    const t = e.touches[0];
+    dragFrom.current = { y: t.clientY, x: t.clientX, active: true };
+  };
+
+  const onTouchMove = (e: React.TouchEvent) => {
+    const from = dragFrom.current;
+    if (!from?.active) return;
+    const t = e.touches[0];
+    const dy = t.clientY - from.y;
+    const dx = Math.abs(t.clientX - from.x);
+    if (dy <= 0 || dx > dy) {
+      setDragY(0);
+      return;
+    }
+    setDragY(Math.min(320, dy));
+  };
+
+  const onTouchEnd = () => {
+    const from = dragFrom.current;
+    dragFrom.current = null;
+    if (!from?.active) return;
+    const dy = dragY;
+    setDragY(0);
+    if (dy >= 90) onClose();
+  };
 
   return (
     <div
@@ -25,7 +65,18 @@ export default function Modal({ title, onClose, children, center = true }: Props
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={center ? 'modal' : 'sheet'}>{children}</div>
+      <div
+        ref={sheetRef}
+        className={center ? 'modal' : 'sheet'}
+        style={!center && dragY ? { transform: `translateY(${dragY}px)`, transition: 'none' } : undefined}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
+      >
+        {!center && <div className="sheet-grip" aria-hidden />}
+        {children}
+      </div>
     </div>
   );
 }
