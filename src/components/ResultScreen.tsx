@@ -22,7 +22,7 @@ const SOURCES: { key: keyof Player['starBreak']; label: string }[] = [
   { key: 'upkeep', label: '유지' },
 ];
 
-const MEDAL = ['🥇', '🥈', '🥉'];
+const MEDAL = ['🥇', '🥈', '🥉', '4️⃣'];
 const STAGE_AT = [420, 1180, 1960];
 const STAGE_LABEL = ['기본 별', '🎯 비밀 목표', '💠 경제력'];
 
@@ -77,7 +77,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
     ? winners.length > 1
       ? '🥇 공동 우승!'
       : '🥇 우승!'
-    : `${MEDAL[Math.min(myRank, 3) - 1] ?? `${myRank}위`} ${myRank}위 (${total}개국 중)`;
+    : `${MEDAL[Math.min(myRank, 4) - 1] ?? `${myRank}위`} ${myRank}위 (${total}개국 중)`;
 
   return (
     <div className={`result ${done ? 'is-done' : 'is-revealing'}`}>

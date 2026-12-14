@@ -508,6 +508,21 @@ const p = await make(360, 700);
   await shot('v65-15-result-2nd');
 }
 
+/* 14) 최종 결과 — 4위는 동메달이 아니라 4️⃣ */
+{
+  await loadState('st65-final-4th');
+  await wait(p, 300);
+  const pass = p.locator('.bd-turn .bt-pass');
+  if (await pass.count()) await pass.click();
+  await wait(p, 200);
+  const skip = p.locator('.result-skip');
+  if (await skip.count()) await skip.first().click();
+  await wait(p, 300);
+  const hero = await text('.result-hero h1');
+  check('결과 — 4위 표기(4️⃣)', /4️⃣/.test(hero) && !/🥉/.test(hero), hero);
+  await shot('v65-16-result-4th');
+}
+
 await p.close();
 await browser.close();
 if (server) server.close();

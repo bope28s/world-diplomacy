@@ -294,3 +294,27 @@ function save(name: string, g: GameState) {
     console.log('  (무역 성사 시드 없음)');
   }
 }
+
+/* 11) 최종 결과 — 내가 4위(비우승, 동메달이 아니라 4️⃣로 표시돼야 한다) */
+{
+  const g = startRound(humanGame(20261318), 10);
+  const me = playerOf(g, g.myId);
+  const [us, de, br] = g.players.filter((p) => p.id !== me.id);
+  me.goal = 'devKing';
+  me.dev = 2;
+  me.stars = 6;
+  us.goal = 'contractKing';
+  us.stars = 13;
+  de.goal = 'tradeKing';
+  de.stars = 11;
+  br.goal = 'balance';
+  br.stars = 9;
+  me.res = { money: 6, food: 4, energy: 2, tech: 2 };
+  us.res = { money: 8, food: 5, energy: 3, tech: 3 };
+  de.res = { money: 6, food: 4, energy: 2, tech: 2 };
+  br.res = { money: 5, food: 4, energy: 2, tech: 2 };
+  clearRoundUI(g);
+  g.contract.resolved = true;
+  toLastTurn(g);
+  save('st65-final-4th', g);
+}
