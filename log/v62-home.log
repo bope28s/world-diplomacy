@@ -1,0 +1,16 @@
+[2s] home loaded
+shot v62-00-home-top
+홈 특화 그룹 [{"head":"💰 자금 2개국","cards":["미국","중국"],"cols":2},{"head":"🌾 식량 2개국","cards":["브라질","호주"],"cols":2},{"head":"⚡ 에너지 2개국","cards":["사우디","남아공"],"cols":2},{"head":"🔬 기술 2개국","cards":["한국","독일"],"cols":2}]
+✔ 홈 8개국 4그룹 — 그룹 4 · 카드 8
+✔ 그룹 라벨 💰자금/🌾식량/⚡에너지/🔬기술 — 💰 자금 2개국 | 🌾 식량 2개국 | ⚡ 에너지 2개국 | 🔬 기술 2개국
+✔ 그룹별 2개국 · 2열 — 미국/중국:2열 | 브라질/호주:2열 | 사우디/남아공:2열 | 한국/독일:2열
+shot v62-01-home-groups
+shot v62-02-home-dock
+하단 도크 {"ctaTop":618,"ctaBg":"rgb(243, 236, 221)","ctaOpacity":"1","footBottom":600,"lastCardBottom":-14,"lastCardName":"독일","vh":700,"scrollTop":906,"scrollable":true}
+✔ 도크 불투명 배경 — rgb(243, 236, 221)
+✔ 도크가 화면 맨 아래에 붙음
+✔ 맨 끝에서 안내 문구가 도크 위(가리지 않음) — foot 600 / dock 618
+[4s] home done
+
+결과 6/6 통과
+콘솔 오류 0 []

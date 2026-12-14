@@ -1,0 +1,16 @@
+standalone 규칙 적용 1건 (display-mode: standalone) and (max-width: 900px)
+standalone 360x700 {"standaloneRules":true,"homePadBottom":"0px","ctaPadBottom":"50px","ctaBottomGap":0,"btnBottomGap":50,"footBottom":564,"ctaTop":582}
+✔ standalone 360x700 시작 버튼 아래 여백 50px 이상 — 버튼 아래 50px · 도크 padding 50px
+✔ standalone 360x700 안내 문구 미가림 — foot 564 / dock 582
+standalone 게임 360x700 {"bdPadBottom":"50px","actsBottomGap":50,"vh":700}
+✔ standalone 게임 360x700 하단 50px — gap 50
+standalone 규칙 적용 1건 (display-mode: standalone) and (max-width: 900px)
+standalone 390x844 {"standaloneRules":true,"homePadBottom":"0px","ctaPadBottom":"50px","ctaBottomGap":0,"btnBottomGap":50,"footBottom":708,"ctaTop":726}
+✔ standalone 390x844 시작 버튼 아래 여백 50px 이상 — 버튼 아래 50px · 도크 padding 50px
+✔ standalone 390x844 안내 문구 미가림 — foot 708 / dock 726
+standalone 게임 390x844 {"bdPadBottom":"50px","actsBottomGap":50,"vh":844}
+✔ standalone 게임 390x844 하단 50px — gap 50
+[11s] standalone done
+
+결과 6/6 통과
+콘솔 오류 0 []

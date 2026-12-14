@@ -1,0 +1,32 @@
+360×700 fit {"vw":360,"vh":700,"boxes":{".bd-top":{"top":7,"bottom":45,"left":10,"right":350},".bd-rank":{"top":50,"bottom":164,"left":10,"right":350},".bd-res":{"top":169,"bottom":209,"left":10,"right":350},".bd-map":{"top":259,"bottom":402,"left":10,"right":350},".bd-news":{"top":424.4,"bottom":452.4,"left":10,"right":350},".bd-advisor":{"top":502.5,"bottom":524,"left":10,"right":350},".bd-turn":{"top":529,"bottom":565,"left":10,"right":350},".bd-actions":{"top":570,"bottom":692,"left":10,"right":350}},"overlaps":[],"cutTop":false,"cutBottom":false,"scroll":{"h":700,"c":700},"docScrollW":360}
+✔ 360×700 겹침 0
+✔ 360×700 상단 잘림 없음
+✔ 360×700 하단 잘림 없음 — maxBottom=692
+✔ 360×700 가로 넘침 없음 — scrollW 360
+shot v62-10-game-360x700
+특화 아이콘 [{"name":"🔬독일","icon":"🔬"},{"name":"🌾브라질","icon":"🌾"},{"name":"💰미국","icon":"💰"},{"name":"🔬한국","icon":"🔬"}]
+✔ 상단 카드 4개 모두 특화 아이콘 — 🔬독일🔬 🌾브라질🌾 💰미국💰 🔬한국🔬
+행동 버튼 [{"label":"발전","sub":"★+2 · Lv2","disabled":false},{"label":"무역","sub":"협상·시장","disabled":false},{"label":"입찰","sub":"R3·6·9","disabled":true},{"label":"외교","sub":"동맹 체결","disabled":false}]
+✔ 넷째 버튼 이름이 외교 — 외교
+✔ 외교 부제(동맹 체결/동맹 중/보복 가능) — 동맹 체결
+외교 화면 {"title":"🌐 외교 — 동맹 · 배신","why":["💰 +3 매 라운드 · 발전·시장 구매 지원","🔬 +1 매 라운드 · 발전 가속","🌾 +1 매 라운드 · 식량 유지비 보완"],"ems":["😐 ⭐1 · 특화 💰 +3 · 다른 동맹","😐 ⭐2 · 특화 🔬 +1","😐 ⭐1 · 특화 🌾 +1 · 다른 동맹"]}
+✔ 외교 화면 후보 3개국 실익 줄 — 💰 +3 매 라운드 · 발전·시장 구매 지원 | 🔬 +1 매 라운드 · 발전 가속 | 🌾 +1 매 라운드 · 식량 유지비 보완
+✔ 실익에 +3/+1 수치 — 😐 ⭐1 · 특화 💰 +3 · 다른 동맹 | 😐 ⭐2 · 특화 🔬 +1 | 😐 ⭐1 · 특화 🌾 +1 · 다른 동맹
+shot v62-13-alliance
+shot v62-10b-game-my-turn
+무역 간편 {"simple":true,"steppers":0,"give":"🔬2","want":"🌾1","delta":["🌾 9 → 10 (+1)","🔬 8 → 6 (-2)"],"star":"⭐+2 최초 교역","cta":["직접 조절","무역 제안 (턴 소모)"]}
+✔ 무역 기본이 간편 협상(스텝퍼 숨김) — steppers 0
+✔ 간편 화면에 주는↔받는 자원 — 🔬2 / 🌾1
+✔ 거래 후 자원 변화 표시 — 🌾 9 → 10 (+1) · 🔬 8 → 6 (-2)
+✔ 최초 교역 ⭐+2 표시 — ⭐+2 최초 교역
+shot v62-11-trade-simple
+무역 직접 조절 {"board":true,"steppers":8,"back":true}
+✔ 직접 조절 → 4종 수량 스텝퍼 — steppers 8
+shot v62-12-trade-manual
+간편 제안 체결 {"beforeRes":{"money":22,"food":9,"energy":6,"tech":8},"afterRes":{"money":22,"food":10,"energy":6,"tech":6},"traded":true,"news":"🇺🇸미국 ↔ 🇩🇪독일 무역 체결 · 신규 교역 ⭐+2 | 🇩🇪 독일, 발전 Lv.3 ⭐+2 | 🇧🇷 브라질, 발전 Lv.2 ⭐+2","partners":1}
+✔ 간편 화면에서 무역 제안 → 실제 체결 — 전 {"money":22,"food":9,"energy":6,"tech":8} → 후 {"money":22,"food":10,"energy":6,"tech":6}
+shot v62-12b-trade-done
+[12s] game done
+
+결과 15/15 통과
+콘솔 오류 0 []

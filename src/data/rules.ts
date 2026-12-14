@@ -1,6 +1,55 @@
 import type { ResourceKey } from '../types';
 
-/** 규칙·밸런스 상수 — v6.3: 10라운드 완주 · 동맹 2개국 · 🎁 원조 · 시장 한도 가치별 */
+/** 자원별 유지비 — v6.4는 4자원 모두 라운드마다 조금씩 오른다 */
+export interface UpkeepCost {
+  money: number;
+  food: number;
+  energy: number;
+  tech: number;
+}
+
+/**
+ * v6.4 점진적 유지비 — 라운드가 갈수록 자금·기술·에너지까지 요구한다.
+ * (후보 기준: R1 4 · R2 4 · R3 5 · R4 6 · R5 10 · R6 13 · R7 15 · R8 16 · R9 20 · R10 23 가치)
+ */
+export const PROGRESSIVE_UPKEEP: UpkeepCost[] = [
+  { money: 0, food: 2, energy: 0, tech: 0 }, // R1  가치 4
+  { money: 0, food: 2, energy: 0, tech: 0 }, // R2  가치 4
+  { money: 1, food: 2, energy: 0, tech: 0 }, // R3  가치 5
+  { money: 2, food: 2, energy: 0, tech: 0 }, // R4  가치 6
+  { money: 2, food: 2, energy: 0, tech: 1 }, // R5  가치 10
+  { money: 2, food: 2, energy: 1, tech: 1 }, // R6  가치 13
+  { money: 2, food: 3, energy: 1, tech: 1 }, // R7  가치 15
+  { money: 3, food: 3, energy: 1, tech: 1 }, // R8  가치 16
+  { money: 3, food: 3, energy: 1, tech: 2 }, // R9  가치 20
+  { money: 3, food: 3, energy: 2, tech: 2 }, // R10 가치 23
+];
+
+/** v6.3 기존 유지비 — 1~5R 🌾2 · 6~10R 🌾3 + 💰3 (A/B/C/D 비교의 '기존') */
+export const LEGACY_UPKEEP: UpkeepCost[] = [
+  { money: 0, food: 2, energy: 0, tech: 0 },
+  { money: 0, food: 2, energy: 0, tech: 0 },
+  { money: 0, food: 2, energy: 0, tech: 0 },
+  { money: 0, food: 2, energy: 0, tech: 0 },
+  { money: 0, food: 2, energy: 0, tech: 0 },
+  { money: 3, food: 3, energy: 0, tech: 0 },
+  { money: 3, food: 3, energy: 0, tech: 0 },
+  { money: 3, food: 3, energy: 0, tech: 0 },
+  { money: 3, food: 3, energy: 0, tech: 0 },
+  { money: 3, food: 3, energy: 0, tech: 0 },
+];
+
+/**
+ * 시뮬레이션 A/B/C/D 비교용 밸런스 스위치.
+ * 실제 게임(기본값)은 4번 시뮬레이션으로 확정한 값을 쓴다.
+ */
+export const BALANCE = {
+  upkeep: 'progressive' as 'progressive' | 'legacy',
+  /** 두 번째 동맹에도 매 라운드 생산 보상을 줄지 */
+  secondAlliancePerRound: true,
+};
+
+/** 규칙·밸런스 상수 — v6.4: 점진적 유지비 · 동맹 2개국 생산 보상 · 8종 비밀 목표 */
 export const RULES = {
   maxRounds: 10,
   matchSize: 4,
@@ -8,12 +57,14 @@ export const RULES = {
   passesPerRound: 2,
 
   /**
-   * 라운드 종료 국민 유지비 —
-   * 1~5R: 🌾 식량 2 / 6~10R: 🌾 식량 3 + 💰 자금 3.
-   * v6.3: 후반 자원 인플레를 눌러 잔여 자원이 쌓이지 않게 6R부터 식량·자금을 함께 3으로 올렸다.
-   * 하나라도 부족하면 부족 자원은 0으로 차감되고 이번 라운드 ⭐−1 (부족 항목이 2개여도 −1).
+   * 라운드 종료 국민 유지비 — v6.4 점진적 표(자금·식량·기술·에너지).
+   * 하나라도 부족하면 그 자원은 0으로 차감되고 이번 라운드 ⭐−1 (부족 항목 수와 무관하게 −1).
    */
-  upkeep: { food: 2, lateFood: 3, money: 0, lateFrom: 6, lateMoney: 3, fail: -1 },
+  upkeep: {
+    fail: -1,
+    table: PROGRESSIVE_UPKEEP,
+    legacy: LEGACY_UPKEEP,
+  },
 
   /**
    * 국가 발전 Lv.1→5 — 계단식 난이도.
@@ -70,10 +121,11 @@ export const RULES = {
   },
 
   /**
-   * 동맹 — v6.3 최대 2개국, 배신·해제 전까지 영구.
-   * 첫 동맹: 체결 즉시·매 라운드 상대 특화(자금 3, 나머지 1) — 기존과 같다.
-   * 두 번째 동맹: 체결 즉시만 절반(자금 2, 나머지 1)이고 매 라운드 생산 보너스는 없다.
-   * (자원 인플레·3:1 왕따 구도 억제)
+   * 동맹 — v6.4 최대 2개국, 배신·해제 전까지 영구.
+   * 첫 동맹: 체결 즉시·매 라운드 상대 특화(자금 3, 나머지 1).
+   * 두 번째 동맹: 체결 즉시는 절반(자금 2/나머지 1)이지만, v6.4부터 매 라운드 생산 보상도 받는다
+   * (자금 특화 +3 · 식량/에너지/기술 +1) — 두 번째 동맹의 경제적 가치를 살린다.
+   * 체결 즉시 보상은 국가 쌍별 최초 1회만 — 해제·재체결로 중복 획득할 수 없다.
    */
   alliance: {
     max: 2,
@@ -81,10 +133,10 @@ export const RULES = {
     productionBonus: 1,
     /** 자금 특화(미국·중국) 첫 동맹의 체결 즉시·매 라운드 보너스 */
     moneyBonus: 3,
-    /** 두 번째 동맹 — 체결 즉시만 (자금 2 / 나머지 1) */
+    /** 두 번째 동맹 — 체결 즉시 (자금 2 / 나머지 1) */
     secondImmediate: { money: 2, other: 1 },
-    /** 두 번째 동맹의 매 라운드 생산 보너스 — 인플레 억제를 위해 0 */
-    secondPerRound: 0,
+    /** 두 번째 동맹의 매 라운드 생산 보너스 — 기본값(1)이고 BALANCE로 A/B 비교한다 */
+    secondPerRound: 1,
     /** 게임 첫 동맹 체결 양국 ⭐+1 (게임당 1회) */
     firstStar: 1,
     /** 배신 직후 두 나라 재동맹 금지 라운드 수 */
@@ -177,10 +229,11 @@ export function devStarReward(level: number): number {
 
 /**
  * 동맹 보상 — 첫 동맹(slot 0)은 자금 특화 3 / 나머지 1 (체결 즉시·매 라운드 공통).
- * 두 번째 동맹(slot 1)은 체결 즉시만 절반이고 매 라운드 보너스는 0.
+ * 두 번째 동맹(slot 1)은 BALANCE.secondAlliancePerRound가 켜져 있으면 같은 값(자금 3/나머지 1),
+ * 꺼져 있으면 0. A/B/C/D 시뮬레이션으로 최종값을 정한다.
  */
 export function allianceBonusFor(specialty: ResourceKey, slot = 0): number {
-  if (slot > 0) return RULES.alliance.secondPerRound;
+  if (slot > 0 && !BALANCE.secondAlliancePerRound) return 0;
   return specialty === 'money' ? RULES.alliance.moneyBonus : RULES.alliance.productionBonus;
 }
 
@@ -201,15 +254,22 @@ export function marketLimitFor(k: ResourceKey): number {
   return RULES.market.limit[k];
 }
 
-export interface UpkeepCost {
-  food: number;
-  money: number;
+/** 라운드별 유지비 — BALANCE.upkeep에 따라 점진적(v6.4) 또는 기존(v6.3) 표를 쓴다 */
+export function upkeepForRound(round: number): UpkeepCost {
+  const table = BALANCE.upkeep === 'legacy' ? RULES.upkeep.legacy : RULES.upkeep.table;
+  const idx = Math.min(table.length, Math.max(1, Math.round(round) || 1)) - 1;
+  return { ...table[idx] };
 }
 
-/** 라운드별 유지비 — 1~5R 식량 2, 6~10R 식량 2 + 자금 2 */
-export function upkeepForRound(round: number): UpkeepCost {
-  const late = round >= RULES.upkeep.lateFrom;
-  return { food: late ? RULES.upkeep.lateFood : RULES.upkeep.food, money: late ? RULES.upkeep.lateMoney : 0 };
+/** 다음 라운드 유지비 — 마지막 라운드면 null (자원 상세·상승 예고용) */
+export function upkeepNextRound(round: number, maxRounds: number = RULES.maxRounds): UpkeepCost | null {
+  if (round >= maxRounds) return null;
+  return upkeepForRound(round + 1);
+}
+
+/** 유지비의 시장 매도가 기준 가치 (💰1 🌾2 ⚡3 🔬4) */
+export function upkeepValue(cost: UpkeepCost): number {
+  return cost.money + cost.food * RULES.economy.value.food + cost.energy * RULES.economy.value.energy + cost.tech * RULES.economy.value.tech;
 }
 
 /** 🎁 원조 묶음의 시장 매도가 기준 가치 */

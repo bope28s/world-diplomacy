@@ -1,0 +1,15 @@
+shot v62-20-state-short
+부족 상태 {"acts":[{"label":"발전","sub":"💰3 ⚡2 🔬2 부족","disabled":true},{"label":"무역","sub":"협상·시장","disabled":false},{"label":"입찰","sub":"R3·6·9","disabled":true},{"label":"외교","sub":"동맹 체결","disabled":false}],"res":[{"text":"💰 3 +3 주의","cls":"brs  is-upkeep is-money","title":"유지비 주의 — 이번 라운드 🌾2 💰2를 내면 자금 1개만 남습니다"},{"text":"🌾 2 +1 주의","cls":"brs  is-upkeep ","title":"유지비 주의 — 이번 라운드 🌾2 💰2를 내면 식량 0개만 남습니다"},{"text":"⚡ 0 +0","cls":"brs   ","title":null},{"text":"🔬 0 +4","cls":"brs   ","title":null}]}
+✔ 발전 비활성 + 부족 자원 구체 표시 — 💰3 ⚡2 🔬2 부족 (disabled=true)
+✔ 자원 바 유지비 주의 표시 — 💰 3 +3 주의 | 🌾 2 +1 주의
+✔ 유지비 주의 title 안내 — 유지비 주의 — 이번 라운드 🌾2 💰2를 내면 자금 1개만 남습니다
+✔ 유지비 정확히 맞는 칸도 주의 — 💰 3 +3 주의 | 🌾 2 +1 주의
+shot v62-21-state-done
+완료 상태 {"acts":[{"label":"발전","sub":"발전 완료","disabled":true},{"label":"무역","sub":"협상·시장","disabled":false},{"label":"입찰","sub":"🔒 제출 완료","disabled":false},{"label":"외교","sub":"🇿🇦 남아공과 동맹 중","disabled":false}],"contract":"🔒 입찰 완료 4개 제출"}
+✔ 최고 단계 발전 버튼 = 발전 완료 — 발전 완료
+✔ 입찰 제출 완료 표시(🔒) — 🔒 제출 완료 / 🔒 입찰 완료 4개 제출
+✔ 동맹 중 부제에 상대 나라 — 🇿🇦 남아공과 동맹 중
+[13s] state done
+
+결과 7/7 통과
+콘솔 오류 0 []

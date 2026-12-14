@@ -1,4 +1,4 @@
-/** 『세계 외교 대전』(WORLD DIPLOMACY) v6.3 — 4대 행동(발전·무역·외교·원조) · 10라운드 완주 · 다중 동맹 */
+/** 『세계 외교 대전』(WORLD DIPLOMACY) v6.4 — 4대 행동(발전·무역·외교·원조) · 점진적 유지비 · 이벤트 대기열 */
 
 export type CountryId = 'KR' | 'US' | 'CN' | 'DE' | 'BR' | 'SA' | 'ZA' | 'AU';
 
@@ -104,8 +104,17 @@ export interface Player {
   firstAllianceDone: boolean;
   /** 이 라운드까지 재동맹 금지(배신 직후 2라운드) */
   noAllyUntil: number;
-  /** 배신 피해국의 보복 결정 대기 — 보복 단행은 자기 차례 1턴을 쓴다 */
-  retaliationChoice: { betrayerId: string; round: number } | null;
+  /**
+   * 배신 피해국의 보복 결정 대기 — 동맹이 2개일 때 연속으로 배신당해도 대상이 지워지지 않도록
+   * 목록으로 쌓는다. 보복 단행은 자기 차례 1턴을 쓴다.
+   */
+  retaliationChoices: { betrayerId: string; round: number }[];
+  /** 실질 교역한 상대 전부 — 무역왕 목표(모든 상대국과 교역) 판정용 */
+  tradePartners: string[];
+  /** 한 번이라도 동맹한 나라 전부 — 외교왕 목표(서로 다른 3개국) 판정용 */
+  alliedEver: string[];
+  /** 체결 즉시 보상을 이미 받은 나라 쌍 — 해제·재체결로 중복 획득 금지 */
+  alliancePaidPairs: string[];
   /** 보복으로 배신국 특화 생산이 줄어드는 라운드 */
   retaliationPenalty: { round: number; resource: ResourceKey; amount: number } | null;
   /** 라운드당 자원별 시장 매수 수량 */
@@ -124,6 +133,70 @@ export interface Relation {
   score: number;
   /** 이 라운드까지 두 나라 재동맹 금지 */
   noAllyUntil: number;
+}
+
+/**
+ * 공통 이벤트 대기열 — 사건마다 고유 ID(seq)를 붙여 발생 순서대로 화면에 하나씩 보여 준다.
+ * 팝업 중복·연속 사건 누락·라운드 전환으로 인한 알림 누락을 막는 단일 통로다.
+ */
+export type GameEventKind =
+  /** 상대의 제안 — 수락·거절 팝업(DealSheet)이 담당 */
+  | 'proposal'
+  /** 내가 한 제안(또는 내가 수락)이 성사 — 자원 변화 포함 자동 배너 */
+  | 'tradeDone'
+  /** 내 제안이 거절됨 — 거절 사유 팝업 */
+  | 'tradeRefused'
+  /** 다른 국가끼리 동맹 체결 — 짧은 자동 배너 */
+  | 'allianceOther'
+  /** 내가 동맹을 맺음 — 자동 배너 */
+  | 'allianceDone'
+  /** 내가 배신당함 — 피해 내역 확인 팝업 */
+  | 'betrayed'
+  /** 원조 성사 — 자동 배너 */
+  | 'aidDone'
+  /** 3·6·9R 입찰 공고 — 별도 팝업 */
+  | 'bidOpen'
+  /** 라운드 종료 입찰 결과 — 별도 팝업 */
+  | 'bidResult'
+  /** 유지비 부족 — 자원·별 감소 안내 */
+  | 'upkeepShort';
+
+export interface GameEvent {
+  id: string;
+  /** 발생 순서 — 대기열 정렬·중복 방지 키 */
+  seq: number;
+  round: number;
+  kind: GameEventKind;
+  /** 이 사건을 팝업·배너로 볼 사람. 'all'이면 모두에게 공개 배너 */
+  audience: string;
+  /** 목록·로그용 한 줄 */
+  text: string;
+  data?: {
+    fromId?: string;
+    byId?: string;
+    toId?: string;
+    aId?: string;
+    bId?: string;
+    kind?: 'trade' | 'alliance' | 'aid';
+    aidKind?: 'offer' | 'request';
+    give?: Partial<Resources>;
+    want?: Partial<Resources>;
+    reason?: string;
+    resource?: ResourceKey;
+    amount?: number;
+    /** 유지비 부족 자원 목록과 감소 별 */
+    short?: ResourceKey[];
+    star?: number;
+    /** 입찰 정보 */
+    title?: string;
+    icon?: string;
+    minBid?: number;
+    reward?: number;
+    winnerId?: string | null;
+    bids?: { id: string; country: CountryId; qty: number }[];
+    /** 최초 교역 별을 받았는지 */
+    fresh?: boolean;
+  };
 }
 
 export type LogKind =
@@ -260,7 +333,7 @@ export type Action =
   | { type: 'aidOffer'; target: string; give: Partial<Resources> }
   | { type: 'aidRequest'; target: string; want: Partial<Resources> }
   | { type: 'betray'; target: string }
-  | { type: 'retaliate'; yes: boolean }
+  | { type: 'retaliate'; yes: boolean; target?: string }
   | { type: 'tradeAccept'; proposalId: string }
   | { type: 'tradeReject'; proposalId: string }
   | { type: 'tradeCounter'; proposalId: string; give: Partial<Resources>; want: Partial<Resources> }
@@ -316,6 +389,9 @@ export interface GameState {
   economyFinal?: Record<string, number>;
   /** 이번 라운드 각국 생산량(표시용) */
   production: Record<string, Resources>;
+  /** 공통 이벤트 대기열 — 발생 순서대로 하나씩 처리한다 */
+  events: GameEvent[];
+  eventSeq: number;
   /** 지도 붉은선 연출용 — 마지막 배신(탈취 내역 포함) */
   lastBetrayal: {
     byId: string;

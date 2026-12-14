@@ -20,51 +20,88 @@ export type GoalId =
   | 'contractKing'
   | 'allianceKing'
   | 'peacemaker'
-  | 'techPower'
-  | 'energyPower';
+  | 'aidKing'
+  | 'balance';
+
+/** 목표 진행 판정에 필요한 판 정보 — 상대 수(4인전 3)만 있으면 된다 */
+export interface GoalContext {
+  opponents: number;
+}
+
+export interface GoalProgress {
+  /** 진행 수치 (예: 무역 4회) */
+  now: number;
+  /** 목표 수치 (예: 6회) */
+  need: number;
+  /** 진행 문구 — `4 / 6회` · `2 / 3개국` */
+  text: string;
+  done: boolean;
+}
 
 export interface GoalDef {
   id: GoalId;
   label: string;
   hint: string;
-  /** 달성 보상 별 (RULES.stars.goal = 3) */
+  /** 달성 보상 별 */
   bonus: number;
   /** 국가 특성과 겹쳐 너무 쉬운 목표는 배정 제외 */
   exclude: CountryId[];
-  done: (p: Player) => boolean;
+  done: (p: Player, ctx: GoalContext) => boolean;
+  progress: (p: Player, ctx: GoalContext) => GoalProgress;
+}
+
+function pct(now: number, need: number, unit: string): GoalProgress {
+  const n = Math.max(0, Math.min(now, need));
+  return { now: n, need, text: `${n} / ${need}${unit}`, done: now >= need };
+}
+
+/** 이번 라운드까지 안 지킨 조건이 남아 있는지 — 평화주의자용 */
+function finalAllies(p: Player): number {
+  return (p.allyIds ?? []).length;
 }
 
 /**
- * 비밀 목표 — 시작 시 2개 중 1개 선택, 게임 종료 시 달성하면 보상 별(def.bonus ⭐+2~3).
- * v6.3: 달성률 편차를 고르게 맞췄다.
- *  · 산업왕 — Lv.5만으로는 너무 쉬워 'Lv.5 + 특화 자원 8개 이상'으로 상향
- *  · 무역왕 — 5 → 6건, 계약왕 — 3 → 2회 수주(거의 불가능했던 목표)
- *  · 기술·에너지 강국 — 시작 자원이 줄어 기준을 10 → 8로 낮춤
+ * 비밀 목표 — v6.4 8종.
+ * 기술 강국·에너지 강국을 없애고, 무역왕(모든 상대 + 6회)·외교왕(서로 다른 3개국)·
+ * 평화주의자(배신 없이 최종 동맹 2개)·국제 공헌국(원조 제공 2회)·균형 발전국(전 자원 5)으로 바꿨다.
+ * 보상 별은 어려운 목표 ⭐3, 비교적 쉬운 평화주의자·국제 공헌국 ⭐2.
  */
 export const GOALS: GoalDef[] = [
   {
     id: 'economy',
     label: '경제 대국',
-    hint: '게임 종료 시 자금 20 이상 보유',
+    hint: '게임 종료 시 자금 10 이상 보유',
     bonus: 3,
     exclude: ['US', 'CN'],
-    done: (p) => p.res.money >= 20,
-  },
-  {
-    id: 'tradeKing',
-    label: '무역왕',
-    hint: '다른 나라와 무역 6건 성사',
-    bonus: 3,
-    exclude: [],
-    done: (p) => p.stats.trades >= 6,
+    done: (p) => p.res.money >= 10,
+    progress: (p) => pct(p.res.money, 10, '💰'),
   },
   {
     id: 'devKing',
     label: '산업왕',
-    hint: '국가 발전 Lv.5 + 특화 자원 8개 이상 보유',
+    hint: '국가 발전 Lv.5 + 특화 자원 6개 이상 보유',
     bonus: 3,
     exclude: ['CN', 'DE'],
-    done: (p) => p.dev >= 5 && p.res[SPECIALTY_OF[p.country]] >= 8,
+    done: (p) => p.dev >= 5 && p.res[SPECIALTY_OF[p.country]] >= 6,
+    progress: (p) => {
+      const spec = p.res[SPECIALTY_OF[p.country]];
+      const done = p.dev >= 5 && spec >= 6;
+      return { now: Math.min(p.dev, 5) * 6 + Math.min(spec, 6), need: 36, text: `Lv.${p.dev}/5 · 특화 ${Math.min(spec, 6)}/6`, done };
+    },
+  },
+  {
+    id: 'tradeKing',
+    label: '무역왕',
+    hint: '모든 상대국과 교역하고 총 18회 성사',
+    bonus: 3,
+    exclude: [],
+    done: (p, ctx) => p.tradePartners.length >= ctx.opponents && p.stats.trades >= 18,
+    progress: (p, ctx) => {
+      const partners = Math.min(p.tradePartners.length, ctx.opponents);
+      const trades = Math.min(p.stats.trades, 18);
+      const done = partners >= ctx.opponents && p.stats.trades >= 18;
+      return { now: partners + trades, need: ctx.opponents + 18, text: `${partners}/${ctx.opponents}개국 · ${trades}/18회`, done };
+    },
   },
   {
     id: 'contractKing',
@@ -73,41 +110,80 @@ export const GOALS: GoalDef[] = [
     bonus: 3,
     exclude: [],
     done: (p) => p.stats.contracts >= 2,
+    progress: (p) => pct(p.stats.contracts, 2, '회'),
   },
   {
     id: 'allianceKing',
     label: '외교왕',
-    hint: '서로 다른 2개국과 동맹 체결',
-    bonus: 2,
+    hint: '서로 다른 2개국과 동맹 + 원조를 주고받기',
+    bonus: 3,
     exclude: [],
-    done: (p) => p.stats.alliances >= 2,
+    done: (p) => p.alliedEver.length >= 2 && (p.aidGiven >= 1 || p.aidTaken >= 1),
+    progress: (p) => {
+      const allies = Math.min(p.alliedEver.length, 2);
+      const aid = p.aidGiven >= 1 || p.aidTaken >= 1 ? 1 : 0;
+      return {
+        now: allies + aid,
+        need: 3,
+        text: `동맹 ${allies}/2개국 · 원조 ${aid}/1회`,
+        done: allies >= 2 && aid >= 1,
+      };
+    },
   },
   {
     id: 'peacemaker',
     label: '평화주의자',
-    hint: '배신 없이 국제 계약 2회 수주',
+    hint: '배신 없이 게임 종료 시 동맹 2개 유지',
+    bonus: 2,
+    exclude: [],
+    done: (p) => p.betrayCount === 0 && finalAllies(p) >= 2,
+    progress: (p) => {
+      const allies = finalAllies(p);
+      return {
+        now: Math.min(allies, 2) + (p.betrayCount === 0 ? 1 : 0),
+        need: 3,
+        text: `동맹 ${Math.min(allies, 2)}/2 · 배신 ${p.betrayCount}회`,
+        done: p.betrayCount === 0 && allies >= 2,
+      };
+    },
+  },
+  {
+    id: 'aidKing',
+    label: '국제 공헌국',
+    hint: '원조 제공 2회 성공',
+    bonus: 2,
+    exclude: [],
+    done: (p) => p.aidGiven >= 2,
+    progress: (p) => pct(p.aidGiven, 2, '회'),
+  },
+  {
+    id: 'balance',
+    label: '균형 발전국',
+    hint: '국가 발전 Lv.3 이상 + 모든 자원 4개 이상 보유',
     bonus: 3,
     exclude: [],
-    done: (p) => p.stats.contracts >= 2 && p.stats.betrayals === 0,
-  },
-  {
-    id: 'techPower',
-    label: '기술 강국',
-    hint: '게임 종료 시 기술 8 이상 보유',
-    bonus: 3,
-    exclude: ['KR', 'DE'],
-    done: (p) => p.res.tech >= 8,
-  },
-  {
-    id: 'energyPower',
-    label: '에너지 강국',
-    hint: '게임 종료 시 에너지 8 이상 보유',
-    bonus: 2,
-    exclude: ['SA', 'ZA'],
-    done: (p) => p.res.energy >= 8,
+    done: (p) =>
+      p.dev >= 3 && p.res.money >= 4 && p.res.food >= 4 && p.res.energy >= 4 && p.res.tech >= 4,
+    progress: (p) => {
+      const low = [p.res.money, p.res.food, p.res.energy, p.res.tech].filter((v) => v >= 4).length;
+      const lv = p.dev >= 3 ? 1 : 0;
+      return {
+        now: lv + low,
+        need: 5,
+        text: `Lv.${p.dev}/3 · 자원 ${low}/4종`,
+        done: p.dev >= 3 && low === 4,
+      };
+    },
   },
 ];
 
 export function goalDef(id: string | null): GoalDef | undefined {
   return GOALS.find((g) => g.id === id);
+}
+
+/** 목표 진행 상황 — 🎯 실시간 확인 팝업용 */
+export function goalProgress(id: string | null, p: Player, ctx: GoalContext): GoalProgress | null {
+  const def = goalDef(id);
+  if (!def) return null;
+  return def.progress(p, ctx);
 }

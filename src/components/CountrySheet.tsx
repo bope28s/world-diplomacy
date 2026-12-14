@@ -168,9 +168,10 @@ export default function CountrySheet({
             ) : (
               <span className="cs-rel-main">아직 동맹 없음 · 최대 {RULES.alliance.max}개국</span>
             )}
-            {p.retaliationChoice && (
+            {(p.retaliationChoices ?? []).length > 0 && (
               <span className="cs-rel-warn">
-                ⚔️ {country(playerOf(game, p.retaliationChoice.betrayerId).country).short}에 대한 보복 기회가 남아 있습니다
+                ⚔️ {p.retaliationChoices.map((c) => country(playerOf(game, c.betrayerId).country).short).join(' · ')}에 대한 보복
+                기회가 남아 있습니다
               </span>
             )}
             {up.any && (
