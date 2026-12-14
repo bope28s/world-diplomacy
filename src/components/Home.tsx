@@ -218,7 +218,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
 
       <div className="home-foot">
         <span>
-          v7.1 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리
+          v7.2 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
