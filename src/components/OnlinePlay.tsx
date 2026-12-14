@@ -52,14 +52,15 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
         if (!next) return;
         setRoom(next);
         if (next.game) {
+          const remote = repairStart({ ...next.game, myId: seat.id });
           setGame((prev) => {
-            const remote = { ...next.game!, myId: seat.id };
             // 사건 기록을 합쳐 서버가 확정한 순서 그대로 재생한다
             const merged = prev ? mergeOnlineState(prev, remote) : remote;
             if (prev && JSON.stringify({ ...prev, myId: undefined }) === JSON.stringify({ ...merged, myId: undefined })) return prev;
             return merged;
           });
           setPhase(next.status === 'lobby' ? 'lobby' : 'playing');
+          if (remote !== next.game) persistGame(remote);
         }
       } catch {
         /* 폴링 실패는 조용히 넘긴다 */
@@ -75,11 +76,11 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     channel.current = subscribeRoom(r.code, (next) => {
       setRoom(next);
       if (next.game) {
-        setGame((prev) => {
-          const remote = { ...next.game!, myId: mySeat.id };
-          return prev ? mergeOnlineState(prev, remote) : remote;
-        });
+        const remote = { ...next.game, myId: mySeat.id };
+        const fixed = repairStart(remote);
+        setGame((prev) => (prev ? mergeOnlineState(prev, fixed) : fixed));
         setPhase(next.status === 'playing' || next.status === 'finished' ? 'playing' : 'lobby');
+        if (fixed !== remote) persistGame(fixed);
       }
     });
     if (r.game) {
@@ -88,6 +89,35 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     } else {
       setPhase('lobby');
     }
+  };
+
+  /** 목표를 모두 골랐는데 phase가 goal에 머문 상태를 고친다(동시 저장 경쟁 대비) */
+  const repairStart = (g: GameState): GameState => {
+    if (g.phase !== 'goal') return g;
+    const humans = g.players.filter((p) => !p.isAI);
+    if (!humans.length || humans.some((p) => !p.goal)) return g;
+    return { ...g, phase: 'play' };
+  };
+
+  /** AI 차례에서 멈춘 온라인 상태를 방장 기기 한 곳에서만 진행한다 */
+  const kickAI = (g: GameState): GameState => {
+    if (!room || !seat || room.hostId !== seat.id) return g;
+    if (g.phase !== 'play' || g.pendingDeal) return g;
+    if (!g.players.find((p) => p.id === g.activeId)?.isAI) return g;
+    return runAITurns(g);
+  };
+
+  /** 고친 상태를 서버에 되돌려 쓴다 — hostId가 아니어도 phase만 맞추는 것은 안전하다 */
+  const persistGame = (g: GameState) => {
+    if (!room || !seat) return;
+    const next = kickAI(g);
+    updateRoom(room.code, (r) => {
+      if (!r.game) return r;
+      if ((r.game.turnSerial ?? 0) > (next.turnSerial ?? 0)) return r;
+      return { ...r, game: { ...next, myId: seat.id } };
+    }).catch(() => {
+      /* 다음 폴링에서 다시 맞춘다 */
+    });
   };
 
   const handleCreate = async () => {
@@ -172,9 +202,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           if (merged.players.filter((p) => !p.isAI).every((p) => p.goal)) {
             merged.phase = 'play';
             // AI는 방장 기기 한 곳에서만 진행한다 — 기기마다 다시 계산하면 상태가 갈라진다
-            if (r.hostId === seat.id && merged.players.find((p) => p.id === merged.activeId)?.isAI) {
-              merged = runAITurns(merged);
-            }
+            merged = kickAI({ ...merged, myId: seat.id });
           }
         } else if (remote && remote.turnSerial > next.turnSerial) {
           // 다른 기기가 더 최신 상태면 내 낡은 상태를 쓰지 않는다

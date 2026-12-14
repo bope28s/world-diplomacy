@@ -58,7 +58,7 @@ const activeOf = (p) =>
     const raw = localStorage.getItem('wd.game.v7');
     if (!raw) return null;
     const s = JSON.parse(raw);
-    return { activeId: s.activeId, round: s.round, myId: s.myId };
+    return { activeId: s.activeId, round: s.round, myId: s.myId, phase: s.phase };
   });
 
 const A = await make();
@@ -87,6 +87,26 @@ for (const p of [A, B]) {
     await wait(p, 350);
   }
 }
+// 목표 선택이 서버에 반영되면 phase가 play로 바뀐다 — 늦게 뜨는 기기를 한 번 더 눌러 준다
+let started = false;
+for (let k = 0; k < 30; k += 1) {
+  const s = await activeOf(A);
+  if (s?.phase === 'play') {
+    started = true;
+    break;
+  }
+  if (k === 10) {
+    for (const q of [A, B]) {
+      if (await q.locator('.goal-card').count()) {
+        await q.locator('.goal-card').first().click().catch(() => {});
+        await wait(q, 600);
+      }
+    }
+  }
+  await wait(A, 400);
+}
+console.log('게임 시작', started);
+if (!started) errors.push('목표 선택 뒤 게임이 시작되지 않음');
 await wait(A, 1200);
 await shot(A, 'live70-90-online-start-a');
 await shot(B, 'live70-91-online-start-b');
