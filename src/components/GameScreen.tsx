@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Action, GameEvent, GameEventKind, GameState, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound, upkeepNextRound } from '../data/rules';
@@ -16,6 +16,7 @@ import {
   relationOf,
   resToText,
   starRank,
+  stepAITurn,
   upkeepGap,
 } from '../engine/game';
 import WorldMap from './WorldMap';
@@ -52,6 +53,50 @@ const RES_ORDER = ['money', 'food', 'energy', 'tech'] as const;
 /** 자동으로 사라지는 배너 종류 — 나머지는 확인 팝업 */
 const BANNER_KINDS: GameEventKind[] = ['tradeDone', 'allianceOther', 'aidDone'];
 
+/* ── 행동 연출(v6.5) — 상태 변화에서 바로 감지해 실제 결과와 어긋나지 않게 한다 ── */
+type FxKind = 'dev' | 'trade' | 'aid' | 'alliance' | 'betray' | 'market' | 'star' | 'res' | 'leader';
+interface ActionFx {
+  kind: FxKind;
+  id?: string;
+  a?: string;
+  b?: string;
+  key: number;
+}
+interface SnapPlayer {
+  dev: number;
+  stars: number;
+  tradeSuccess: number;
+  aid: number;
+  market: number;
+  res: Record<ResourceKey, number>;
+}
+interface Snap {
+  players: Record<string, SnapPlayer>;
+  pairs: string[];
+  betraySerial: number;
+  leaderId: string;
+  round: number;
+}
+function snapshot(g: GameState): Snap {
+  const players: Record<string, SnapPlayer> = {};
+  const pairs: string[] = [];
+  for (const p of g.players) {
+    players[p.id] = {
+      dev: p.dev,
+      stars: p.stars,
+      tradeSuccess: p.stats.tradeSuccess,
+      aid: p.aidGiven + p.aidTaken,
+      market: RES_ORDER.reduce((s, k) => s + (p.marketBought[k] ?? 0), 0),
+      res: { money: p.res.money, food: p.res.food, energy: p.res.energy, tech: p.res.tech },
+    };
+    for (const ally of p.allyIds ?? []) {
+      const k = p.id < ally ? `${p.id}|${ally}` : `${ally}|${p.id}`;
+      if (!pairs.includes(k)) pairs.push(k);
+    }
+  }
+  return { players, pairs, betraySerial: g.lastBetrayal?.serial ?? -1, leaderId: g.leaderId, round: g.round };
+}
+
 export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online }: Props) {
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -69,6 +114,75 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const prevMyTurn = useRef(game.activeId === game.myId && game.phase === 'play');
   const flashTimer = useRef<number | null>(null);
   const prevBetray = useRef(-1);
+  const paced = !online;
+
+  /* ── v6.5: 행동별 연출·효과음 — 이전 상태와 비교해 실제로 일어난 일만 강조한다 ── */
+  const [fxList, setFxList] = useState<ActionFx[]>([]);
+  const fxKey = useRef(0);
+  const snapRef = useRef<Snap | null>(null);
+
+  /** 연출 한 묶음 추가 — 0.9초 뒤 스스로 사라진다 */
+  const addFx = useCallback((items: Omit<ActionFx, 'key'>[]) => {
+    if (!items.length) return;
+    const withKeys = items.map((f) => ({ ...f, key: (fxKey.current += 1) }));
+    setFxList((list) => [...list, ...withKeys]);
+    const keys = withKeys.map((f) => f.key);
+    window.setTimeout(() => setFxList((list) => list.filter((x) => !keys.includes(x.key))), 900);
+  }, []);
+
+  useEffect(() => {
+    const cur = snapshot(game);
+    const prev = snapRef.current;
+    snapRef.current = cur;
+    if (!prev) return;
+    const out: ActionFx[] = [];
+    const push = (f: Omit<ActionFx, 'key'>) => out.push({ ...f, key: (fxKey.current += 1) });
+    // 라운드 정산(생산·유지비)은 모든 나라 자원이 한꺼번에 바뀐다 — 카드가 4장 동시에 반짝이지 않게 건너뛴다
+    const settle = prev.round !== game.round && game.players.filter((p) => {
+      const a = prev.players[p.id];
+      return a && RES_ORDER.some((k) => a.res[k] !== p.res[k]);
+    }).length >= 3;
+    for (const p of game.players) {
+      const a = prev.players[p.id];
+      const b = cur.players[p.id];
+      if (!a || !b) continue;
+      if (b.dev > a.dev) {
+        push({ kind: 'dev', id: p.id });
+        sfx.dev();
+      }
+      if (b.tradeSuccess > a.tradeSuccess) {
+        push({ kind: 'trade', id: p.id });
+        sfx.trade();
+      }
+      if (b.aid > a.aid) {
+        push({ kind: 'aid', id: p.id });
+        sfx.aid();
+      }
+      if (b.market > a.market) {
+        push({ kind: 'market', id: p.id });
+        sfx.market();
+      }
+      if (!settle) {
+        if (b.stars !== a.stars) push({ kind: 'star', id: p.id });
+        if (RES_ORDER.some((k) => b.res[k] !== a.res[k])) push({ kind: 'res', id: p.id });
+      }
+    }
+    for (const pair of cur.pairs) {
+      if (prev.pairs.includes(pair)) continue;
+      const [aId, bId] = pair.split('|');
+      push({ kind: 'alliance', a: aId, b: bId });
+      sfx.alliance();
+    }
+    if (cur.betraySerial !== prev.betraySerial && cur.betraySerial >= 0) {
+      if (game.lastBetrayal) {
+        push({ kind: 'betray', id: game.lastBetrayal.byId });
+        push({ kind: 'betray', id: game.lastBetrayal.toId });
+      }
+      sfx.betray();
+    }
+    if (cur.leaderId && prev.leaderId && cur.leaderId !== prev.leaderId) push({ kind: 'leader', id: cur.leaderId });
+    addFx(out);
+  }, [game, addFx]);
 
   /**
    * 공통 이벤트 대기열 — 엔진이 붙인 seq 순서대로 하나씩 보여 준다.
@@ -129,8 +243,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     setActiveEvent(next);
     if (BANNER_KINDS.includes(next.kind)) {
       if (next.kind === 'tradeDone' && next.data?.aId && next.data?.bId) {
-        setTradeFx({ key: Date.now(), a: next.data.aId, b: next.data.bId });
+        const aId = next.data.aId;
+        const bId = next.data.bId;
+        setTradeFx({ key: Date.now(), a: aId, b: bId });
         window.setTimeout(() => setTradeFx(null), 1000);
+        // 무역은 제안국만 stats가 올라간다 — 성사 시점에 양국 카드를 함께 강조한다
+        addFx([
+          { kind: 'trade', id: aId },
+          { kind: 'trade', id: bId },
+        ]);
       }
       const ms = next.kind === 'allianceOther' ? 1500 : 1200;
       window.setTimeout(() => setActiveEvent(null), ms);
@@ -212,6 +333,23 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     flashTimer.current = window.setTimeout(() => setTurnFlash(null), 1200);
   }, [myTurnNow, game.turnOrder, game.turnIndex, game.myId]);
 
+  /* ── v6.5: AI 3개국 턴 — 0.5~0.7초 간격으로 한 나라씩 진행해 템포를 만든다 ── */
+  const aiFirst = useRef(true);
+  useEffect(() => {
+    if (online || game.phase !== 'play' || game.pendingDeal) return;
+    const act = game.players.find((p) => p.id === game.activeId);
+    if (!act?.isAI) return;
+    // 시트·확인 팝업이 떠 있으면 닫힌 뒤에 이어 간다(팝업 뒤에서 판이 흘러가지 않게)
+    if (sheet || (activeEvent && !BANNER_KINDS.includes(activeEvent.kind))) return;
+    const delay = aiFirst.current ? 380 : 560;
+    const t = window.setTimeout(() => {
+      aiFirst.current = false;
+      const next = stepAITurn(game);
+      if (next !== game) setGame(next);
+    }, delay);
+    return () => window.clearTimeout(t);
+  }, [online, game, sheet, activeEvent, setGame]);
+
   if (game.phase === 'finished') {
     return <ResultScreen game={game} onRestart={onExit} />;
   }
@@ -272,20 +410,43 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const aidGiveLeft = RULES.aid.maxGive - me.aidGiven;
   const banner =
     activeEvent && BANNER_KINDS.includes(activeEvent.kind) ? eventBannerText(game, activeEvent) : null;
+  // 행동 연출 — 국가 카드·지도·자원 바에 같은 종류의 강조를 붙인다(약 0.5~0.9초)
+  const fxOf = (id: string) => fxList.find((f) => f.id === id);
+  // 카드·마커 강조 — 같은 순간에 여러 연출이 겹치면 행동 연출이 자원 변화 표시를 이긴다
+  const PRIORITY: Record<FxKind, number> = { betray: 5, dev: 4, alliance: 4, trade: 4, aid: 4, leader: 3, market: 2, star: 1, res: 0 };
+  const pulse: Record<string, FxKind> = {};
+  const pulseRank: Record<string, number> = {};
+  for (const f of fxList) {
+    const pairs: [string | undefined, FxKind][] = [
+      [f.id, f.kind],
+      [f.a, f.kind === 'alliance' ? 'alliance' : f.kind],
+      [f.b, f.kind === 'alliance' ? 'alliance' : f.kind],
+    ];
+    for (const [id, kind] of pairs) {
+      if (!id) continue;
+      if ((pulseRank[id] ?? -1) <= PRIORITY[kind]) {
+        pulse[id] = kind;
+        pulseRank[id] = PRIORITY[kind];
+      }
+    }
+  }
+  const allyFx = [...fxList].reverse().find((f) => f.kind === 'alliance') ?? null;
+  const myFx = fxOf(game.myId);
 
   const run = (a: Action) => {
-    const result = applyAction(game, a, game.myId);
+    // v6.5: AI 턴은 UI가 한 칸씩(0.5~0.7초) 진행한다 — 온라인은 기존처럼 한 번에 확정
+    const result = applyAction(game, a, game.myId, !paced);
     if (!result.ok) {
       sfx.fail();
       showToast(result.message);
       return;
     }
     const turnChanged = result.state.activeId !== game.activeId || result.state.round !== game.round;
+    aiFirst.current = true;
     setGame(result.state);
     if (result.message) {
       // 거절은 이벤트 대기열의 사유 팝업이 맡는다 — 토스트를 겹치지 않게 띄우지 않는다
       if (!/거절/.test(result.message)) showToast(result.message);
-      if (!/거절|부족|막혔|없습니다|포기/.test(result.message)) sfx.success();
     }
     if (a.type === 'dev' || a.type === 'bid' || a.type === 'market' || a.type === 'betray' || a.type === 'allianceOffer' || a.type === 'allianceRelease') {
       setSheet(null);
@@ -347,7 +508,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <button
               key={p.id}
               type="button"
-              className={`bc ${isMe ? 'is-me' : ''} ${isActive ? 'is-active' : ''} ${i === 0 ? 'is-first' : ''}`}
+              className={`bc ${isMe ? 'is-me' : ''} ${isActive ? 'is-active' : ''} ${i === 0 ? 'is-first' : ''} ${
+                pulse[p.id] ? `is-fx-${pulse[p.id]}` : ''
+              }`}
               style={{ ['--cc' as string]: d.color }}
               onClick={() => openCountry(p.id)}
               aria-label={`${d.name} 전황 보기`}
@@ -403,7 +566,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </button>
       )}
 
-      <div className="bd-res">
+      <div className={`bd-res ${myFx ? `is-fx-${myFx.kind}` : ''}`}>
         {RES_ORDER.map((k) => {
           const watch = upkeepWatch(k);
           const need = upkeepNeed[k];
@@ -440,7 +603,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       <div className="v51-stage">
         <div className="v51-map-wrap">
           <div className="bd-map">
-            <WorldMap state={game} onSelect={(id) => openCountry(id)} tradeFx={tradeFx} betrayFx={betrayFx} />
+            <WorldMap
+              state={game}
+              onSelect={(id) => openCountry(id)}
+              tradeFx={tradeFx}
+              betrayFx={betrayFx}
+              pulse={pulse}
+              allyFx={allyFx}
+            />
             {event && (
               <button type="button" className="v51-event" onClick={() => setSheet('news')}>
                 {event.icon} {event.title}
@@ -826,60 +996,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
 
       {activeEvent?.kind === 'bidResult' && (
         <Modal onClose={closeEvent} title={`R${activeEvent.round} 입찰 결과`} center>
-          <span className="eyebrow">Contract result</span>
-          <h3 style={{ marginTop: 6 }}>
-            {activeEvent.data?.icon ?? '🏆'} {activeEvent.data?.title}
-          </h3>
-          <p>
-            R{activeEvent.round} 정산 — 비공개 입찰이 공개되었습니다.
-            {activeEvent.data?.resource && (
-              <>
-                {' '}요구 자원 {RESOURCE_LABEL[activeEvent.data.resource].icon}{' '}
-                {RESOURCE_LABEL[activeEvent.data.resource].name}.
-              </>
-            )}
-          </p>
-          <div className="bid-win">
-            {activeEvent.data?.winnerId ? (
-              <>
-                <span>{country(playerOf(game, activeEvent.data.winnerId).country).flag} 수주</span>
-                <b>
-                  {country(playerOf(game, activeEvent.data.winnerId).country).short} ⭐+
-                  {activeEvent.data?.reward}
-                </b>
-              </>
-            ) : (
-              <b>입찰한 나라가 없어 유찰</b>
-            )}
-          </div>
-          <div className="bid-list bid-result-list" style={{ marginTop: 8 }}>
-            {[...(activeEvent.data?.bids ?? [])]
-              .sort((a, b) => b.qty - a.qty)
-              .map((r) => {
-                const won = r.id === activeEvent.data?.winnerId;
-                const top = Math.max(1, ...(activeEvent.data?.bids ?? []).map((x) => x.qty));
-                const res = RESOURCE_LABEL[activeEvent.data?.resource ?? 'food'];
-                return (
-                  <div key={r.id} className={`bid-row ${r.id === game.myId ? 'is-me' : ''} ${won ? 'is-lead' : ''}`}>
-                    <span>{country(r.country).flag}</span>
-                    <b>{country(r.country).short}</b>
-                    <span className="bid-bar">
-                      <i style={{ width: `${Math.min(100, (r.qty / top) * 100)}%` }} />
-                    </span>
-                    <em>
-                      {res.icon}
-                      {r.qty} · {won ? `수주 ⭐+${activeEvent.data?.reward}` : '환불'}
-                    </em>
-                  </div>
-                );
-              })}
-          </div>
-          <p className="tiny-note">
-            제출 수량은 정산과 함께 공개됩니다. 수주국만 자원을 내고, 탈락국은 제출분을 그대로 돌려받습니다.
-          </p>
-          <button type="button" className="btn btn-primary btn-block" onClick={closeEvent}>
-            확인
-          </button>
+          <BidResultCard key={activeEvent.id} game={game} e={activeEvent} onClose={closeEvent} />
         </Modal>
       )}
 
@@ -1003,6 +1120,106 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 3·6·9R 입찰 결과 — 각국 입찰량을 한 줄씩 순차 공개(약 1.2~1.5초).
+ * 기다리기 싫으면 '모두 보기'로 바로 펼치고, 확인으로 닫는다.
+ */
+function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; onClose: () => void }) {
+  const bids = [...(e.data?.bids ?? [])].sort((a, b) => b.qty - a.qty || a.id.localeCompare(b.id));
+  const total = bids.length;
+  const [shown, setShown] = useState(0);
+  const done = shown >= total;
+  const winnerId = done ? (e.data?.winnerId ?? null) : null;
+  const winnerPlayer = winnerId ? playerOf(game, winnerId) : null;
+  const res = RESOURCE_LABEL[e.data?.resource ?? 'food'];
+  const top = Math.max(1, ...bids.map((b) => b.qty));
+
+  useEffect(() => {
+    if (done) return;
+    const t = window.setTimeout(
+      () => {
+        setShown((n) => n + 1);
+        sfx.tick();
+      },
+      shown === 0 ? 160 : 340,
+    );
+    return () => window.clearTimeout(t);
+  }, [shown, done]);
+
+  // 내가 수주했으면 마지막에 목표 달성음과 같은 밝은 화음
+  useEffect(() => {
+    if (done && winnerId === game.myId) sfx.goal();
+  }, [done, winnerId, game.myId]);
+
+  return (
+    <>
+      <span className="eyebrow">Contract result</span>
+      <h3 style={{ marginTop: 6 }}>
+        {e.data?.icon ?? '🏆'} {e.data?.title}
+      </h3>
+      <p>
+        R{e.round} 정산 — 비공개 입찰이 공개되었습니다.
+        {e.data?.resource && (
+          <>
+            {' '}
+            요구 자원 {res.icon} {res.name}.
+          </>
+        )}
+      </p>
+      <div className={`bid-win ${done ? 'is-open' : ''}`} role="status" aria-live="polite">
+        {!done ? (
+          <b>
+            비공개 입찰 공개 중… {shown}/{total}
+          </b>
+        ) : winnerPlayer ? (
+          <>
+            <span>{country(winnerPlayer.country).flag} 수주</span>
+            <b>
+              {country(winnerPlayer.country).short} ⭐+{e.data?.reward}
+            </b>
+          </>
+        ) : (
+          <b>입찰한 나라가 없어 유찰</b>
+        )}
+      </div>
+      <div className="bid-list bid-result-list" style={{ marginTop: 8 }}>
+        {bids.map((r, i) => {
+          // 아래(최저 입찰)부터 위로 채워 마지막에 수주국이 드러난다
+          const open = i >= total - shown;
+          const won = open && r.id === e.data?.winnerId;
+          return (
+            <div
+              key={r.id}
+              className={`bid-row ${r.id === game.myId ? 'is-me' : ''} ${won ? 'is-lead' : ''} ${
+                open ? 'is-open' : 'is-locked'
+              }`}
+            >
+              <span>{country(r.country).flag}</span>
+              <b>{country(r.country).short}</b>
+              <span className="bid-bar">
+                <i style={{ width: open ? `${Math.min(100, (r.qty / top) * 100)}%` : '0%' }} />
+              </span>
+              <em>{open ? `${res.icon}${r.qty} · ${won ? `수주 ⭐+${e.data?.reward}` : '환불'}` : '비공개'}</em>
+            </div>
+          );
+        })}
+      </div>
+      <p className="tiny-note">
+        제출 수량은 정산과 함께 공개됩니다. 수주국만 자원을 내고, 탈락국은 제출분을 그대로 돌려받습니다.
+      </p>
+      {!done ? (
+        <button type="button" className="btn btn-ghost btn-block" onClick={() => setShown(total)}>
+          모두 보기 ⏭
+        </button>
+      ) : (
+        <button type="button" className="btn btn-primary btn-block" onClick={onClose}>
+          확인
+        </button>
+      )}
+    </>
   );
 }
 

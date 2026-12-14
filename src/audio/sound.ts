@@ -143,6 +143,67 @@ export const sfx = {
     chime(554.37, 0.3, 0.032, 0.12);
     chime(659.25, 0.36, 0.03, 0.24);
   },
+  /** 🏭 발전 — 짧게 올라가는 2음 */
+  dev() {
+    if (!throttle('dev')) return;
+    woody(587.33, 0.14, 0.038);
+    chime(880, 0.26, 0.03, 0.07);
+  },
+  /** 🤝 무역 성사 — 경쾌한 3음 */
+  trade() {
+    if (!throttle('trade')) return;
+    woody(659.25, 0.12, 0.036);
+    woody(783.99, 0.13, 0.033, 0.07);
+    chime(1046.5, 0.24, 0.026, 0.12);
+  },
+  /** 🎁 원조 — 따뜻한 2음 */
+  aid() {
+    if (!throttle('aid')) return;
+    chime(523.25, 0.3, 0.034);
+    chime(698.46, 0.36, 0.03, 0.1);
+  },
+  /** 🌐 동맹 체결 — 화음 */
+  alliance() {
+    if (!throttle('alliance')) return;
+    chime(523.25, 0.42, 0.03);
+    chime(659.25, 0.42, 0.028, 0.01);
+    chime(783.99, 0.46, 0.026, 0.02);
+  },
+  /** ⚔️ 배신 — 낮게 깔리는 경고음 */
+  betray() {
+    if (!throttle('betray')) return;
+    woody(146.83, 0.34, 0.046, 0, 'sine');
+    woody(155.56, 0.34, 0.032, 0.01, 'triangle');
+    woody(110, 0.4, 0.03, 0.16, 'sine');
+  },
+  /** 🛒 시장 — 짧은 코인음(150ms 안 중복 없음) */
+  market() {
+    if (!throttle('market')) return;
+    woody(987.77, 0.09, 0.034);
+    chime(1318.51, 0.14, 0.02, 0.04);
+  },
+  /** 🏆 입찰 순차 공개 — 한 줄씩 짧은 목탁음 */
+  tick() {
+    if (!throttle('tick')) return;
+    woody(689.46, 0.08, 0.03);
+  },
+  /** 최종 결과 단계 전환 — 짧은 상승 차임 */
+  reveal() {
+    if (!throttle('reveal')) return;
+    chime(659.25, 0.2, 0.028);
+  },
+  /** 최종 결과 — 우승(1위) */
+  champion() {
+    if (!throttle('champion')) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => chime(f, 0.44, 0.042, i * 0.13));
+    chime(1318.51, 0.5, 0.03, 0.54);
+  },
+  /** 최종 결과 — 비우승(2~4위). 아쉽지만 따뜻하게 마무리 */
+  lose() {
+    if (!throttle('lose')) return;
+    [523.25, 440, 392].forEach((f, i) => woody(f, 0.3, 0.03, i * 0.13, 'sine'));
+    chime(587.33, 0.4, 0.024, 0.4);
+  },
   /** 비밀 목표 달성 */
   goal() {
     if (!throttle('goal')) return;

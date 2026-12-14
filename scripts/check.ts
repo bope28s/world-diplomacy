@@ -23,6 +23,9 @@ import {
   productionOf,
   zeroRes,
   relationOf,
+  resultStandings,
+  standingStars,
+  stepAITurn,
 } from '../src/engine/game';
 import {
   RULES,
@@ -1759,6 +1762,87 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     }
   }
   ok(checked > 0 && leaked === 0, 'AI는 유지비 자원(에너지·기술)을 내주지 않는다', `누출 ${leaked}`);
+}
+
+/* 52. v6.5 — 최종 성적표: 기본 별 → 목표 → 경제력 합이 최종 별, 동점은 같은 순위 */
+{
+  const g = base(610);
+  for (const p of g.players) {
+    p.goal = null;
+    p.stars = 0;
+    p.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  }
+  const [a, b, c, d] = g.players;
+  a.stars = 10;
+  b.stars = 10;
+  c.stars = 4;
+  d.stars = 3;
+  a.res.money = 20; // 20
+  b.res.food = 10; // 20
+  const fin = finishGame(g, 'rounds');
+  const rows = resultStandings(fin);
+  eq(rows.length, 4, '성적표 4개국');
+  ok(rows.every((r) => r.base + r.goal + r.econ === r.total), '기본+목표+경제 = 최종 별');
+  eq(rows[0].total, 11, '경제력 1위 최종 별 11');
+  eq(rows.filter((r) => r.rank === 1).length, 2, '별·경제력 동점 2개국은 공동 1위');
+  ok(rows.filter((r) => r.rank === 1).every((r) => r.tied), '공동 순위 표시');
+  eq(rows.filter((r) => r.rank === 3).length, 1, '동점 다음 순위는 3위');
+  const co = rows.find((r) => r.id === a.id)!;
+  eq(standingStars(co, 0), 10, 'stage0 — 목표·경제 보너스 전 별');
+  eq(standingStars(co, 1), 10, 'stage1 — 목표 보너스 0');
+  eq(standingStars(co, 2), 11, 'stage2 — 경제 +1 반영');
+  eq(standingStars(co, 3), co.total, 'stage3 = 최종 별');
+
+  // 별 동점·경제력 차이 → 단계 공개에서 순위가 갈린다
+  const h = base(611);
+  for (const p of h.players) {
+    p.goal = null;
+    p.stars = 0;
+    p.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  }
+  const [e1, e2, e3, e4] = h.players;
+  e1.stars = 10;
+  e2.stars = 10;
+  e3.stars = 3;
+  e4.stars = 2;
+  e1.res.tech = 5; // 20
+  e2.res.energy = 4; // 12
+  const fin2 = finishGame(h, 'rounds');
+  const rows2 = resultStandings(fin2);
+  eq(rows2.find((r) => r.id === e1.id)?.rank, 1, '경제력 우위 1위');
+  eq(rows2.find((r) => r.id === e2.id)?.rank, 2, '동점이지만 경제력 열세는 2위');
+  eq(rows2.filter((r) => r.tied).length, 0, '단독 순위에는 공동 표시 없음');
+  eq(standingStars(rows2.find((r) => r.id === e1.id)!, 1), 10, '경제 보너스 전에는 동점 별');
+}
+
+/* 53. v6.5 — AI 한 칸 실행기: 사람 차례는 건드리지 않고, 연속 실행과 결과가 같다 */
+{
+  const idle = base(612);
+  idle.activeId = idle.myId;
+  ok(stepAITurn(idle) === idle, '사람 차례에는 AI가 움직이지 않는다');
+
+  const g = base(613);
+  const human = g.myId;
+  const after = applyAction(g, { type: 'pass' }, human, false);
+  ok(after.ok && after.state.activeId !== human, '사람 패스 뒤에는 AI 차례');
+  let s = after.state;
+  let steps = 0;
+  while (s.phase === 'play' && !s.pendingDeal && s.activeId !== human && steps < 12) {
+    const next = stepAITurn(s);
+    if (next === s) break;
+    s = next;
+    steps += 1;
+  }
+  ok(steps >= 1 && steps <= 4, 'AI 연속 턴을 한 칸씩 실행', `${steps}칸`);
+  ok(s.activeId === human || s.phase !== 'play' || !!s.pendingDeal, '사람 차례(또는 협상·종료)에서 멈춘다', `active ${s.activeId}`);
+
+  // 같은 상태에서 같은 한 칸 — 결정적이다(화면이 한 칸씩 진행해도 결과가 흔들리지 않는다)
+  const first = stepAITurn(after.state);
+  const again = stepAITurn(after.state);
+  const pick = (st: GameState) => st.players.map((p) => `${p.id}:${p.stars}:${p.res.money}/${p.res.food}/${p.res.energy}/${p.res.tech}`);
+  eq(pick(first), pick(again), '같은 상태에서 같은 AI 한 칸');
+  eq(first.activeId, after.state.turnOrder[after.state.turnIndex + 1] ?? first.activeId, 'AI 한 칸은 턴 하나만 넘긴다');
+  ok(pick(s).length === 4, '성적표 나라 수 유지');
 }
 
 /* 결과 */

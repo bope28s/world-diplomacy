@@ -23,6 +23,10 @@ export interface WorldMapProps {
   className?: string;
   tradeFx?: { key: number; a: string; b: string } | null;
   betrayFx?: { key: number; a: string; b: string } | null;
+  /** v6.5 행동 연출 — 국가 id별 강조 종류(dev·trade·aid·alliance·betray·market·star·res·leader) */
+  pulse?: Record<string, string>;
+  /** 방금 맺은 동맹 — 연결선이 그어지는 연출 */
+  allyFx?: { key: number; a?: string; b?: string } | null;
 }
 
 interface Marker {
@@ -86,7 +90,17 @@ function Building({ stage, color }: { stage: number; color: string }) {
   );
 }
 
-export default function WorldMap({ state, selectedId, onSelect, detailed = false, className, tradeFx, betrayFx }: WorldMapProps) {
+export default function WorldMap({
+  state,
+  selectedId,
+  onSelect,
+  detailed = false,
+  className,
+  tradeFx,
+  betrayFx,
+  pulse,
+  allyFx,
+}: WorldMapProps) {
   const markers = useMemo<Marker[]>(
     () =>
       state.players.map((p) => {
@@ -186,12 +200,36 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
             })}
           </g>
 
-          {alliancePairs.map((pair) => (
-            <g key={pair.key}>
-              <path d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.16, 3)} className="route route-alliance" />
-              <path d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.16, -3)} className="route route-alliance" />
-            </g>
-          ))}
+          {alliancePairs.map((pair) => {
+            const fresh =
+              !!allyFx &&
+              ((allyFx.a === pair.a.player.id && allyFx.b === pair.b.player.id) ||
+                (allyFx.a === pair.b.player.id && allyFx.b === pair.a.player.id));
+            return (
+              <g key={pair.key}>
+                <path
+                  d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.16, 3)}
+                  pathLength={1}
+                  className={`route route-alliance ${fresh ? 'is-new' : ''}`}
+                />
+                <path
+                  d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.16, -3)}
+                  pathLength={1}
+                  className={`route route-alliance ${fresh ? 'is-new' : ''}`}
+                />
+                {fresh && (
+                  <text
+                    x={(pair.a.x + pair.b.x) / 2}
+                    y={(pair.a.y + pair.b.y) / 2 - 8}
+                    textAnchor="middle"
+                    className="ally-pop"
+                  >
+                    🤝
+                  </text>
+                )}
+              </g>
+            );
+          })}
           {hostilePairs.map((pair) => (
             <path
               key={pair.key}
@@ -239,7 +277,7 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
           {laidOut.map((m) => (
             <div
               key={`b-${m.player.id}`}
-              className="building"
+              className={`building ${pulse?.[m.player.id] === 'dev' || pulse?.[m.player.id] === 'star' ? 'is-fx-dev' : ''}`}
               style={{
                 left: `${((m.x + m.ox) / 1000) * 100}%`,
                 top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,
@@ -260,7 +298,9 @@ export default function WorldMap({ state, selectedId, onSelect, detailed = false
               <button
                 key={m.player.id}
                 type="button"
-                className={`marker ${isMe ? 'is-me' : ''} ${selectedId === m.player.id ? 'is-selected' : ''}`}
+                className={`marker ${isMe ? 'is-me' : ''} ${selectedId === m.player.id ? 'is-selected' : ''} ${
+                  pulse?.[m.player.id] ? `is-fx-${pulse[m.player.id]}` : ''
+                }`}
                 style={{
                   left: `${((m.x + m.ox) / 1000) * 100}%`,
                   top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,

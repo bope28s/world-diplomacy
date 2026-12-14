@@ -6912,3 +6912,488 @@ button {
 .upkeep-after.is-bad {
   color: #b03a22;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v6.5 — 행동 연출 · 효과음 · 입찰 순차 공개 · 최종 결과 단계 공개
+   (경량 CSS 트랜지션/키프레임만 — 이미지·오디오 파일 추가 없음)
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── 국가 카드: 행동별 짧은 강조(약 0.5~0.9초) ── */
+.bc.is-fx-dev {
+  animation: cardDev 0.5s ease-out;
+}
+.bc.is-fx-trade {
+  animation: cardTrade 0.6s ease-out;
+}
+.bc.is-fx-aid {
+  animation: cardAid 0.6s ease-out;
+}
+.bc.is-fx-alliance {
+  animation: cardAlly 0.7s ease-out;
+}
+.bc.is-fx-betray {
+  animation: cardBetray 0.8s ease-out;
+}
+.bc.is-fx-market {
+  animation: cardMarket 0.3s ease-out;
+}
+.bc.is-fx-star {
+  animation: cardStar 0.55s ease-out;
+}
+.bc.is-fx-res {
+  animation: cardRes 0.45s ease-out;
+}
+.bc.is-fx-leader {
+  animation: cardStar 0.6s ease-out;
+}
+@keyframes cardDev {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 215, 122, 0.8);
+    transform: translateY(1px);
+  }
+  45% {
+    box-shadow: 0 0 0 3px rgba(255, 215, 122, 0.55);
+    transform: translateY(-2px);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 215, 122, 0);
+    transform: translateY(0);
+  }
+}
+@keyframes cardTrade {
+  0% {
+    box-shadow: 0 0 0 0 rgba(116, 226, 176, 0.7);
+  }
+  45% {
+    box-shadow: 0 0 0 3px rgba(116, 226, 176, 0.5);
+    transform: scale(1.015);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(116, 226, 176, 0);
+    transform: scale(1);
+  }
+}
+@keyframes cardAid {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 178, 212, 0.7);
+  }
+  45% {
+    box-shadow: 0 0 0 3px rgba(255, 178, 212, 0.5);
+    transform: translateY(-1px);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 178, 212, 0);
+    transform: translateY(0);
+  }
+}
+@keyframes cardAlly {
+  0% {
+    box-shadow: 0 0 0 0 rgba(120, 176, 255, 0.75);
+  }
+  45% {
+    box-shadow: 0 0 0 3px rgba(120, 176, 255, 0.55);
+    transform: scale(1.02);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(120, 176, 255, 0);
+    transform: scale(1);
+  }
+}
+@keyframes cardBetray {
+  0%,
+  100% {
+    transform: translateX(0);
+    box-shadow: 0 0 0 0 rgba(255, 70, 50, 0);
+  }
+  20% {
+    transform: translateX(-2px);
+    box-shadow: 0 0 0 3px rgba(255, 70, 50, 0.55);
+  }
+  40% {
+    transform: translateX(2px);
+  }
+  60% {
+    transform: translateX(-1px);
+    box-shadow: 0 0 0 2px rgba(255, 70, 50, 0.35);
+  }
+  80% {
+    transform: translateX(1px);
+  }
+}
+@keyframes cardMarket {
+  0% {
+    background: rgba(255, 224, 154, 0.28);
+  }
+  100% {
+    background: rgba(255, 255, 255, 0.055);
+  }
+}
+@keyframes cardStar {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 2px rgba(255, 215, 122, 0.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes cardRes {
+  0% {
+    filter: brightness(1);
+  }
+  35% {
+    filter: brightness(1.35);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+
+/* ── 내 자원 바: 무역·원조·시장 순간 강조 ── */
+.bd-res.is-fx-trade .brs,
+.bd-res.is-fx-aid .brs,
+.bd-res.is-fx-market .brs,
+.bd-res.is-fx-res .brs {
+  animation: resPulse 0.6s ease-out;
+}
+.bd-res.is-fx-market .brs {
+  animation-duration: 0.3s;
+}
+@keyframes resPulse {
+  0% {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+    filter: brightness(1.18);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0);
+    filter: brightness(1);
+  }
+}
+
+/* ── 지도: 건물 성장·국가 마커 반응 ── */
+.building.is-fx-dev {
+  animation: buildGrow 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+@keyframes buildGrow {
+  0% {
+    transform: translate(-50%, calc(-100% - 13px)) scale(0.86);
+    filter: brightness(1.6) drop-shadow(0 0 6px rgba(255, 215, 122, 0.9));
+  }
+  60% {
+    transform: translate(-50%, calc(-100% - 13px)) scale(1.14);
+    filter: brightness(1.15) drop-shadow(0 3px 4px rgba(48, 68, 82, 0.28));
+  }
+  100% {
+    transform: translate(-50%, calc(-100% - 13px)) scale(1);
+    filter: drop-shadow(0 3px 4px rgba(48, 68, 82, 0.28));
+  }
+}
+.marker.is-fx-dev .marker-dot,
+.marker.is-fx-star .marker-dot,
+.marker.is-fx-leader .marker-dot {
+  animation: dotStar 0.55s ease-out;
+}
+.marker.is-fx-trade .marker-dot,
+.marker.is-fx-aid .marker-dot,
+.marker.is-fx-res .marker-dot {
+  animation: dotSoft 0.5s ease-out;
+}
+.marker.is-fx-alliance .marker-dot {
+  animation: dotAlly 0.7s ease-out;
+}
+.marker.is-fx-betray .marker-dot {
+  animation: dotBetray 0.8s ease-out;
+  border-color: #ff4d3d;
+}
+@keyframes dotStar {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+    box-shadow: 0 0 0 4px rgba(255, 215, 122, 0.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes dotSoft {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.55);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes dotAlly {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(120, 176, 255, 0.85);
+  }
+  50% {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 5px rgba(120, 176, 255, 0.45);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(120, 176, 255, 0);
+  }
+}
+@keyframes dotBetray {
+  0%,
+  100% {
+    transform: scale(1) translateX(0);
+  }
+  25% {
+    transform: scale(1.12) translateX(-2px);
+    box-shadow: 0 0 0 4px rgba(255, 70, 50, 0.55);
+  }
+  55% {
+    transform: scale(1.05) translateX(2px);
+  }
+}
+
+/* ── 동맹 연결선이 그어진다 ── */
+.route.route-alliance.is-new {
+  stroke-width: 2.8;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: allyDraw 0.7s ease-out forwards;
+  filter: drop-shadow(0 0 4px rgba(120, 176, 255, 0.85));
+}
+@keyframes allyDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.ally-pop {
+  font-size: 15px;
+  animation: allyPop 0.8s ease-out both;
+}
+@keyframes allyPop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.7);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(1);
+  }
+}
+
+/* ── 내 차례: 행동 버튼이 한 번 튀어 오른다 ── */
+.bd.is-my-turn .bd-actions .bact {
+  animation: actReady 0.45s ease-out both;
+}
+.bd.is-my-turn .bd-rank .bc.is-me {
+  animation: cardReady 0.45s ease-out both;
+}
+@keyframes actReady {
+  0% {
+    transform: scale(0.95);
+    filter: brightness(0.85);
+  }
+  60% {
+    transform: scale(1.03);
+    filter: brightness(1.12);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+@keyframes cardReady {
+  0% {
+    transform: scale(0.97);
+  }
+  60% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ── 입찰 결과: 한 줄씩 순차 공개 ── */
+.bid-row.is-locked {
+  opacity: 0.55;
+}
+.bid-row.is-locked .bid-bar i {
+  background: rgba(255, 255, 255, 0.25);
+}
+.bid-row.is-open .bid-bar i {
+  animation: bidBarIn 0.32s ease-out both;
+}
+@keyframes bidBarIn {
+  from {
+    transform: scaleX(0.1);
+    transform-origin: left center;
+  }
+  to {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+.bid-win.is-open {
+  animation: pop 0.24s ease;
+}
+
+/* ── 최종 결과: 단계별 공개 ── */
+.result .rh-gathering {
+  color: var(--ink-2);
+  letter-spacing: -0.01em;
+}
+.reveal-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+.rv-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--dim);
+  background: rgba(0, 0, 0, 0.05);
+  border: 1.5px solid transparent;
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+.rv-step i {
+  font-style: normal;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.22);
+}
+.rv-step.is-now {
+  color: var(--ink);
+  background: #fff6da;
+  border-color: #e9c268;
+}
+.rv-step.is-now i {
+  background: var(--gold-2);
+}
+.rv-step.is-done {
+  color: #1f6b4a;
+  background: #e8f7ee;
+  border-color: #b6e3c8;
+}
+.rv-step.is-done i {
+  background: #2f9e69;
+}
+.result-skip {
+  margin-top: 8px;
+  padding: 6px 12px;
+  font-size: 11.5px;
+  border-radius: 999px;
+}
+.rank-row .rscore {
+  min-width: 44px;
+  text-align: right;
+  animation: scorePop 0.3s ease-out;
+}
+@keyframes scorePop {
+  0% {
+    transform: scale(1.14);
+    color: var(--gold-2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.rbreak em.is-locked {
+  color: #9b9b93;
+  background: rgba(0, 0, 0, 0.05);
+  letter-spacing: 0.02em;
+}
+.rbreak em.is-goal {
+  color: #8a5a12;
+  background: #fff2cc;
+  font-weight: 800;
+}
+.rbreak em.is-dim {
+  color: #9b9b93;
+}
+.rbreak em.is-econ {
+  color: #1f6b4a;
+  background: #e6f5ec;
+  font-weight: 800;
+}
+.rank-row.is-tied .rk {
+  color: var(--gold-2);
+}
+.rank-row.is-first {
+  animation: firstIn 0.45s ease-out both;
+}
+@keyframes firstIn {
+  0% {
+    transform: scale(0.98);
+    box-shadow: 0 0 0 0 rgba(233, 194, 104, 0);
+  }
+  55% {
+    transform: scale(1.01);
+    box-shadow: 0 0 0 3px rgba(233, 194, 104, 0.45);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(233, 194, 104, 0);
+  }
+}
+.goal-reveal.is-locked .grow {
+  opacity: 0.6;
+}
+.goal-reveal.is-open .grow {
+  animation: fade 0.35s ease;
+}
+
+/* 움직임 최소화 설정을 켠 사용자에게는 연출을 줄인다 */
+@media (prefers-reduced-motion: reduce) {
+  .bc.is-fx-dev,
+  .bc.is-fx-trade,
+  .bc.is-fx-aid,
+  .bc.is-fx-alliance,
+  .bc.is-fx-betray,
+  .bc.is-fx-market,
+  .bc.is-fx-star,
+  .bc.is-fx-res,
+  .bc.is-fx-leader,
+  .building.is-fx-dev,
+  .marker.is-fx-dev .marker-dot,
+  .marker.is-fx-trade .marker-dot,
+  .marker.is-fx-aid .marker-dot,
+  .marker.is-fx-alliance .marker-dot,
+  .marker.is-fx-betray .marker-dot,
+  .marker.is-fx-star .marker-dot,
+  .marker.is-fx-res .marker-dot,
+  .marker.is-fx-leader .marker-dot,
+  .bd.is-my-turn .bd-actions .bact,
+  .bd.is-my-turn .bd-rank .bc.is-me,
+  .rank-row.is-first,
+  .bid-row.is-open .bid-bar i {
+    animation: none;
+  }
+  .route.route-alliance.is-new {
+    animation: none;
+    stroke-dashoffset: 0;
+    stroke-dasharray: none;
+  }
+}

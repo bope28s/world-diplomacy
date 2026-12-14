@@ -210,6 +210,74 @@ export function rankOf(state: GameState, id: string): number {
   return starRank(state).findIndex((p) => p.id === id) + 1;
 }
 
+/**
+ * 최종 결과 공개용 성적표 — v6.5.
+ * 별을 만든 순서(기본 별 → 비밀 목표 → 경제력)를 되짚어 단계별 공개에 쓴다.
+ * 순위는 최종 별 → 경제력 순으로 매기고, 둘 다 같으면 같은 순위(공동)로 둔다.
+ */
+export interface Standing {
+  id: string;
+  country: CountryId;
+  name: string;
+  /** 10라운드까지 번 별 — 목표·경제력 보너스 제외 */
+  base: number;
+  /** 비밀 목표로 더해진 별 (+0~3) */
+  goal: number;
+  /** 경제력 보너스 (+0~1) */
+  econ: number;
+  /** 최종 별 */
+  total: number;
+  economy: number;
+  dev: number;
+  goalDone: boolean;
+  /** 결과 화면에 쓰는 활동 내역 */
+  contracts: number;
+  trades: number;
+  alliances: number;
+  aid: number;
+  starBreak: StarBreak;
+  /** 최종 별·경제력이 모두 같은 나라가 있으면 같은 순위 */
+  rank: number;
+  tied: boolean;
+}
+
+export function resultStandings(state: GameState): Standing[] {
+  const rows: Standing[] = state.players.map((p) => {
+    const goal = p.starBreak.goal;
+    const econ = p.starBreak.economy;
+    return {
+      id: p.id,
+      country: p.country,
+      name: p.name,
+      base: p.stars - goal - econ,
+      goal,
+      econ,
+      total: p.stars,
+      economy: state.economyFinal?.[p.id] ?? economyWorth(p.res),
+      dev: p.dev,
+      goalDone: !!state.goalResults?.[p.id],
+      contracts: p.stats.contracts,
+      trades: p.stats.tradeSuccess,
+      alliances: p.stats.alliances,
+      aid: p.aidGiven,
+      starBreak: { ...p.starBreak },
+      rank: 0,
+      tied: false,
+    };
+  });
+  rows.sort((a, b) => b.total - a.total || b.economy - a.economy || b.dev - a.dev || a.id.localeCompare(b.id));
+  for (const r of rows) {
+    r.rank = 1 + rows.filter((o) => o.total > r.total || (o.total === r.total && o.economy > r.economy)).length;
+  }
+  for (const r of rows) r.tied = rows.filter((o) => o.rank === r.rank).length > 1;
+  return rows;
+}
+
+/** 단계별 공개(stage 0~3)에서의 별 — 기본 → +목표 → +경제력 */
+export function standingStars(row: Standing, stage: number): number {
+  return row.base + (stage >= 1 ? row.goal : 0) + (stage >= 2 ? row.econ : 0);
+}
+
 export interface RankInfo {
   rank: number;
   total: number;
@@ -1975,28 +2043,43 @@ function applyRetaliation(s: GameState, victim: Player, betrayer: Player) {
 
 /* ───────────── AI 실행 ───────────── */
 
+/**
+ * AI 한 칸만 진행한다 — 화면이 0.5~0.7초 간격으로 한 나라씩 보여 줄 수 있게 쪼갠 실행기.
+ * 행동이 성립하지 않으면 패스로 넘어가고, 협상 응답 대기(pendingDeal)·사람 차례·종료면 그대로 돌려준다.
+ */
+export function stepAITurn(state: GameState, bumpSerial = false): GameState {
+  if (state.phase !== 'play' || state.pendingDeal) return state;
+  const active = playerOf(state, state.activeId);
+  if (!active || !active.isAI) return state;
+  const action = chooseAIAction(state, active.id) ?? ({ type: 'pass' } as Action);
+  const step = performAction(structuredClone(state), action, active.id);
+  let s: GameState;
+  if (!step.ok) {
+    const fallback = performAction(structuredClone(state), { type: 'pass' }, active.id);
+    if (!fallback.ok) return state;
+    s = fallback.state;
+    markLastAction(s, active.id, { type: 'pass' }, true);
+    s = advanceTurn(s);
+  } else {
+    s = step.state;
+    markLastAction(s, active.id, action, step.major);
+    // AI가 건 협상에 사람의 응답이 필요하면 턴 넘김을 보류한다
+    if (!s.pendingDeal) s = advanceTurn(s);
+  }
+  if (bumpSerial) s.turnSerial = state.turnSerial + 1;
+  syncLeader(s);
+  return s;
+}
+
 export function runAITurns(state: GameState): GameState {
   let s = state;
   let guard = 0;
   while (s.phase === 'play' && guard < 200 && !s.pendingDeal) {
     guard += 1;
-    const active = playerOf(s, s.activeId);
-    if (!active.isAI) break;
-    const action = chooseAIAction(s, active.id) ?? ({ type: 'pass' } as Action);
-    const step = performAction(structuredClone(s), action, active.id);
-    if (!step.ok) {
-      const fallback = performAction(structuredClone(s), { type: 'pass' }, active.id);
-      if (!fallback.ok) break;
-      s = fallback.state;
-      markLastAction(s, active.id, { type: 'pass' }, true);
-      s = advanceTurn(s);
-      continue;
-    }
-    s = step.state;
-    markLastAction(s, active.id, action, step.major);
-    // AI가 건 협상에 사람의 응답이 필요하면 턴 넘김을 보류하고 루프를 멈춘다
-    if (s.pendingDeal) break;
-    s = advanceTurn(s);
+    if (!playerOf(s, s.activeId)?.isAI) break;
+    const next = stepAITurn(s);
+    if (next === s) break;
+    s = next;
   }
   return s;
 }
