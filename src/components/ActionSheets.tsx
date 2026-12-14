@@ -73,8 +73,23 @@ function subject(word: string): string {
   return (code - 0xac00) % 28 === 0 ? '가' : '이';
 }
 
+/** 받침 유무에 따라 '과/와'를 고른다 (남아공과의 교환 / 호주와의 교환) */
+function gwa(word: string): string {
+  const code = word.charCodeAt(word.length - 1);
+  if (code < 0xac00 || code > 0xd7a3) return '와';
+  return (code - 0xac00) % 28 === 0 ? '와' : '과';
+}
+
 function otherPlayers(game: GameState, id: string): Player[] {
   return game.players.filter((p) => p.id !== id);
+}
+
+/** 동맹으로 받는 특화 자원이 내게 왜 필요한지 — 후보 카드 한 줄 */
+function allyNeedReason(me: Player, sp: ResourceKey): string {
+  if (sp === 'money') return '발전·시장 구매 지원';
+  if (sp === 'food') return '식량 유지비 보완';
+  if (sp === 'energy') return me.dev < RULES.dev.max ? '부족한 에너지 확보' : '시장 판매·경제력';
+  return me.dev < RULES.dev.max ? '발전 가속' : '비싼 자원·경제력';
 }
 
 function demandLine(game: GameState, p: Player): string {
@@ -103,13 +118,40 @@ export function TradeSheet({
   const [sells, setSells] = useState<Resources>(zero());
   const [marketMode, setMarketMode] = useState<'buy' | 'sell'>('buy');
 
-  const target = game.players.find((p) => p.id === targetId) ?? others[0];
   const recs = useMemo(() => tradeRecommendations(game, me), [game, me]);
+  /* 간편 협상 모드 — 추천 거래를 고르면 4종 수량 스텝퍼 대신 이 화면이 기본.
+     여러 자원을 직접 섞고 싶을 때만 '직접 조절'로 기존 보드를 연다. */
+  const firstRec = recs[0];
+  const [simple, setSimple] = useState<{ targetId: string; give: Resources; want: Resources } | null>(() =>
+    !initialTarget && firstRec
+      ? { targetId: firstRec.targetId, give: { ...zero(), ...firstRec.give }, want: { ...zero(), ...firstRec.want } }
+      : null,
+  );
+  const [mode, setMode] = useState<'simple' | 'manual'>(!initialTarget && firstRec ? 'simple' : 'manual');
 
-  const setTerms = (g: Partial<Resources>, w: Partial<Resources>, id?: string) => {
-    setGive({ ...zero(), ...g });
-    setWant({ ...zero(), ...w });
-    if (id) setTargetId(id);
+  const target = game.players.find((p) => p.id === targetId) ?? others[0];
+  const simpleTarget = simple ? game.players.find((p) => p.id === simple.targetId) ?? null : null;
+
+  const pickRec = (r: { targetId: string; give: Partial<Resources>; want: Partial<Resources> }) => {
+    sfx.tap();
+    setSimple({ targetId: r.targetId, give: { ...zero(), ...r.give }, want: { ...zero(), ...r.want } });
+    setTargetId(r.targetId);
+    setMode('simple');
+  };
+
+  const toManual = () => {
+    sfx.tap();
+    if (simple) {
+      setGive({ ...zero(), ...simple.give });
+      setWant({ ...zero(), ...simple.want });
+      setTargetId(simple.targetId);
+    }
+    setMode('manual');
+  };
+
+  const submitSimple = () => {
+    if (!simple) return;
+    onAction({ type: 'tradeOffer', target: simple.targetId, give: simple.give, want: simple.want });
   };
 
   const submitDeal = () => {
@@ -139,6 +181,17 @@ export function TradeSheet({
     if (next === 'buy') setSells(zero());
     else setBuys(zero());
   };
+
+  /* 간편 화면 — 거래 후 내 자원 변화와 최초 교역 별 여부 */
+  const sdDeltas = simple
+    ? ORDER.filter((k) => (simple.give[k] ?? 0) > 0 || (simple.want[k] ?? 0) > 0).map((k) => {
+        const g = simple.give[k] ?? 0;
+        const w = simple.want[k] ?? 0;
+        return { k, before: me.res[k], after: me.res[k] - g + w, diff: w - g };
+      })
+    : [];
+  const sdPartner = simple ? me.partners.includes(simple.targetId) : false;
+  const sdPartnerFull = me.partners.length >= RULES.stars.maxPartners;
 
   return (
     <Modal onClose={onClose} title="무역" center={false}>
@@ -177,10 +230,7 @@ export function TradeSheet({
                     key={r.targetId}
                     type="button"
                     className="rec-card"
-                    onClick={() => {
-                      sfx.tap();
-                      setTerms(r.give, r.want, o.id);
-                    }}
+                    onClick={() => pickRec(r)}
                   >
                     <span className="rec-flag">{country(o.country).flag}</span>
                     <span className="rec-main">
@@ -189,15 +239,76 @@ export function TradeSheet({
                       </b>
                       <em>{r.reason}</em>
                     </span>
-                    <span className="rec-go">조건 채우기</span>
+                    <span className="rec-go">{simple?.targetId === r.targetId ? '선택됨' : '조건 채우기'}</span>
                   </button>
                 );
               })}
             </div>
           )}
 
-          <div className="field">
-            <label>상대 국가 · 원하는 자원 / 내놓을 수 있는 자원</label>
+          {mode === 'simple' && simple && simpleTarget ? (
+            <>
+              <div className="sd-card">
+                <div className="sd-target">
+                  <span>{country(simpleTarget.country).flag}</span>
+                  <b>{country(simpleTarget.country).short}</b>
+                  <span>{gwa(country(simpleTarget.country).short)}의 교환</span>
+                  {sdPartner ? (
+                    <span className="sd-tag">이미 교역한 나라</span>
+                  ) : sdPartnerFull ? (
+                    <span className="sd-tag">신규 교역 별 소진</span>
+                  ) : (
+                    <span className="sd-star">⭐+2 최초 교역</span>
+                  )}
+                </div>
+                <div className="sd-terms">
+                  <div className="sd-col give">
+                    <span>내가 주는 자원</span>
+                    <b>{resToText(simple.give)}</b>
+                  </div>
+                  <em>↔</em>
+                  <div className="sd-col want">
+                    <span>내가 받는 자원</span>
+                    <b>{resToText(simple.want)}</b>
+                  </div>
+                </div>
+                <div className="sd-deltas">
+                  {sdDeltas.map((d) => (
+                    <span key={d.k} className={`sd-delta ${d.diff > 0 ? 'up' : d.diff < 0 ? 'down' : ''}`}>
+                      {RESOURCE_LABEL[d.k].icon} {d.before} → {d.after}
+                      <i>
+                        ({d.diff > 0 ? '+' : ''}
+                        {d.diff})
+                      </i>
+                    </span>
+                  ))}
+                </div>
+                <p className="sd-note">
+                  거래 후 내 자원입니다. 제안하면 상대에게 그 자리에서 협상 창이 뜨고, 수락·거절·역제안(1회)으로 끝납니다. 제안은
+                  성공 여부와 무관하게 1턴을 씁니다.
+                </p>
+              </div>
+
+              <p className="hint-line">{tradeHint(game, me, simple.give, simple.want)}</p>
+              <div className="sheet-cta is-row">
+                <button type="button" className="btn btn-ghost" onClick={toManual}>
+                  직접 조절
+                </button>
+                <button type="button" className="btn btn-primary" disabled={!myTurn} onClick={submitSimple}>
+                  무역 제안 (턴 소모)
+                </button>
+              </div>
+              {!myTurn && <p className="tiny-note">제안은 내 차례에만 할 수 있습니다. 받은 협상은 즉시 창에서 응답합니다(턴 무료).</p>}
+            </>
+          ) : (
+            <>
+              {simple && (
+                <button type="button" className="btn btn-quiet small sd-switch" onClick={() => setMode('simple')}>
+                  ⚡ 추천 조건 한눈에 보기
+                </button>
+              )}
+              <div className="field">
+                <label>상대 국가 · 원하는 자원 / 내놓을 수 있는 자원</label>
             <div className="rival-row">
               {others.map((o) => {
                 const rel = relationship(game, me.id, o.id);
@@ -279,7 +390,9 @@ export function TradeSheet({
               무역 제안 (턴 소모)
             </button>
           </div>
-          {!myTurn && <p className="tiny-note">제안은 내 차례에만 할 수 있습니다. 받은 협상은 즉시 창에서 응답합니다(턴 무료).</p>}
+              {!myTurn && <p className="tiny-note">제안은 내 차례에만 할 수 있습니다. 받은 협상은 즉시 창에서 응답합니다(턴 무료).</p>}
+            </>
+          )}
         </>
       ) : (
         <>
@@ -609,11 +722,11 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
   const ally = me.allyId ? game.players.find((p) => p.id === me.allyId) ?? null : null;
 
   return (
-    <Modal onClose={onClose} title="동맹·배신" center={false}>
+    <Modal onClose={onClose} title="외교" center={false}>
       <div className="sheet-grip" />
       <div className="sheet-head">
         <div>
-          <h3>🌐 동맹 · 배신</h3>
+          <h3>🌐 외교 — 동맹 · 배신</h3>
           <p>
             동시에 1개국, 배신·해제 전까지 영구. 체결 즉시 서로 특화 +{RULES.alliance.productionBonus}(자금 특화는 +
             {RULES.alliance.moneyBonus}), 첫 동맹은 양국 ⭐+{RULES.alliance.firstStar}.
@@ -744,16 +857,21 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
             const rel = relationship(game, me.id, o.id);
             const taken = !!o.allyId;
             const blocked = game.relations[`${[me.id, o.id].sort().join('|')}`]?.noAllyUntil ?? 0;
+            const sp = country(o.country).specialty;
+            const bonus = allianceBonusFor(sp);
             return (
               <div key={o.id} className={`target-card ${taken ? 'is-off' : ''}`}>
                 <span className="tc-flag">{country(o.country).flag}</span>
                 <span className="tc-main">
                   <b>{country(o.country).name}</b>
                   <em>
-                    {REL_ICON[rel]} ⭐{o.stars} · 특화 {RESOURCE_LABEL[country(o.country).specialty].icon}
+                    {REL_ICON[rel]} ⭐{o.stars} · 특화 {RESOURCE_LABEL[sp].icon} +{bonus}
                     {taken ? ' · 다른 동맹' : ''}
                     {blocked >= game.round ? ` · R${blocked + 1}부터 재동맹` : ''}
                   </em>
+                  <span className="tc-why">
+                    {RESOURCE_LABEL[sp].icon} +{bonus} 매 라운드 · {allyNeedReason(me, sp)}
+                  </span>
                 </span>
                 <button
                   type="button"

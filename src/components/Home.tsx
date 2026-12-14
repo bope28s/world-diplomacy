@@ -16,6 +16,14 @@ interface Props {
   onToggleMute: () => void;
 }
 
+/** 특화 자원별 4그룹 — 💰 자금 · 🌾 식량 · ⚡ 에너지 · 🔬 기술 */
+const SPECIALTY_GROUPS = (['money', 'food', 'energy', 'tech'] as const).map((key) => ({
+  key,
+  icon: RESOURCE_LABEL[key].icon,
+  label: RESOURCE_LABEL[key].name,
+  ids: DEFAULT_POOL.filter((id) => COUNTRIES[id].specialty === key),
+}));
+
 function pickRivals(mine: CountryId, count = MATCH_SIZE - 1): CountryId[] {
   const rest = DEFAULT_POOL.filter((c) => c !== mine);
   for (let i = rest.length - 1; i > 0; i -= 1) {
@@ -81,33 +89,45 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
       <section>
         <div className="section-head">
           <h2>내 나라 선택</h2>
-          <span className="hint">후보 {DEFAULT_POOL.length}개국 · 고유 능력 1개</span>
+          <span className="hint">특화 자원 4그룹 · 후보 {DEFAULT_POOL.length}개국</span>
         </div>
-        <div className="country-grid">
-          {DEFAULT_POOL.map((id) => {
-            const c = COUNTRIES[id];
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`country-card ${selected === id ? 'is-selected' : ''}`}
-                style={{ ['--cc' as string]: c.color }}
-                onClick={() => chooseMine(id)}
-              >
-                <span className="cc-check">{selected === id ? '✓' : ''}</span>
-                <span className="cc-top">
-                  <span className="cc-flag">{c.flag}</span>
-                  <span className="cc-name">{c.short}</span>
-                </span>
-                <span className="cc-ability">{c.ability}</span>
-                <span className="cc-produce">
-                  {(['money', 'food', 'energy', 'tech'] as const)
-                    .map((k) => `${RESOURCE_LABEL[k].icon}${c.produce[k]}`)
-                    .join(' ')}
-                </span>
-              </button>
-            );
-          })}
+        <div className="country-groups">
+          {SPECIALTY_GROUPS.map((g) => (
+            <div key={g.key} className="cg">
+              <div className="cg-head">
+                <b>
+                  {g.icon} {g.label}
+                </b>
+                <em>{g.ids.length}개국</em>
+              </div>
+              <div className="country-grid">
+                {g.ids.map((id) => {
+                  const c = COUNTRIES[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`country-card ${selected === id ? 'is-selected' : ''}`}
+                      style={{ ['--cc' as string]: c.color }}
+                      onClick={() => chooseMine(id)}
+                    >
+                      <span className="cc-check">{selected === id ? '✓' : ''}</span>
+                      <span className="cc-top">
+                        <span className="cc-flag">{c.flag}</span>
+                        <span className="cc-name">{c.short}</span>
+                      </span>
+                      <span className="cc-ability">{c.ability}</span>
+                      <span className="cc-produce">
+                        {(['money', 'food', 'energy', 'tech'] as const)
+                          .map((k) => `${RESOURCE_LABEL[k].icon}${c.produce[k]}`)
+                          .join(' ')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
         <p className="tiny-note">
           {def.flag} {def.name} — {def.abilityDetail}
@@ -196,6 +216,21 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
         </div>
       </section>
 
+      <div className="home-foot">
+        <span>
+          {RULES.maxRounds}라운드 · 1턴 1행동 · ⭐{RULES.targetStars} 승리
+        </span>
+        <div style={{ display: 'flex', gap: 4 }}>
+          <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
+            {muted ? '🔇' : '🔊'}
+          </button>
+          <button type="button" className="btn-quiet" onClick={() => setHelp(true)}>
+            규칙
+          </button>
+        </div>
+      </div>
+
+      {/* 하단 불투명 도크 — 스크롤되는 카드·안내 문구가 시작 버튼 뒤로 비치지 않는다 */}
       <div className="home-cta">
         {hasSave && onResume && mode === 'ai' && (
           <button type="button" className="btn btn-ghost btn-block" style={{ marginBottom: 8 }} onClick={onResume}>
@@ -213,20 +248,6 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
         >
           {mode === 'online' ? '🌐 온라인 대전 시작' : `${def.flag} ${def.name}(으)로 시작`}
         </button>
-      </div>
-
-      <div className="home-foot">
-        <span>
-          {RULES.maxRounds}라운드 · 1턴 1행동 · ⭐{RULES.targetStars} 승리 · {DEFAULT_POOL.length}개국 중 {MATCH_SIZE}개국
-        </span>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
-            {muted ? '🔇' : '🔊'}
-          </button>
-          <button type="button" className="btn-quiet" onClick={() => setHelp(true)}>
-            규칙
-          </button>
-        </div>
       </div>
 
       {help && (

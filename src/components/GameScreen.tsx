@@ -36,6 +36,13 @@ type Sheet = null | 'trade' | 'dev' | 'bid' | 'alliance' | 'news' | 'star' | 'me
 
 const RES_ORDER = ['money', 'food', 'energy', 'tech'] as const;
 
+/** 받침 유무에 따라 '과/와'를 고른다 (남아공과 / 호주와) */
+function gwa(word: string): string {
+  const code = word.charCodeAt(word.length - 1);
+  if (code < 0xac00 || code > 0xd7a3) return '와';
+  return (code - 0xac00) % 28 === 0 ? '와' : '과';
+}
+
 export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online }: Props) {
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -150,6 +157,23 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const active = game.players.find((p) => p.id === game.activeId);
   const up = upkeepGap(game, me);
   const upkeepNeed = upkeepForRound(game.round);
+  // 발전 버튼 — 자원 부족을 구체적으로 (💰3 ⚡1 부족), 최고 단계는 '발전 완료'
+  const devNeed = devCost(game, me);
+  const devMaxed = me.dev >= RULES.dev.max;
+  const devLack = [
+    devNeed.money > me.res.money ? `💰${devNeed.money - me.res.money}` : '',
+    devNeed.energy > me.res.energy ? `⚡${devNeed.energy - me.res.energy}` : '',
+    devNeed.tech > me.res.tech ? `🔬${devNeed.tech - me.res.tech}` : '',
+  ].filter(Boolean);
+  const allyP = me.allyId ? game.players.find((p) => p.id === me.allyId) ?? null : null;
+  // 자원 바 — 이번 라운드 유지비를 내고 나면 1개 이하로 남는 칸은 '유지비 주의'
+  // (정확히 맞아 0개가 남는 경우도 경고, 이미 모자란 칸은 기존 빨강 '−n' 표시)
+  const upkeepWatch = (k: 'money' | 'food' | 'energy' | 'tech'): number | null => {
+    const need = k === 'food' ? upkeepNeed.food : k === 'money' ? upkeepNeed.money : 0;
+    if (!need) return null;
+    const left = me.res[k] - need;
+    return left >= 0 && left <= 1 ? left : null;
+  };
   // 즉시 협상 — 내게 온 창인지, 남의 응답을 기다리는 중인지
   const deal = game.pendingDeal;
   const dealForMe = !!deal && deal.toId === game.myId;
@@ -258,7 +282,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <span className="bc-n">{i === 0 ? '👑' : i + 1}</span>
               <span className="bc-flag">{d.flag}</span>
               <span className="bc-main2">
-                <b>{d.short}</b>
+                <b>
+                  <i className="bc-spec" aria-hidden>
+                    {RESOURCE_LABEL[d.specialty].icon}
+                  </i>
+                  {d.short}
+                </b>
                 <span>
                   ★{p.stars} · Lv{p.dev}
                   {p.allyId ? ' ·🤝' : ''}
@@ -315,21 +344,32 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       )}
 
       <div className="bd-res">
-        {RES_ORDER.map((k) => (
-          <button
-            type="button"
-            key={k}
-            className={`brs ${k === 'food' && up.food > 0 ? 'is-short' : ''} ${k === 'money' && up.money > 0 ? 'is-short' : ''} ${k === 'money' ? 'is-money' : ''}`}
-            onClick={() => openCountry(game.myId)}
-            aria-label={`${RESOURCE_LABEL[k].name} ${me.res[k]} — 보유 내역 보기`}
-          >
-            <span>{RESOURCE_LABEL[k].icon}</span>
-            <b>{me.res[k]}</b>
-            {prod && <i className="lock">+{prod[k]}</i>}
-            {k === 'food' && up.food > 0 && <em className="short">−{up.food}</em>}
-            {k === 'money' && up.money > 0 && <em className="short">−{up.money}</em>}
-          </button>
-        ))}
+        {RES_ORDER.map((k) => {
+          const watch = upkeepWatch(k);
+          const need = k === 'food' ? upkeepNeed.food : k === 'money' ? upkeepNeed.money : 0;
+          const short = k === 'food' ? up.food > 0 : k === 'money' ? up.money > 0 : false;
+          return (
+            <button
+              type="button"
+              key={k}
+              className={`brs ${short ? 'is-short' : ''} ${!short && watch !== null ? 'is-upkeep' : ''} ${k === 'money' ? 'is-money' : ''}`}
+              onClick={() => openCountry(game.myId)}
+              title={
+                !short && watch !== null
+                  ? `유지비 주의 — 이번 라운드 🌾${upkeepNeed.food}${upkeepNeed.money ? ` 💰${upkeepNeed.money}` : ''}를 내면 ${RESOURCE_LABEL[k].name} ${watch}개만 남습니다`
+                  : undefined
+              }
+              aria-label={`${RESOURCE_LABEL[k].name} ${me.res[k]}${!short && watch !== null ? ' — 유지비 주의' : ''} — 보유 내역 보기`}
+            >
+              <span>{RESOURCE_LABEL[k].icon}</span>
+              <b>{me.res[k]}</b>
+              {prod && <i className="lock">+{prod[k]}</i>}
+              {k === 'food' && up.food > 0 && <em className="short">−{up.food}</em>}
+              {k === 'money' && up.money > 0 && <em className="short">−{up.money}</em>}
+              {!short && watch !== null && need > 0 && <i className="upw">주의</i>}
+            </button>
+          );
+        })}
         <button type="button" className="brs-dev" onClick={() => setSheet('dev')} aria-label="국가 발전 시트 열기">
           <span>🏭</span>
           <b>Lv{me.dev}</b>
@@ -411,13 +451,19 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <button
             type="button"
             className="bact act-dev"
-            disabled={!canAct || me.dev >= RULES.dev.max || devCost(game, me).money > me.res.money || devCost(game, me).energy > me.res.energy || devCost(game, me).tech > me.res.tech}
+            disabled={!canAct || devMaxed || devLack.length > 0}
             onClick={() => setSheet('dev')}
           >
             <span className="bact-ico">🏭</span>
             <span className="bact-tx">
               <b>발전</b>
-              <em>{me.dev >= RULES.dev.max ? 'Lv.5 MAX' : `★+${devStarReward(me.dev + 1)} · Lv${me.dev + 1}`}</em>
+              <em className={devMaxed ? 'is-done' : devLack.length ? 'is-lack' : ''}>
+                {devMaxed
+                  ? '발전 완료'
+                  : devLack.length
+                    ? `${devLack.join(' ')} 부족`
+                    : `★+${devStarReward(me.dev + 1)} · Lv${me.dev + 1}`}
+              </em>
             </span>
           </button>
           <button type="button" className="bact act-trade" disabled={!canAct} onClick={() => openTrade()}>
@@ -431,21 +477,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <span className="bact-ico">🏆</span>
             <span className="bact-tx">
               <b>입찰</b>
-              <em>{openBid ? (iBid ? '입찰 완료' : `★+${c.reward}`) : showBidBanner && nextBid ? `R${nextBid} 예고` : 'R3·6·9'}</em>
+              <em className={iBid ? 'is-done' : ''}>
+                {openBid ? (iBid ? '🔒 제출 완료' : `★+${c.reward}`) : showBidBanner && nextBid ? `R${nextBid} 예고` : 'R3·6·9'}
+              </em>
             </span>
           </button>
           <button type="button" className="bact act-ally" disabled={!canAct} onClick={() => setSheet('alliance')}>
             <span className="bact-ico">🌐</span>
             <span className="bact-tx">
-              <b>동맹·배신</b>
-              <em>
+              <b>외교</b>
+              <em className={me.retaliationChoice ? 'is-warn' : ''}>
                 {me.retaliationChoice
-                  ? '⚔️ 보복 기회'
-                  : me.allyId
-                    ? '동맹 유지'
-                    : me.betrayCount > 0
-                      ? `배신 ${me.betrayCount}회`
-                      : '영구 동맹'}
+                  ? '⚔️ 보복 가능'
+                  : allyP
+                    ? `${country(allyP.country).flag} ${country(allyP.country).short}${gwa(country(allyP.country).short)} 동맹 중`
+                    : '동맹 체결'}
               </em>
             </span>
           </button>
