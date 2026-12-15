@@ -2381,7 +2381,7 @@ export function advisorTip(state: GameState, me: Player): string {
   if ((me.retaliationChoices ?? []).length) return '⚔️ 배신당했습니다 — 내 차례에 1턴을 써서 보복(특화 −2·2라운드 외교 고립)할 수 있습니다.';
   const up = upkeepGap(state, me);
   if (up.any) {
-    const need = upkeepForRound(state.round);
+    const need = upkeepFor(state, me);
     const lack = up.short.map((k) => `${RES_ICON[k]} ${up[k]} 부족`).join(' · ');
     const tip =
       up.money > 0 && up.food === 0 ? '남는 자원을 시장에 팔아 자금을 만들거나 무역으로 자금을 받으세요.' : '시장 매수·무역·원조로 채우세요.';
@@ -2437,7 +2437,7 @@ export function partnerNeed(state: GameState, target: Player, k: ResourceKey): N
     if (k === 'tech' && target.res.tech < c.tech) return 'high';
   }
   if (bidOpen(state) && state.contract.resource === k && !state.contract.submitted.includes(target.id)) return 'high';
-  if (k === 'money') return target.res.money <= 6 + upkeepForRound(state.round).money ? 'mid' : 'low';
+  if (k === 'money') return target.res.money <= 6 + upkeepFor(state, target).money ? 'mid' : 'low';
   return target.res[k] <= 3 ? 'mid' : 'low';
 }
 
