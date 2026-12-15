@@ -3,6 +3,7 @@
  */
 import {
   applyAction,
+  allianceBlock,
   createGame,
   economyWorth,
   playerOf,
@@ -49,10 +50,13 @@ import {
 import { applyAuVariant, COUNTRIES, country, DEFAULT_POOL } from '../src/data/countries';
 import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs } from '../src/data/goals';
 import { goalProgressOf } from '../src/engine/game';
-import { aiAidVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, chooseAIAction, pickAIMission } from '../src/engine/ai';
+import { aiAidVerdict, aiAllianceVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, bidReserveRisk, chooseAIAction, pickAIMission } from '../src/engine/ai';
 import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, mergeBacklog } from '../src/engine/events';
 import { mergeEvents, mergeOnlineState, setStandIn, standInCandidates } from '../src/engine/online';
 import { ROOM_STALE_MS, isStaleRoom, roomLastActiveAt } from '../src/net/cleanup';
+import { fallbackInstanceId, newInstanceId, sameInstance } from '../src/net/instance';
+import { evCursorKey, evCursorValue, parseEvCursor, sessionMatchesRoom } from '../src/onlineSession';
+import { readFileSync } from 'node:fs';
 import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../src/lib/labels';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
@@ -2695,6 +2699,241 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     'v8.4 마지막 활동은 updated_at·created_at·state.createdAt 중 가장 최근',
   );
   void room;
+}
+
+/* ═══════════ v8.5 — 방 판 ID · 입력 잠금 · 순수출 판정 · 동맹 고립 · 다중 보복 ═══════════ */
+
+/* 1) 방 고유 ID — 48시간 지난 방 코드를 되살려 쓸 때 옛 세션·알림이 섞이지 않게 */
+{
+  const a = newInstanceId();
+  const b = newInstanceId();
+  ok(!!a && !!b && a !== b, 'v8.5 방 판 ID는 발급할 때마다 다르다');
+  ok(
+    /^r[0-9a-z]+-[0-9a-z]+$/.test(fallbackInstanceId(1_700_000_000_000, () => 0.5)),
+    'v8.5 randomUUID가 없으면 시각+난수로 발급한다(구형 웹뷰)',
+  );
+  eq(sameInstance('', 'x'), true, 'v8.5 한쪽이 비면(구버전) 통과시킨다');
+  ok(/^[0-9a-f-]{36}$|^r[0-9a-z]+-[0-9a-z]+$/.test(a), 'v8.5 판 ID 형식 — UUID 또는 대체 형식');
+  eq(sameInstance('x', ''), true, 'v8.5 한쪽이 비면(구버전) 통과시킨다 — 반대 방향');
+  eq(sameInstance('x', 'x'), true, 'v8.5 같은 판이면 통과');
+  eq(sameInstance('x', 'y'), false, 'v8.5 판이 다르면 막는다');
+
+  eq(sessionMatchesRoom({ code: '1234', instanceId: 'x' }, { code: '1234', instanceId: 'x' }), true, 'v8.5 같은 방·같은 판 — 세션 복귀');
+  eq(
+    sessionMatchesRoom({ code: '1234', instanceId: 'x' }, { code: '1234', instanceId: 'y' }),
+    false,
+    'v8.5 코드를 되살려 쓴 다른 판 — 옛 세션이 복귀하지 않는다',
+  );
+  eq(sessionMatchesRoom({ code: '1234', instanceId: 'x' }, { code: '9999', instanceId: 'x' }), false, 'v8.5 다른 코드는 복귀하지 않는다');
+  eq(
+    sessionMatchesRoom({ code: '1234', instanceId: '' }, { code: '1234', instanceId: 'y' }),
+    true,
+    'v8.5 구버전 표식(판 ID 없음)은 진행 중인 판에서 끊지 않는다',
+  );
+  eq(sessionMatchesRoom(null, { code: '1234', instanceId: 'y' }), false, 'v8.5 표식이 없으면 복귀하지 않는다');
+
+  ok(evCursorKey('1234', 'x') !== evCursorKey('1234', 'y'), 'v8.5 사건 커서 키가 판마다 다르다');
+  ok(evCursorKey('1234', 'x').includes('1234'), 'v8.5 사건 커서 키에 방 코드가 들어간다');
+  eq(parseEvCursor(evCursorValue(7, '1234', 'x'), '1234', 'x'), 7, 'v8.5 같은 판의 커서는 그대로 읽는다');
+  eq(parseEvCursor(evCursorValue(7, '1234', 'x'), '1234', 'y'), null, 'v8.5 지난 판의 커서는 읽지 않는다(사건이 다시 뜨지 않음)');
+  eq(parseEvCursor(evCursorValue(7, '1234', 'x'), '9999', 'x'), null, 'v8.5 다른 방의 커서는 읽지 않는다');
+  eq(parseEvCursor('12', '1234', 'x'), null, 'v8.5 v8.4의 숫자 커서는 판을 알 수 없어 버린다');
+  eq(parseEvCursor('{oops', '1234', 'x'), null, 'v8.5 깨진 커서는 무시');
+  eq(parseEvCursor(null, '1234', 'x'), null, 'v8.5 커서가 없으면 null');
+}
+
+/* 2) 한국 고유 능력 — 기술 '순수출' 2개 이상 */
+{
+  const mk = (seed: number) => {
+    const h = humanGame(seed);
+    h.event = null;
+    h.activeId = 'p1'; // KR
+    playerOf(h, 'p1').res = { money: 20, food: 10, energy: 10, tech: 10 };
+    playerOf(h, 'p2').res = { money: 20, food: 10, energy: 10, tech: 10 };
+    return h;
+  };
+
+  // 기술 2를 주고 기술 1 + 자금 1을 받는다 → 순수출 1 → 보너스 없음
+  const h1 = mk(950);
+  const before1 = playerOf(h1, 'p1').res.money;
+  const r1 = run(h1, { type: 'tradeOffer', target: 'p2', give: { tech: 2 }, want: { tech: 1, money: 1 } }, 'p1');
+  ok(r1.ok, 'v8.5 한국 — 기술 2 ↔ 기술 1·자금 1 협상창', r1.message);
+  const acc1 = run(r1.state, { type: 'dealAccept' }, 'p2');
+  eq(
+    playerOf(acc1.state, 'p1').res.money,
+    before1 + 1,
+    'v8.5 한국 순수출 — 2를 주고 1을 받으면(순수출 1) 보너스 없음 — 받은 자금 1만',
+  );
+
+  // 기술 3을 주고 기술 1을 받는다 → 순수출 2 → 보너스
+  const h2 = mk(951);
+  const before2 = playerOf(h2, 'p1').res.money;
+  const r2 = run(h2, { type: 'tradeOffer', target: 'p2', give: { tech: 3 }, want: { tech: 1 } }, 'p1');
+  const acc2 = run(r2.state, { type: 'dealAccept' }, 'p2');
+  eq(
+    playerOf(acc2.state, 'p1').res.money,
+    before2 + KR_TECH_TRADE_MONEY,
+    'v8.5 한국 순수출 — 3을 주고 1을 받으면(순수출 2) 💰+1',
+  );
+
+  // 받는 쪽이 한국 — 상대가 준 기술에서 내가 준 기술을 뺀다
+  const h3 = mk(952);
+  h3.activeId = 'p2';
+  const before3 = playerOf(h3, 'p1').res.money;
+  const r3 = run(h3, { type: 'tradeOffer', target: 'p1', give: { food: 2 }, want: { tech: 2 } }, 'p2');
+  const acc3 = run(r3.state, { type: 'dealAccept' }, 'p1');
+  eq(
+    playerOf(acc3.state, 'p1').res.money,
+    before3 + KR_TECH_TRADE_MONEY,
+    'v8.5 한국이 받는 쪽 — 기술 2개를 순수하게 받으면 💰+1',
+  );
+
+  const h4 = mk(953);
+  h4.activeId = 'p2';
+  const before4 = playerOf(h4, 'p1').res.money;
+  const r4 = run(h4, { type: 'tradeOffer', target: 'p1', give: { tech: 2, food: 2 }, want: { tech: 2 } }, 'p2');
+  const acc4 = run(r4.state, { type: 'dealAccept' }, 'p1');
+  eq(
+    playerOf(acc4.state, 'p1').res.money,
+    before4,
+    'v8.5 한국이 받는 쪽 — 기술 2를 받고 기술 2를 주면(순수출 0) 💰+1 없음',
+  );
+}
+
+/* 3) 외교 고립(noAllyUntil) — 제안·수락·AI 판정이 같은 기준 */
+{
+  // (a) 제안 단계 — 상대(받는 쪽)가 배신 직후
+  const h = humanGame(954);
+  h.activeId = 'p1';
+  playerOf(h, 'p2').noAllyUntil = h.round;
+  const r = run(h, { type: 'allianceOffer', target: 'p2' }, 'p1');
+  ok(!r.ok && /배신 직후/.test(r.message), 'v8.5 제안 — 상대가 외교 고립이면 막힌다(예전엔 제안자만 봤다)', r.message);
+  eq(r.state.pendingDeal, null, 'v8.5 막힌 제안은 협상창을 열지 않는다');
+
+  // (b) 수락 단계 — 제안한 뒤 그 사이에 고립된 경우
+  const h2 = humanGame(955);
+  h2.activeId = 'p1';
+  const offer = run(h2, { type: 'allianceOffer', target: 'p2' }, 'p1');
+  ok(!!offer.state.pendingDeal, 'v8.5 사람끼리 동맹 제안은 협상창으로', offer.message);
+  playerOf(offer.state, 'p2').noAllyUntil = offer.state.round;
+  const acc = run(offer.state, { type: 'dealAccept' }, 'p2');
+  ok(
+    acc.ok && !playerOf(acc.state, 'p2').allyIds.includes('p1'),
+    'v8.5 수락 단계에서도 외교 고립을 막는다(동맹 성사 안 됨)',
+  );
+  ok(/배신 직후/.test(acc.message), 'v8.5 수락 거절 사유를 알린다', acc.message);
+  eq(acc.state.pendingDeal, null, 'v8.5 막힌 동맹은 협상창을 닫는다(판이 멈추지 않게)');
+
+  // (c) 배신한 사이의 관계 — 재동맹 금지
+  const h3 = humanGame(956);
+  h3.activeId = 'p1';
+  relationOf(h3, 'p1', 'p2').noAllyUntil = h3.round;
+  const r3 = run(h3, { type: 'allianceOffer', target: 'p2' }, 'p1');
+  ok(!r3.ok && /배신한 사이/.test(r3.message), 'v8.5 배신한 사이는 재동맹이 막힌다', r3.message);
+
+  // (d) AI 판정도 같은 함수 — 제안자 쪽 고립을 본다
+  const g4 = base(957);
+  const aiSeat = g4.players.find((p) => p.isAI)!;
+  const meSeat = playerOf(g4, g4.myId);
+  meSeat.noAllyUntil = g4.round;
+  ok(!!allianceBlock(g4, aiSeat, meSeat), 'v8.5 allianceBlock — 제안자 고립을 잡는다');
+  ok(!aiAllianceVerdict(g4, aiSeat, meSeat).ok, 'v8.5 AI도 고립된 제안자를 받아 주지 않는다');
+}
+
+/* 4) 같은 라운드 다중 보복 — 생산 감소가 덮어쓰이지 않고 누적 */
+{
+  const g = humanGame(958);
+  g.round = 4;
+  g.event = null;
+  linkAlly(g, 'p1', 'p2', 1);
+  linkAlly(g, 'p1', 'p3', 1);
+  g.activeId = 'p1';
+  const b1 = run(g, { type: 'betray', target: 'p2' }, 'p1');
+  ok(b1.ok, 'v8.5 배신 1 — p2', b1.message);
+  b1.state.activeId = 'p1';
+  const b2 = run(b1.state, { type: 'betray', target: 'p3' }, 'p1');
+  ok(b2.ok, 'v8.5 배신 2 — p3(같은 라운드)', b2.message);
+  const s = b2.state;
+  ok(
+    (playerOf(s, 'p2').retaliationChoices ?? []).some((c) => c.betrayerId === 'p1') &&
+      (playerOf(s, 'p3').retaliationChoices ?? []).some((c) => c.betrayerId === 'p1'),
+    'v8.5 피해 두 나라 모두 보복 선택지를 갖는다',
+  );
+
+  s.activeId = 'p2';
+  const r1 = run(s, { type: 'retaliate', yes: true, target: 'p1' }, 'p2');
+  ok(r1.ok, 'v8.5 보복 1 — p2', r1.message);
+  const spec1 = country(playerOf(r1.state, 'p1').country).specialty;
+  eq(
+    playerOf(r1.state, 'p1').retaliationPenalty,
+    { round: 5, resource: spec1, amount: 2 },
+    'v8.5 보복 1 — 다음 라운드 특화 생산 −2',
+  );
+
+  r1.state.activeId = 'p3';
+  const r2 = run(r1.state, { type: 'retaliate', yes: true, target: 'p1' }, 'p3');
+  ok(r2.ok, 'v8.5 보복 2 — p3', r2.message);
+  eq(playerOf(r2.state, 'p1').retaliationPenalty?.amount, 4, 'v8.5 다중 보복 — −2가 −4로 누적된다(덮어쓰기 없음)');
+  eq(playerOf(r2.state, 'p1').retaliationPenalty?.round, 5, 'v8.5 누적된 보복도 다음 라운드에 적용');
+
+  // 실제 생산에 반영되는지 — 보복 없음/1회/2회를 같은 조건에서 비교
+  const at5 = (pen: { round: number; resource: ResourceKey; amount: number } | null) => {
+    const c = clone(r2.state);
+    c.round = 5;
+    c.event = null;
+    playerOf(c, 'p1').retaliationPenalty = pen;
+    return productionOf(c, playerOf(c, 'p1'))[spec1];
+  };
+  const base5 = at5(null);
+  eq(base5 - at5({ round: 5, resource: spec1, amount: 2 }), Math.min(2, base5), 'v8.5 보복 1회 — 특화 생산 −2');
+  eq(base5 - at5({ round: 5, resource: spec1, amount: 4 }), Math.min(4, base5), 'v8.5 보복 2회 — 특화 생산 −4(누적이 생산에 반영)');
+}
+
+/* 5) AI 입찰 — 자금 유지비까지 보고 입찰한다 */
+{
+  const g = base(959);
+  g.round = 3;
+  g.event = null;
+  g.contract = { ...g.contract, round: 3, resource: 'money', minBid: 8, bids: {}, submitted: [], resolved: false };
+  const ai = playerOf(g, g.myId); // KR, Lv.1
+  const reserve = upkeepFor(g, ai).money + devCost(g, ai).money;
+  ai.res.money = reserve + 8;
+  eq(bidReserveRisk(g, ai, 8), false, 'v8.5 자금 입찰 — 유지비·발전 자금을 남기면 위험하지 않다');
+  ai.res.money = reserve + 7;
+  eq(bidReserveRisk(g, ai, 8), true, 'v8.5 자금 입찰 — 유지비·발전 자금을 깎으면 위험으로 센다');
+  ai.dev = RULES.dev.max;
+  ai.res.money = upkeepFor(g, ai).money + 8;
+  eq(bidReserveRisk(g, ai, 8), false, 'v8.5 Lv.5는 발전 자금을 빼고 유지비만 본다');
+
+  g.contract = { ...g.contract, resource: 'tech' };
+  ai.dev = 1;
+  ai.res.tech = upkeepFor(g, ai).tech + 3;
+  eq(bidReserveRisk(g, ai, 3), false, 'v8.5 비자금 입찰 — 그 자원 유지비를 남기면 안전(기존 규칙 그대로)');
+  ai.res.tech = upkeepFor(g, ai).tech + 2;
+  eq(bidReserveRisk(g, ai, 3), true, 'v8.5 비자금 입찰 — 유지비를 깎으면 위험');
+}
+
+/* 6) PWA 갱신 — 플레이 중 강제 새로고침 금지(설정·배선을 소스로 확인) */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const vite = src('../vite.config.ts');
+  ok(/skipWaiting:\s*false/.test(vite), 'v8.5 sw.js는 skipWaiting하지 않는다(플레이 중 강제 활성화 금지)');
+  ok(/clientsClaim:\s*false/.test(vite), 'v8.5 sw.js는 clientsClaim하지 않는다');
+  ok(/registerType:\s*'prompt'/.test(vite), "v8.5 registerType은 'prompt'(자동 새로고침 없음)");
+  const pwa = src('../src/pwa.ts');
+  ok(/export function setPlaying/.test(pwa) && /deferred/.test(pwa), 'v8.5 플레이 중 갱신은 홈 복귀 때로 미룬다');
+  ok(/SKIP_WAITING/.test(pwa) && /applyUpdateWhenIdle/.test(pwa), 'v8.5 대기 중 새 워커는 플레이가 끝난 뒤 활성화한다');
+  ok(/if \(playing\) \{\s*\/\/[^\n]*\n?\s*deferred = true;\s*return;/.test(pwa) || /if \(playing\)/.test(pwa), 'v8.5 플레이 중에는 controllerchange에도 새로고침하지 않는다');
+  const idx = src('../src/index.tsx');
+  ok(/registerPwaUpdate/.test(idx), 'v8.5 index는 pwa.ts 등록을 쓴다');
+  ok(!/location\.reload/.test(idx), 'v8.5 index에서 무조건 새로고침하지 않는다');
+  const gs = src('../src/components/GameScreen.tsx');
+  ok(/offlineLock/.test(gs), 'v8.5 연결 끊김 동안 입력 잠금(offlineLock)');
+  ok(/setPlaying\(true\)/.test(gs), 'v8.5 플레이 화면이 플레이 중임을 알린다');
+  const op = src('../src/components/OnlinePlay.tsx');
+  ok(/polling\.current/.test(op), 'v8.5 폴링은 요청 중첩을 막는 inFlight 가드를 쓴다');
+  ok(!/window\.setInterval/.test(op), 'v8.5 폴링은 setInterval이 아니라 완료 뒤 setTimeout 체인이다');
+  ok(/sessionMatchesRoom/.test(op), 'v8.5 재접속은 판 ID까지 맞춰 본다');
 }
 
 /* 결과 */

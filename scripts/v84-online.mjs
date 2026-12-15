@@ -105,6 +105,25 @@ for (const [p, label] of [
 await wait(2600);
 check('두 기기 보드 진입', (await A.locator('.bd').count()) === 1 && (await B.locator('.bd').count()) === 1);
 
+/* ── v8.5 ① 방 판 ID(instanceId) — 세션이 판을 구분하는 근거 ── */
+{
+  const row = await fetchRow(code);
+  const inst = row?.state?.instanceId;
+  check('v8.5 방에 고유 판 ID 발급', typeof inst === 'string' && inst.length >= 8, String(inst ?? '').slice(0, 24));
+  const sess = await A.evaluate(() => {
+    try {
+      return JSON.parse(localStorage.getItem('wd.online') || 'null');
+    } catch {
+      return null;
+    }
+  });
+  check(
+    'v8.5 재접속 표식에 판 ID를 함께 남긴다',
+    !!sess && sess.code === code && sess.instanceId === inst,
+    JSON.stringify({ code: sess?.code, instanceId: sess?.instanceId }).slice(0, 90),
+  );
+}
+
 /** 어떤 팝업이 떠 있어도 진행을 막지 않게 정리 */
 const tidy = async (p) => {
   if (!(await p.locator('.overlay').count())) return false;
@@ -201,9 +220,15 @@ console.log('[play] R' + (row0?.state?.game?.round ?? '?'), p0.map((x) => `${x.c
 
 /* ── ① 연결 끊김 배너 ── */
 offlinePhase = true;
+const lockBefore = await B.evaluate(() => ({
+  pass: !!document.querySelector('.bt-pass'),
+  dev: document.querySelector('.bact.act-dev')?.disabled ?? null,
+}));
 await B.context().setOffline(true);
 let offSeen = false;
-for (let i = 0; i < 14; i += 1) {
+// v8.5 — 요청은 응답 없는 채로 매달리므로 폴링이 3.5초에 한 번씩 실패로 결론낸다(3회면 ~15초).
+//        브라우저 캐시가 잠시 응답을 내주는 경우까지 감안해 넉넉히 기다린다.
+for (let i = 0; i < 40; i += 1) {
   await wait(1000);
   if (await B.locator('.net-alert.is-offline').count()) {
     offSeen = true;
@@ -214,10 +239,25 @@ const offText = offSeen ? ((await B.locator('.net-alert.is-offline').first().tex
 await B.screenshot({ path: `${OUT}/${LABEL}-offline-b.png` });
 check('① 폴링 3회 실패 → 연결 끊김 배너', offSeen && /연결이 끊겼습니다/.test(offText), offText.replace(/\s+/g, ' ').slice(0, 40));
 
+/* v8.5 — 끊긴 동안는 버튼 입력 잠금: 서버에 못 쓸 행동이 기기에만 쌓이지 않는다 */
+{
+  const lockAfter = await B.evaluate(() => ({
+    pass: !!document.querySelector('.bt-pass'),
+    actions: [...document.querySelectorAll('.bact')].map((b) => !!b.disabled),
+    banner: (document.querySelector('.net-alert.is-offline')?.textContent ?? '').trim(),
+  }));
+  check(
+    'v8.5 연결 끊김 동안 입력 잠금(패스 사라지고 행동 버튼 비활성)',
+    lockAfter.pass === false && lockAfter.actions.length >= 4 && lockAfter.actions.every(Boolean),
+    `끊기기 전 패스 ${lockBefore.pass ? '있음' : '없음'} → 잠김 뒤 ${lockAfter.pass ? '있음' : '없음'} · 버튼 ${lockAfter.actions.join(',')}`,
+  );
+  check('v8.5 배너에 입력 잠김 안내', /입력 잠김/.test(lockAfter.banner), lockAfter.banner.replace(/\s+/g, ' ').slice(0, 40));
+}
+
 await B.context().setOffline(false);
 offlinePhase = false;
 let bannerGone = false;
-for (let i = 0; i < 12; i += 1) {
+for (let i = 0; i < 24; i += 1) {
   await wait(1000);
   if ((await B.locator('.net-alert.is-offline').count()) === 0) {
     bannerGone = true;
@@ -225,6 +265,36 @@ for (let i = 0; i < 12; i += 1) {
   }
 }
 check('① 다시 연결되면 배너가 내려간다', bannerGone);
+
+/* ── v8.5 ② 폴링 비중첩 — 느린 연결에서도 요청이 겹치지 않는다 ── */
+{
+  let inflight = 0;
+  let maxIn = 0;
+  let total = 0;
+  let delayed = false;
+  await B.route('**/diplomacy_rooms**', async (route) => {
+    if (route.request().method() !== 'GET' || !delayed) return route.continue();
+    total += 1;
+    inflight += 1;
+    maxIn = Math.max(maxIn, inflight);
+    try {
+      await wait(2600);
+    } finally {
+      inflight -= 1;
+    }
+    await route.continue().catch(() => {});
+  });
+  delayed = true;
+  await wait(11000);
+  delayed = false;
+  await B.unroute('**/diplomacy_rooms**').catch(() => {});
+  check(
+    'v8.5 폴링 중첩 없음(응답 2.6초 지연에도 동시 요청 1개)',
+    maxIn === 1 && total >= 2,
+    `동시 최대 ${maxIn}개 · 총 ${total}회`,
+  );
+  await wait(2600);
+}
 
 /* ── ② B 이탈 → 방장 AI 대행 ── */
 await B.goto('about:blank');
@@ -389,6 +459,14 @@ await B.screenshot({ path: `${OUT}/${LABEL}-final-b.png` });
 const uniq = [...new Set(errors)];
 check('④ 콘솔·페이지 오류 0건', uniq.length === 0, uniq.slice(0, 4).join(' | '));
 console.log(`[expected-while-offline] ${expected.length}건 (연결 끊김 구간 — 정상)`);
+
+/* ── v8.5 ⑤ 배포된 sw.js — 플레이 중 자동 새로고침 없음 ── */
+{
+  const sw = await fetch(`${URL.replace(/\/?$/, '/')}sw.js`).then((r) => r.text()).catch(() => '');
+  check('v8.5 sw.js 로드', sw.length > 1000, `${sw.length}자`);
+  check('v8.5 sw.js는 clientsClaim하지 않는다', !/clientsClaim\(\)/.test(sw));
+  check('v8.5 sw.js는 스스로 skipWaiting하지 않는다(메시지 받을 때만)', !/"use strict";\s*self\.skipWaiting\(\)/.test(sw) && /SKIP_WAITING/.test(sw));
+}
 
 const passed = results.filter((r) => r.pass).length;
 console.log(`\n[summary] ${passed}/${results.length} 통과 · room ${code} · ${LABEL}`);

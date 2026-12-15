@@ -17,7 +17,7 @@ import {
 import GameScreen from './GameScreen';
 import CountryFlag from './CountryFlag';
 import { sfx } from '../audio/sound';
-import { clearOnlineSession, loadOnlineSession, saveOnlineSession, touchOnlineSession } from '../onlineSession';
+import { clearOnlineSession, loadOnlineSession, saveOnlineSession, sessionMatchesRoom, touchOnlineSession } from '../onlineSession';
 
 /** 상태가 실제로 달라졌을 때만 리렌더한다 — 2초 폴링마다 전체 화면이 다시 그려지지 않게 */
 function sameGame(a: GameState | null, b: GameState | null): boolean {
@@ -37,6 +37,11 @@ function sameRoom(a: RoomData | null, b: RoomData): boolean {
     (a.game?.phase ?? '') === (b.game?.phase ?? '')
   );
 }
+
+/** 상태 맞추기 주기 — 이전 요청이 끝난 뒤에 다음을 건다(v8.5 중첩 방지) */
+const POLL_MS = 2000;
+/** 한 번의 폴링 요청에 주는 시간 — 넘기면 실패로 보고 끊는다(오프라인 감지를 늦추지 않게) */
+const POLL_TIMEOUT_MS = 3500;
 
 interface Props {
   onExit: () => void;
@@ -62,6 +67,8 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   /** 저장이 진행 중인 동안 행동 입력을 잠근다 — 동시 덮어쓰기 방지(v8.4) */
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  /** 폴링 요청이 진행 중인가 — 2초가 지나도 앞 요청이 안 끝났으면 다음을 겹쳐 보내지 않는다(v8.5) */
+  const polling = useRef(false);
   const pollFail = useRef(0);
   const claiming = useRef(false);
   const noticeTimer = useRef<number | null>(null);
@@ -87,7 +94,9 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       try {
         const r = await fetchRoom(saved.code);
         const mine = r?.seats.find((x) => x.id === saved.seat.id);
-        if (!r || !mine) {
+        // v8.5 — 코드가 같아도 판(instanceId)이 다르면 48시간 지난 방을 되살려 만든 다른 판이다.
+        //        옛 세션으로 남의 새 방에 들어가지 않게 표식을 지우고 홈에 남는다.
+        if (!r || !mine || !sessionMatchesRoom(saved, r)) {
           // 방이 닫혔거나 내 자리가 사라졌으면 표식을 지우고 홈에 남는다
           clearOnlineSession();
           return;
@@ -100,17 +109,58 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 실시간 구독이 늦거나 끊겨도 2초 폴링으로 상태를 맞춘다.
+  // 실시간 구독이 늦거나 끊겨도 폴링으로 상태를 맞춘다.
+  // v8.5 — setInterval 대신 '요청이 끝난 뒤 2초' 체인으로 바꿔, 느린 연결에서 요청이 겹치지 않게 한다.
   useEffect(() => {
     if (!room?.code || !seat) return;
-    const id = window.setInterval(async () => {
+    let stopped = false;
+    let timer: number | null = null;
+    const schedule = () => {
+      if (stopped) return;
+      timer = window.setTimeout(tick, POLL_MS);
+    };
+    const tick = async () => {
+      if (stopped) return;
+      if (polling.current) {
+        // 앞 요청이 아직 — 겹쳐 보내지 않고 다음 차례로 미룬다
+        schedule();
+        return;
+      }
+      polling.current = true;
+      /** 이번 시도의 결론을 냈는가(응답·실패·시간 초과 중 먼저 온 것) */
+      let settled = false;
+      /** 폴링 잠금과 다음 예약을 풀었는가 — 잠금 해제는 한 번만 */
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        polling.current = false;
+        if (!stopped) schedule();
+      };
+      const gone = () => {
+        pollFail.current += 1;
+        // v8.4 — 3회 연속이면 조용히 넘기지 않고 화면에 알린다
+        if (pollFail.current >= 3) setOffline(true);
+      };
+      // v8.5 — 응답이 오지 않는 요청(오프라인)을 붙잡고 있지 않는다.
+      //        시간이 지나면 이번 시도를 실패로 결론내고 요청을 끊어(abort) 다음 요청과 겹치지 않게 한다.
+      const ac = new AbortController();
+      const watchdog = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        gone();
+        ac.abort();
+        release();
+      }, POLL_TIMEOUT_MS);
       try {
-        const next = await fetchRoom(room.code);
+        const next = await fetchRoom(room.code, ac.signal);
+        if (settled) return; // 감시가 먼저 결론냈다 — 늦게 온 응답은 버린다
+        settled = true;
         if (!next) return;
         // 폴링이 살아났다 — 연결 배너를 내리고 아래에서 최신 상태로 맞춘다
         pollFail.current = 0;
         setOffline((prev) => (prev ? false : prev));
-        touchOnlineSession(next.code, seat);
+        touchOnlineSession(next.code, seat, next.instanceId);
         // 달라진 점이 없으면 상태를 갱신하지 않는다(불필요한 리렌더·DB 쓰기 방지)
         setRoom((prev) => (sameRoom(prev, next) ? prev : next));
         if (next.game) {
@@ -131,22 +181,31 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           claimControl(next, seat);
         }
       } catch {
-        // v8.4 — 3회 연속(6초) 실패면 조용히 넘기지 않고 화면에 알린다
-        pollFail.current += 1;
-        if (pollFail.current >= 3) setOffline(true);
+        if (!settled) {
+          settled = true;
+          gone();
+        }
+      } finally {
+        window.clearTimeout(watchdog);
+        release();
       }
-    }, 2000);
-    return () => window.clearInterval(id);
+    };
+    schedule();
+    return () => {
+      stopped = true;
+      if (timer) window.clearTimeout(timer);
+    };
   }, [room?.code, seat]);
 
   const attach = (r: RoomData, mySeat: Seat) => {
     setRoom(r);
     setSeat(mySeat);
     // 새로고침·재접속·앱 재시작해도 같은 방으로 돌아온다(진행 중인 온라인 게임 이어하기)
-    saveOnlineSession(r.code, mySeat);
+    // v8.5 — 그 방의 판(instanceId)까지 함께 남겨, 코드를 되살려 쓴 다른 판으로 돌아가지 않게 한다
+    saveOnlineSession(r.code, mySeat, r.instanceId ?? '');
     channel.current?.unsubscribe();
     channel.current = subscribeRoom(r.code, (next) => {
-      touchOnlineSession(next.code, mySeat);
+      touchOnlineSession(next.code, mySeat, next.instanceId);
       setRoom((prev) => (sameRoom(prev, next) ? prev : next));
       if (next.game) {
         // 원본으로 수리 여부를 먼저 판단한다 — 새 객체를 넘기면 항상 '바뀐 것'이 된다
@@ -448,6 +507,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           onToggleMute={onToggleMute}
           online={{
             code: room?.code ?? '',
+            instanceId: room?.instanceId ?? '',
             mine: game.activeId === game.myId,
             busy: sending,
             offline,

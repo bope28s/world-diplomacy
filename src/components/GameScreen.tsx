@@ -30,6 +30,8 @@ import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
 import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, ResourceSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
+import { setPlaying } from '../pwa';
+import { evCursorKey, evCursorValue, parseEvCursor } from '../onlineSession';
 import {
   BANNER_KINDS,
   RES_FLASH_MS,
@@ -48,6 +50,8 @@ interface Props {
   onToggleMute: () => void;
   online?: {
     code: string;
+    /** v8.5 — 그 방의 판 고유 ID(사건 커서를 판 단위로 구분한다) */
+    instanceId?: string;
     mine: boolean;
     /** 저장(전송) 중 — 중복 입력 잠금(v8.4) */
     busy?: boolean;
@@ -158,6 +162,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const flashTimer = useRef<number | null>(null);
   const prevBetray = useRef(-1);
   const paced = !online;
+  /** v8.5 — 저장이 시작되기 직전의 짧은 틈(같은 프레임 연타)을 막는 동기 잠금 */
+  const sendGate = useRef(false);
+  useEffect(() => {
+    if (!online?.busy) sendGate.current = false;
+  }, [online?.busy]);
 
   /* ── v6.5: 행동별 연출·효과음 — 이전 상태와 비교해 실제로 일어난 일만 강조한다 ── */
   const [fxList, setFxList] = useState<ActionFx[]>([]);
@@ -252,17 +261,19 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const [activeEvent, setActiveEvent] = useState<GameEvent | null>(null);
   /**
    * 사건 커서 — '지금까지 화면에 보여 준 마지막 seq'.
-   * 온라인은 방 코드별로 sessionStorage에 남겨 새로고침·재접속에서도
+   * 온라인은 (방 코드 + 판 ID)별로 sessionStorage에 남겨 새로고침·재접속에서도
    * 이미 본 사건은 다시 뜨지 않고, 못 본 사건만 이어서 뜨게 한다.
+   * v8.5 — 코드를 되살려 쓴 다른 판의 커서는 읽지 않는다(값 안의 code·instanceId까지 확인).
    */
-  const cursorKey = online?.code ? `wd.evcur.${online.code}` : '';
+  const cursorKey = online?.code ? evCursorKey(online.code, online.instanceId ?? '') : '';
+  const onlineCode = online?.code ?? '';
+  const onlineInstance = online?.instanceId ?? '';
   const processedCursor = useRef<number>(-1);
   if (processedCursor.current < 0) {
     let saved: number | null = null;
     if (cursorKey) {
       try {
-        const raw = sessionStorage.getItem(cursorKey);
-        if (raw !== null && Number.isFinite(Number(raw))) saved = Number(raw);
+        saved = parseEvCursor(sessionStorage.getItem(cursorKey), onlineCode, onlineInstance);
       } catch {
         /* ignore */
       }
@@ -275,15 +286,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     (seq: number) => {
       if (seq <= processedCursor.current) return;
       processedCursor.current = seq;
-      if (!cursorKey) return;
+      if (!cursorKey || !onlineCode) return;
       try {
-        sessionStorage.setItem(cursorKey, String(seq));
+        sessionStorage.setItem(cursorKey, evCursorValue(seq, onlineCode, onlineInstance));
       } catch {
         /* ignore */
       }
     },
-    [cursorKey],
+    [cursorKey, onlineCode, onlineInstance],
   );
+
+  // v8.5 — 플레이 중에는 PWA 새 버전이 페이지를 강제 새로고침하지 않는다(홈으로 나가면 반영).
+  useEffect(() => {
+    setPlaying(true);
+    return () => setPlaying(false);
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -494,7 +511,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const dealElsewhere = !!deal && deal.toId !== game.myId;
   // 중요 확인 팝업(입찰 공고·배신 피해·입찰 결과)이 떠 있는 동안은 새 행동을 받지 않는다
   const awaitingConfirm = !!activeEvent && !BANNER_KINDS.includes(activeEvent.kind);
-  const canAct = myTurn && !deal && !awaitingConfirm && !online?.busy;
+  // v8.5 — 연결이 끊긴 동안(배너가 뜬 상태)에는 행동 버튼을 잠근다.
+  //        서버에 못 쓴 행동이 기기에만 쌓여 판이 어긋나는 것을 막는다.
+  const offlineLock = !!online?.offline;
+  const canAct = myTurn && !deal && !awaitingConfirm && !online?.busy && !offlineLock;
   const dealTarget = dealElsewhere ? playerOf(game, deal!.toId) : null;
   const actionNo = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
   // 속보 1줄 — 배신·동맹·계약 수주·선두 변경 같은 중요 소식이 일반 소식에 덮이지 않는다
@@ -549,11 +569,19 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const myFx = fxOf(game.myId);
 
   const run = (a: Action) => {
+    // v8.5 — 연결이 끊긴 동안 걸어 둔 입력 잠금(서버에 못 쓰는 행동을 쌓지 않는다)
+    if (online?.offline) {
+      showToast('연결이 끊겨 입력을 잠갔습니다 — 다시 연결되면 이어갈 수 있어요');
+      return;
+    }
     // v8.4 — 저장이 끝나기 전에 들어온 두 번째 행동은 버린다(동시 덮어쓰기 방지)
     if (online?.busy) {
       showToast('저장 중입니다 — 잠시만 기다려 주세요');
       return;
     }
+    // v8.5 — 같은 프레임에 두 번 눌렸을 때(sending 상태가 아직 화면에 안 올라온 순간)도 한 번만 처리한다.
+    //        저장이 끝나면(online.busy === false) 아래 effect가 잠금을 풀어 준다.
+    if (online && sendGate.current) return;
     // v6.5: AI 턴은 UI가 한 칸씩(0.5~0.7초) 진행한다 — 온라인은 기존처럼 한 번에 확정
     const result = applyAction(game, a, game.myId, !paced);
     if (!result.ok) {
@@ -561,6 +589,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       showToast(result.message);
       return;
     }
+    if (online) sendGate.current = true;
     const turnChanged = result.state.activeId !== game.activeId || result.state.round !== game.round;
     aiFirst.current = true;
     setGame(result.state);
@@ -732,7 +761,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       <div className="v51-stage">
         {online?.offline && (
           <div className="net-alert is-offline" role="status">
-            ⚠️ 연결이 끊겼습니다 · 재연결 시도 중
+            ⚠️ 연결이 끊겼습니다 · 재연결 시도 중 · 입력 잠김
           </div>
         )}
         {onlineNotice && (

@@ -79,6 +79,30 @@ export function emptyRelation(): Relation {
   return { score: 0, noAllyUntil: 0 };
 }
 
+/**
+ * 동맹을 맺을 수 없는 이유 — v8.5.
+ * 제안(사람→사람·사람→AI)·수락(dealAccept)·AI 판정(aiAllianceVerdict)이 **같은 기준**을 쓰게 한 곳에 모았다.
+ * 이전에는 제안할 때만 제안자·관계를 보고, 수락할 때는 외교 고립(noAllyUntil)을 아예 보지 않아
+ * 배신 직후인 나라가 들어온 제안을 그대로 받아 주는 구멍이 있었다.
+ *
+ * @returns 막힌 이유(문장) 또는 null(가능)
+ */
+export function allianceBlock(s: GameState, a: Player, b: Player): string | null {
+  if (a.id === b.id) return '상대를 찾을 수 없습니다.';
+  if ((a.allyIds ?? []).includes(b.id)) return `${b.name}와(과) 이미 동맹 중입니다.`;
+  if ((a.allyIds ?? []).length >= RULES.alliance.max) {
+    return `동맹은 최대 ${RULES.alliance.max}개국까지입니다. 먼저 하나를 배신하세요.`;
+  }
+  if ((b.allyIds ?? []).length >= RULES.alliance.max) return `${b.name}은(는) 동맹 자리가 이미 찼습니다.`;
+  // ① 양쪽 개인의 외교 고립 — 배신한 나라·보복당한 나라 모두 다음 라운드까지 동맹 금지
+  if (a.noAllyUntil >= s.round) return `배신 직후입니다 — R${a.noAllyUntil + 1}부터 동맹할 수 있습니다.`;
+  if (b.noAllyUntil >= s.round) return `${b.name}은(는) 배신 직후입니다 — R${b.noAllyUntil + 1}부터 동맹할 수 있습니다.`;
+  // ② 두 나라 사이의 관계 — 배신한 사이는 두 라운드 뒤에만 재동맹
+  const rel = relationOf(s, a.id, b.id);
+  if (rel.noAllyUntil >= s.round) return `배신한 사이입니다 — R${rel.noAllyUntil + 1}부터 재동맹 가능.`;
+  return null;
+}
+
 export function relationOf(state: GameState, a: string, b: string): Relation {
   return state.relations[relKey(a, b)] ?? emptyRelation();
 }
@@ -1406,15 +1430,9 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (blocked) return blocked;
       const target = s.players.find((p) => p.id === action.target);
       if (!target || target.id === actor.id) return fail(s, '상대를 찾을 수 없습니다.');
-      if ((actor.allyIds ?? []).includes(target.id)) return fail(s, `${target.name}와(과) 이미 동맹 중입니다.`);
-      if ((actor.allyIds ?? []).length >= RULES.alliance.max) {
-        return fail(s, `동맹은 최대 ${RULES.alliance.max}개국까지입니다. 먼저 하나를 배신하세요.`);
-      }
-      if ((target.allyIds ?? []).length >= RULES.alliance.max) return fail(s, `${target.name}은(는) 동맹 자리가 이미 찼습니다.`);
-      if (actor.noAllyUntil >= s.round) return fail(s, `배신 직후입니다 — R${actor.noAllyUntil + 1}부터 동맹할 수 있습니다.`);
-      if (relationOf(s, actor.id, target.id).noAllyUntil >= s.round) {
-        return fail(s, `배신한 사이입니다 — R${relationOf(s, actor.id, target.id).noAllyUntil + 1}부터 재동맹 가능.`);
-      }
+      // v8.5 — 제안 단계도 양쪽(제안자·상대) 외교 고립과 두 나라 관계를 한 기준으로 본다
+      const allyBlocked = allianceBlock(s, actor, target);
+      if (allyBlocked) return fail(s, allyBlocked);
 
       if (target.isAI) {
         const verdict = aiAllianceVerdict(s, target, actor);
@@ -1656,10 +1674,11 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       const betrayer = playerOf(s, choice.betrayerId);
       actor.retaliationChoices = list.filter((c) => c.betrayerId !== choice.betrayerId);
       applyRetaliation(s, actor, betrayer);
+      const penalty = betrayer.retaliationPenalty?.amount ?? RULES.retaliation.prodPenalty;
       return {
         ok: true,
         state: s,
-        message: `보복 단행 — 다음 라운드 ${country(betrayer.country).short} 특화 생산 −${RULES.retaliation.prodPenalty} · 2라운드 외교 고립`,
+        message: `보복 단행 — 다음 라운드 ${country(betrayer.country).short} 특화 생산 −${penalty} · ${RULES.alliance.noAllyRounds}라운드 외교 고립`,
         major: true,
       };
     }
@@ -1748,8 +1767,14 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (d.toId !== actor.id) return fail(s, '내게 온 협상이 아닙니다.');
       const from = playerOf(s, d.fromId);
       if (d.kind === 'alliance') {
-        if ((actor.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '동맹 자리가 찼습니다 — 먼저 하나를 배신하세요.');
-        if ((from.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '상대의 동맹 자리가 이미 찼습니다.');
+        // v8.5 — 수락 단계에서도 제안과 같은 기준으로 다시 본다(배신 직후·외교 고립·자리·관계).
+        //        제안한 뒤 라운드가 넘어가거나 그 사이에 배신이 오갔을 수 있다.
+        const allyBlocked = allianceBlock(s, actor, from);
+        if (allyBlocked) {
+          s.pendingDeal = null;
+          log(s, 'alliance', `${actor.name}이(가) ${from.name}의 동맹 제안을 받아들이지 못했습니다 — ${allyBlocked}`);
+          return { ok: true, state: s, message: `동맹이 성사되지 않았습니다 — ${allyBlocked}`, major: false };
+        }
         s.pendingDeal = null;
         formAlliance(s, from, actor);
         return { ok: true, state: s, message: `${from.name}와(과) 동맹!`, major: false };
@@ -1936,9 +1961,14 @@ function finalizeTrade(
 
   // v8.0 한국 능력 — 기술을 2개 이상 주는 직접 무역이 성사되면 자금 +1 (받는 쪽이 한국이면 want 기준)
   // v8.1: 단순 맞교환으로 자금을 긁지 못하게 실질 교환일 때만
+  // v8.5: '순수출' 기준 — 기술 2개를 주고 2개를 돌려받으며 다른 자원 1개만 섞어도 발동하지 않는다
   if (substant) {
-    if (from.country === 'KR' && (give.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) from.res.money += KR_TECH_TRADE_MONEY;
-    if (to.country === 'KR' && (want.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) to.res.money += KR_TECH_TRADE_MONEY;
+    if (from.country === 'KR' && (give.tech ?? 0) - (want.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) {
+      from.res.money += KR_TECH_TRADE_MONEY;
+    }
+    if (to.country === 'KR' && (want.tech ?? 0) - (give.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) {
+      to.res.money += KR_TECH_TRADE_MONEY;
+    }
   }
 
   // 신규 교역 상대 — 최초 실질 교환 1회만 양국 ⭐+2
@@ -2150,18 +2180,23 @@ function completeAid(s: GameState, giver: Player, receiver: Player, bundle: Part
 
 function applyRetaliation(s: GameState, victim: Player, betrayer: Player) {
   const spec = country(betrayer.country).specialty;
-  betrayer.retaliationPenalty = { round: s.round + 1, resource: spec, amount: RULES.retaliation.prodPenalty };
+  const round = s.round + 1;
+  // v8.5 — 같은 라운드에 여러 나라가 같은 배신국을 응징하면 생산 감소가 덮어쓰이지 않고 누적된다
+  const prev = betrayer.retaliationPenalty;
+  const stacked = !!prev && prev.round === round && prev.resource === spec;
+  const amount = (stacked ? prev.amount : 0) + RULES.retaliation.prodPenalty;
+  betrayer.retaliationPenalty = { round, resource: spec, amount };
   // 전 세계 모든 나라와 2라운드 동맹 금지 — 국제적 고발·외교 고립
   betrayer.noAllyUntil = Math.max(betrayer.noAllyUntil, s.round + RULES.alliance.noAllyRounds);
   log(
     s,
     'betray',
-    `${victim.name} 보복 단행(1턴) — 다음 라운드 ${betrayer.name} ${RES_NAME[spec]} 생산 −${RULES.retaliation.prodPenalty} · ${RULES.alliance.noAllyRounds}라운드 전 세계 동맹 금지`,
+    `${victim.name} 보복 단행(1턴) — 다음 라운드 ${betrayer.name} ${RES_NAME[spec]} 생산 −${amount}${stacked ? '(누적)' : ''} · ${RULES.alliance.noAllyRounds}라운드 전 세계 동맹 금지`,
   );
   news(
     s,
     '⚔️',
-    `${country(victim.country).flag}${country(victim.country).short} 보복 — ${country(betrayer.country).flag}${country(betrayer.country).short} 생산 −${RULES.retaliation.prodPenalty}·${RULES.alliance.noAllyRounds}라운드 외교 고립`,
+    `${country(victim.country).flag}${country(victim.country).short} 보복 — ${country(betrayer.country).flag}${country(betrayer.country).short} 생산 −${amount}·${RULES.alliance.noAllyRounds}라운드 외교 고립`,
     'warn',
     undefined,
     2,

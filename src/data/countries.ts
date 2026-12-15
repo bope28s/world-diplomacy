@@ -30,7 +30,8 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     produce: { money: 3, food: 1, energy: 1, tech: 3 },
     start: { money: 8, food: 4, energy: 0, tech: 2 },
     ability: '기술 수출 자금 +1',
-    abilityDetail: '다른 나라에 기술 2개 이상을 주는 직접 무역이 성사되면 자금 +1. 기술 3 생산으로 세계 최대 기술 수출국.',
+    abilityDetail:
+      '다른 나라에 기술을 순수하게 2개 이상 주는 직접 무역(받는 기술은 빼고 계산)이 성사되면 자금 +1. 기술 3 생산으로 세계 최대 기술 수출국.',
     labelDx: -14,
     labelDy: -30,
   },

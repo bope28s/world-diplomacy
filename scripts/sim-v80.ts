@@ -227,9 +227,11 @@ function play(countries: CountryId[], styles: Strategy[], seed: number, m: Metri
         const b = ev.data.bId ? playerOf(g, ev.data.bId) : null;
         if (substantive(ev.data.give, ev.data.want)) m.substantiveTrades += 1;
         if (a && b) {
-          // 한국 보너스는 실제 발동 조건(기술 2개 이상)으로 센다
-          if (a.country === 'KR' && (ev.data.give.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) add(m.ability, 'KR 기술무역 💰');
-          if (b.country === 'KR' && (ev.data.want.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) add(m.ability, 'KR 기술무역 💰');
+          // 한국 보너스는 실제 발동 조건(기술 **순수출** 2개 이상)으로 센다 — v8.5
+          if (a.country === 'KR' && (ev.data.give.tech ?? 0) - (ev.data.want.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY)
+            add(m.ability, 'KR 기술무역 💰');
+          if (b.country === 'KR' && (ev.data.want.tech ?? 0) - (ev.data.give.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY)
+            add(m.ability, 'KR 기술무역 💰');
         }
       }
     }

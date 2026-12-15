@@ -81,6 +81,11 @@ await enterOnline(A);
 const code = await createRoomUi(A, '나');
 console.log('[room]', code, '·', LABEL);
 
+/* v8.5 — 방을 만들 때 고유 판 ID가 발급되는가 */
+const opened = await fetchRow(code);
+const instanceA = opened?.state?.instanceId;
+check('v8.5 새 방에 고유 판 ID(instanceId) 발급', typeof instanceA === 'string' && instanceA.length >= 8, String(instanceA ?? '').slice(0, 24));
+
 const B = await mk('B');
 await enterOnline(B);
 await B.locator('.text-input').first().fill('비기기');
@@ -256,6 +261,51 @@ check(
   Date.now() - Date.parse(revived?.updated_at ?? '') < 5 * 60 * 1000,
   revived?.updated_at,
 );
+
+/* ── v8.5 ④ 코드를 되살려 쓴 다른 판 — 옛 기기 세션이 복귀하지 않는다 ── */
+{
+  const instanceB = revived?.state?.instanceId;
+  check(
+    'v8.5 되살린 방은 새 판 ID를 받는다(코드만 재사용)',
+    typeof instanceB === 'string' && instanceB.length >= 8 && instanceB !== instanceA,
+    `이전 ${String(instanceA ?? '').slice(0, 12)}… → 이후 ${String(instanceB ?? '').slice(0, 12)}…`,
+  );
+
+  const hostSeat = revived?.state?.seats?.[0];
+  const mkSession = (instanceId) => ({ code: reused, seat: hostSeat, instanceId, ts: Date.now() });
+  /** 세션 표식을 심고 온라인 화면까지 들어가 본다 — 복귀하면 방 코드 카드가, 아니면 새 방 화면이 나온다 */
+  const tryResume = async (session) => {
+    const p = await mk(`D-${String(session.instanceId).slice(0, 6)}`);
+    await p.evaluate((s) => localStorage.setItem('wd.online', JSON.stringify(s)), session);
+    await p.goto(URL, { waitUntil: 'networkidle' });
+    // 표식이 남아 있으면 앱이 바로 온라인 화면으로 들어간다 — 홈이면 모드 카드를 눌러 들어간다
+    if (await p.locator('.mode-card', { hasText: '온라인 대전' }).count()) await enterOnline(p);
+    await wait(2500);
+    return {
+      p,
+      code: ((await p.locator('.room-code-card b').first().textContent().catch(() => '')) ?? '').trim(),
+      create: await p.locator('.btn-primary', { hasText: '새 방 만들기' }).count(),
+    };
+  };
+
+  const stale = await tryResume(mkSession('v8-4-old-instance'));
+  check(
+    'v8.5 옛 판 세션은 되살아난 방으로 복귀하지 않는다',
+    stale.code === '' && stale.create >= 1,
+    `방 카드 '${stale.code}' · 새 방 화면 ${stale.create}개`,
+  );
+  await stale.p.screenshot({ path: `${OUT}/${LABEL}-v85-stale-session.png` });
+  const cleared = await stale.p.evaluate(() => localStorage.getItem('wd.online'));
+  check('v8.5 옛 세션 표식은 지운다', cleared === null, String(cleared).slice(0, 40));
+
+  const fresh = await tryResume(mkSession(instanceB));
+  check(
+    'v8.5 같은 판 세션은 그대로 복귀한다(정상 재접속 유지)',
+    fresh.code === reused,
+    `방 카드 '${fresh.code}'`,
+  );
+  await fresh.p.screenshot({ path: `${OUT}/${LABEL}-v85-same-session.png` });
+}
 
 const uniq = [...new Set(errors)];
 check('콘솔·페이지 오류 0건(저장 실패 시험 구간 포함)', uniq.length === 0, uniq.slice(0, 3).join(' | '));

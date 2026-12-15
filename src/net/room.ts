@@ -1,6 +1,7 @@
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
 import type { CountryId, GameState } from '../types';
 import { ROOM_STALE_MS, isStaleRoom } from './cleanup';
+import { newInstanceId } from './instance';
 
 const SUPABASE_URL =
   (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? 'https://ushboobehhbdkxbqhygx.supabase.co';
@@ -27,6 +28,12 @@ export interface RoomData {
   seats: Seat[];
   game: GameState | null;
   createdAt: number;
+  /**
+   * v8.5 — 판 고유 ID. 방을 만들거나 되살릴 때마다 새로 발급한다.
+   * 같은 4자리 코드로 48시간 지난 방을 다시 쓰므로, 코드만으로는 '지금 이 판'을 알 수 없다.
+   * 세션 복귀·사건 커서는 (code, instanceId)를 함께 본다. 구버전 방은 빈 문자열('모름').
+   */
+  instanceId: string;
 }
 
 interface RoomRow {
@@ -71,19 +78,30 @@ export function newSeat(name: string, country: CountryId, support: boolean, advi
   };
 }
 
-export async function fetchRoom(code: string): Promise<RoomData | null> {
-  const { data, error } = await supabase
-    .from('diplomacy_rooms')
-    .select('*')
-    .eq('code', code)
-    .maybeSingle<RoomRow>();
+export async function fetchRoom(code: string, signal?: AbortSignal): Promise<RoomData | null> {
+  const query = supabase.from('diplomacy_rooms').select('*').eq('code', code);
+  // v8.5 — 폴링이 응답 없는 요청을 끊을 수 있게 신호를 받는다
+  const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle<RoomRow>();
   if (error) throw error;
   if (!data || data.closed) return null;
-  return data.state;
+  return normalizeRoom(data.state);
+}
+
+/** 구버전 방(state에 instanceId 없음)은 '모름'(빈 문자열)으로 채워 읽는다 */
+function normalizeRoom(state: RoomData): RoomData {
+  return { ...state, instanceId: state.instanceId ?? '' };
 }
 
 function emptyRoom(code: string, seat: Seat): RoomData {
-  return { code, status: 'lobby', hostId: seat.id, seats: [seat], game: null, createdAt: Date.now() };
+  return {
+    code,
+    status: 'lobby',
+    hostId: seat.id,
+    seats: [seat],
+    game: null,
+    createdAt: Date.now(),
+    instanceId: newInstanceId(),
+  };
 }
 
 /**
@@ -118,7 +136,7 @@ async function reclaimStaleRoom(seat: Seat): Promise<RoomData | null> {
         .eq('version', row.version)
         .select()
         .maybeSingle<RoomRow>();
-      if (updated?.state) return { ...updated.state, code: row.code };
+      if (updated?.state) return normalizeRoom({ ...updated.state, code: row.code });
     }
     return null;
   } catch {
@@ -141,7 +159,7 @@ export async function createRoom(seat: Seat, seed: number): Promise<RoomData> {
       .insert({ code, status: 'lobby', state, version: 1, closed: false, updated_at: new Date().toISOString() })
       .select()
       .maybeSingle<RoomRow>();
-    if (!error && data) return data.state;
+    if (!error && data) return normalizeRoom(data.state);
     if (!isDuplicateCodeError(error)) throw error ?? new Error('방을 만들지 못했어요.');
   }
   // ③ 8번 모두 겹쳤다면 한 번 더 정리를 시도하고, 그래도 안 되면 안내한다
@@ -175,6 +193,8 @@ export async function updateRoom(code: string, mutator: (room: RoomData) => Room
     if (!row) throw new Error('방을 찾을 수 없어요. 코드를 확인해 주세요.');
 
     const draft: RoomData = JSON.parse(JSON.stringify(row.state));
+    // v8.5 — 구버전 방이 한 번이라도 갱신되면 그때부터 고유 ID를 가진다(이후 코드 재사용과 구분된다)
+    if (!draft.instanceId) draft.instanceId = newInstanceId();
     const next = mutator(draft);
     const { data: updated, error: updateError } = await supabase
       .from('diplomacy_rooms')
@@ -188,7 +208,7 @@ export async function updateRoom(code: string, mutator: (room: RoomData) => Room
       lastError = updateError;
       if (!/violat|conflict|row-level|duplicate/i.test(updateError.message)) throw updateError;
     } else if (updated) {
-      return updated.state;
+      return normalizeRoom(updated.state);
     }
     await new Promise((r) => setTimeout(r, 120 + attempt * 90));
   }
@@ -203,7 +223,7 @@ export function subscribeRoom(code: string, onChange: (room: RoomData) => void):
       { event: 'UPDATE', schema: 'public', table: 'diplomacy_rooms', filter: `code=eq.${code}` },
       (payload) => {
         const row = payload.new as RoomRow;
-        if (row?.state) onChange(row.state);
+        if (row?.state) onChange(normalizeRoom(row.state));
       },
     )
     .subscribe();

@@ -15,6 +15,7 @@ import {
 import { country } from '../data/countries';
 import {
   BRANCH_INFLUENCE_STAR,
+  allianceBlock,
   alliesOf,
   bidOpen,
   canPay,
@@ -409,6 +410,23 @@ function makeOffer(
 
 /* ───────────── 입찰 수량 ───────────── */
 
+/**
+ * 입찰 뒤 남는 자원으로 유지비를 감당할 수 있는가 — v8.5.
+ *  · 비자금(식량·에너지·기술): 그 자원의 이번 라운드 유지비를 남기는지 본다.
+ *  · 자금: 유지비 + (아직 Lv.5 전이면 발전 자금)까지 남기는지 본다 — 자금 입찰이
+ *    유지비·발전 재원을 비우면 별 1개를 잃고 판이 끊기기 때문이다.
+ */
+export function bidReserveRisk(state: GameState, ai: Player, qty: number): boolean {
+  const c = state.contract;
+  const up = upkeepFor(state, ai);
+  const after = ai.res[c.resource] - qty;
+  if (c.resource === 'money') {
+    const devReserve = ai.dev < RULES.dev.max ? devCost(state, ai).money : 0;
+    return after < up.money + devReserve;
+  }
+  return after < up[c.resource];
+}
+
 function bidQty(state: GameState, ai: Player, risk = false): number {
   const c = state.contract;
   const stock = ai.res[c.resource];
@@ -664,7 +682,8 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       const second = ranks[1]?.stars ?? 0;
       const runaway = ai.stars - second >= 3 ? 0.85 : 1;
       // 유지비를 깨고 입찰하는 경우 별 1개 손실을 감안해도 계약 ⭐3이 크다
-      const risky = c.resource !== 'money' && ai.res[c.resource] - qty < upkeepFor(state, ai)[c.resource];
+      // v8.5 — 자금 입찰도 같은 기준으로 위험을 센다(예전에는 비자금 입찰만 위험으로 셌다)
+      const risky = bidReserveRisk(state, ai, qty);
       const score = (4.9 + c.reward * 0.25) * style.contract * runaway - (gap > 0 ? 1.4 : 0) - (risky ? 1.05 : 0);
       cands.push({ score, action: { type: 'bid', qty } });
     }
@@ -1024,12 +1043,9 @@ export interface AllyVerdict {
 }
 
 export function aiAllianceVerdict(state: GameState, ai: Player, proposer: Player): AllyVerdict {
-  if ((ai.allyIds ?? []).includes(proposer.id)) return { ok: false, reason: '이미 동맹 중입니다.' };
-  if ((ai.allyIds ?? []).length >= RULES.alliance.max) return { ok: false, reason: '동맹 자리가 이미 찼습니다.' };
-  if (ai.noAllyUntil >= state.round) return { ok: false, reason: `R${ai.noAllyUntil + 1}부터 다시 동맹할 수 있습니다.` };
-  if (relationOf(state, ai.id, proposer.id).noAllyUntil >= state.round) {
-    return { ok: false, reason: '배신한 사이입니다.' };
-  }
+  // v8.5 — 자리·양쪽 외교 고립·두 나라 관계는 엔진과 같은 한 함수로 본다(allianceBlock)
+  const blocked = allianceBlock(state, ai, proposer);
+  if (blocked) return { ok: false, reason: blocked };
   const rel = relationOf(state, ai.id, proposer.id).score;
   if (rel <= -2) return { ok: false, reason: '적대 관계입니다.' };
   // 3:1 삼각 구도 방지 — 내 다른 동맹과 이미 엮인 나라와는 손잡지 않는다
