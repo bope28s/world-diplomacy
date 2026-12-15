@@ -209,16 +209,24 @@ await B.unroute('**/rest/v1/diplomacy_rooms**').catch(() => {});
 /* ── ③ 오래된 방 재사용 ── */
 const staleCode = code;
 const oldStamp = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+// 진짜 '버려진 방'을 만든다 — state.createdAt까지 5일 전으로 돌린다.
+// (updated_at만 돌리면 state.createdAt이 방금이라 '최근 방'으로 옳게 판정된다 — 그 보호 장치도 확인하는 셈)
+const before3 = await fetchRow(staleCode);
 await fetch(`${SB}/rest/v1/diplomacy_rooms?code=eq.${staleCode}`, {
   method: 'PATCH',
   headers: { ...H, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-  body: JSON.stringify({ updated_at: oldStamp, status: 'finished' }),
+  body: JSON.stringify({
+    state: { ...before3.state, createdAt: Date.now() - 5 * 24 * 60 * 60 * 1000 },
+    updated_at: oldStamp,
+    status: 'finished',
+  }),
 });
 const patched = await fetchRow(staleCode);
 check(
-  '③ 시험 방을 5일 전 방으로 되돌림(정리 대상)',
-  Math.abs(Date.parse(patched.updated_at) - Date.parse(oldStamp)) < 60_000,
-  patched.updated_at,
+  '③ 시험 방을 5일 전 버려진 방으로 되돌림(정리 대상)',
+  Math.abs(Date.parse(patched.updated_at) - Date.parse(oldStamp)) < 60_000 &&
+    Date.now() - (patched.state?.createdAt ?? 0) > 48 * 60 * 60 * 1000,
+  `updated_at ${patched.updated_at} · state.createdAt ${new Date(patched.state?.createdAt ?? 0).toISOString()}`,
 );
 
 // 지금 48시간 넘게 갱신이 없는 방들 — createRoom이 이 중 하나를 되살려 써야 한다
