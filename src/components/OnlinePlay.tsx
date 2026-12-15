@@ -4,7 +4,6 @@ import { COUNTRIES, DEFAULT_POOL, country } from '../data/countries';
 import { createGame, runAITurns } from '../engine/game';
 import { mergeOnlineState } from '../engine/online';
 import {
-  closeRoom,
   createRoom,
   fetchRoom,
   joinRoom,
@@ -56,6 +55,8 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const [game, setGame] = useState<GameState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 진행 중(playing) 화면에서도 보이는 연결·저장 실패 알림 — v8.2 */
+  const [netError, setNetError] = useState<string | null>(null);
   const channel = useRef<ReturnType<typeof subscribeRoom> | null>(null);
 
   useEffect(() => {
@@ -108,7 +109,9 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
             return prev === want ? prev : want;
           });
           if (repaired !== next.game) persistGame(remote);
+          else kickStalledAI({ ...next.game, myId: seat.id });
         }
+        setNetError((prev) => (prev ? null : prev));
       } catch {
         /* 폴링 실패는 조용히 넘긴다 */
       }
@@ -175,8 +178,28 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       if ((r.game.turnSerial ?? 0) > (next.turnSerial ?? 0)) return r;
       return { ...r, game: { ...next, myId: seat.id } };
     }).catch(() => {
-      /* 다음 폴링에서 다시 맞춘다 */
+      // 다음 폴링에서 다시 맞추지만, 저장이 계속 실패하면 화면에 알린다(v8.2)
+      setNetError('진행 저장이 지연되고 있어요 — 연결을 확인해 주세요.');
     });
+  };
+
+  /**
+   * 방장 기기에서만 — AI 차례가 폴링 사이에 멈춰 있으면 이어서 진행한다.
+   * v8.2: 마지막 비밀임무를 고른 사람이 방장이 아니면 AI 첫 턴이 시작되지 않던 문제 방어.
+   */
+  const kickStalledAI = (g: GameState) => {
+    if (!room || !seat || room.hostId !== seat.id) return;
+    if (g.phase !== 'play' || g.pendingDeal) return;
+    if (!g.players.find((p) => p.id === g.activeId)?.isAI) return;
+    const advanced = runAITurns(g);
+    if (advanced === g) return;
+    updateRoom(room.code, (r) => {
+      if (!r.game) return r;
+      if ((r.game.turnSerial ?? 0) > (advanced.turnSerial ?? 0)) return r;
+      return { ...r, game: { ...advanced, myId: seat.id } };
+    })
+      .then((r) => setRoom(r))
+      .catch(() => setNetError('AI 진행을 저장하지 못했어요 — 연결을 확인해 주세요.'));
   };
 
   const handleCreate = async () => {
@@ -220,20 +243,24 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     setBusy(true);
     setError(null);
     try {
-      // 방장 화면의 좌석 목록이 낡았을 수 있다(막 들어온 참가자) — 시작 직전에 서버에서 다시 읽는다
-      const fresh = (await fetchRoom(room.code)) ?? room;
-      const seats = fresh.seats.map((s) => ({
-        id: s.id,
-        name: s.name,
-        country: s.country,
-        support: s.support,
-        advisor: s.advisor,
-      }));
-      const g = createGame({ myCountry: seat.country, seats, seed: Date.now(), myId: seat.id });
-      if (fresh !== room) setRoom(fresh);
-      const next = await updateRoom(room.code, (r) => ({ ...r, status: 'playing', game: g }));
-      const mine = { ...(next.game as GameState), myId: seat.id };
-      setGame(mine);
+      // v8.2 — 시작은 한 번의 원자적 갱신으로: 최신 좌석을 읽은 그 자리(updateRoom 내부)에서 게임을 만든다.
+      // (fetchRoom 후 createGame 하면 그 사이 들어온 참가자가 게임에서 빠진 채 방만 playing이 됐다.)
+      const seed = Date.now();
+      const next = await updateRoom(room.code, (r) => {
+        if (r.game) return r; // 이미 다른 기기가 시작했다 — 그 게임을 그대로 쓴다
+        if (r.hostId !== seat.id) throw new Error('방장만 시작할 수 있어요.');
+        const seats = r.seats.map((s) => ({
+          id: s.id,
+          name: s.name,
+          country: s.country,
+          support: s.support,
+          advisor: s.advisor,
+        }));
+        const g = createGame({ myCountry: seat.country, seats, seed, myId: seat.id });
+        return { ...r, status: 'playing' as const, game: g };
+      });
+      if (!next.game) throw new Error('게임을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+      setGame({ ...next.game, myId: seat.id });
       setRoom(next);
       setPhase('playing');
       sfx.event();
@@ -280,17 +307,24 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           setRoom(r);
           if (r.game) setGame((prev) => (prev ? mergeOnlineState(prev, { ...r.game!, myId: seat.id }) : { ...r.game!, myId: seat.id }));
         })
-        .catch((e) => setError(e instanceof Error ? e.message : '동기화 실패'));
+        .catch((e) => {
+          setNetError(
+            e instanceof Error && /저장|network|fetch|timeout/i.test(e.message)
+              ? '진행 저장이 지연되고 있어요 — 연결을 확인해 주세요.'
+              : e instanceof Error
+                ? e.message
+                : '동기화 실패 — 잠시 뒤 다시 시도합니다.',
+          );
+        });
     },
     [room, seat],
   );
 
   const exitAll = async () => {
     clearOnlineSession();
-    if (room) {
-      if (room.game?.phase === 'finished' || room.status === 'finished') await closeRoom(room.code);
-      else await leaveRoom(room.code, seat?.id ?? '');
-    }
+    // v8.2 — 결과 화면에서 한 명이 나가도 방을 닫지 않는다. 다른 참가자가 결과를 계속 보거나 새로고침해도 남는다.
+    // (leaveRoom은 로비일 때만 좌석을 비우고, 진행 중·결과 방은 그대로 둔다.)
+    if (room && seat) await leaveRoom(room.code, seat.id);
     channel.current?.unsubscribe();
     onExit();
   };
@@ -305,6 +339,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           muted={muted}
           onToggleMute={onToggleMute}
           online={{ code: room?.code ?? '', mine: game.activeId === game.myId }}
+          onlineError={netError}
         />
       </div>
     );

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Action, GameState, Player, ResourceKey, Resources } from '../types';
 import { country } from '../data/countries';
+import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../lib/labels';
 import {
   RULES,
   RESOURCE_LABEL,
@@ -1175,7 +1176,7 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
               disabled={!myTurn || qty < c.minBid || qty > stock}
               onClick={() => onAction({ type: 'bid', qty })}
             >
-              {qty}개 비공개 입찰 (턴 소모)
+              {bidButtonLabel(myTurn, qty)}
             </button>
           </div>
         </>
@@ -1216,7 +1217,7 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
 
 export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const others = otherPlayers(game, me.id);
-  const [confirm, setConfirm] = useState<null | { kind: 'release' | 'betray'; id: string }>(null);
+  const [confirm, setConfirm] = useState<null | { kind: 'betray'; id: string }>(null);
   const allies = alliesOf(game, me);
   const slotsFull = allies.length >= RULES.alliance.max;
   const maxBetrayRound = game.round >= game.maxRounds;
@@ -1227,7 +1228,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
         <div>
           <h3>🌐 외교 — 동맹 · 배신</h3>
           <p>
-            동맹은 최대 {RULES.alliance.max}개국, 배신·해제 전까지 영구. 체결 즉시·매 라운드 서로 특화 +
+            동맹은 최대 {RULES.alliance.max}개국, 배신 전까지 영구. 체결 즉시·매 라운드 서로 특화 +
             {RULES.alliance.productionBonus}(자금 특화 +{RULES.alliance.moneyBonus}). <b>1·2번째 동맹이 같은 값</b>이고,
             체결 즉시 보상은 같은 나라와 최초 1회. 첫 동맹은 양국 ⭐+{RULES.alliance.firstStar}.
           </p>
@@ -1308,9 +1309,6 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               </p>
               {confirm === null && (
                 <div className="row" style={{ marginTop: 8 }}>
-                  <button type="button" className="btn btn-ghost" disabled={!myTurn} onClick={() => setConfirm({ kind: 'release', id: a.id })}>
-                    평화 해제
-                  </button>
                   <button
                     type="button"
                     className="btn btn-danger"
@@ -1323,25 +1321,6 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
                         ? `배신 (${me.betrayCount + 1}번째 ⭐−${Math.abs(RULES.betray.penalty)})`
                         : '배신'}
                   </button>
-                </div>
-              )}
-              {confirm?.kind === 'release' && confirm.id === a.id && (
-                <div className="betray-box">
-                  <b>🕊️ 평화 해제</b>
-                  <span>탈취 없이 1턴을 씁니다. 배신 횟수는 소비하지 않습니다.</span>
-                  <div className="row">
-                    <button type="button" className="btn btn-quiet" onClick={() => setConfirm(null)}>
-                      취소
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={!myTurn}
-                      onClick={() => onAction({ type: 'allianceRelease', target: a.id })}
-                    >
-                      해제 (턴 소모)
-                    </button>
-                  </div>
                 </div>
               )}
               {confirm?.kind === 'betray' && confirm.id === a.id && (
@@ -1383,10 +1362,15 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
           const sp = country(o.country).specialty;
           const mine = (me.allyIds ?? []).includes(o.id);
           const slot = allies.length;
+          // v8.2 — 재동맹 금지·자리 없음도 '누를 수 없는 카드'로 흐리게 표시하고, 버튼 문구로 이유를 보여 준다
+          const offerable = canOfferAlly({ myTurn, mine, blockedUntil: blocked, round: game.round, taken, slotsFull });
           const bonus = allianceBonusFor(sp, slot);
           const sign = allianceSignBonus(sp, slot);
           return (
-            <div key={o.id} className={`target-card ${taken ? 'is-off' : ''} ${mine ? 'is-mine' : ''}`}>
+            <div
+              key={o.id}
+              className={`target-card ${!offerable && !mine ? 'is-off' : ''} ${mine ? 'is-mine' : ''}`}
+            >
               <span className="tc-flag">
                 <CountryFlag id={o.country} title={`${country(o.country).short} 국기`} />
               </span>
@@ -1408,10 +1392,10 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                disabled={!myTurn || taken || mine || slotsFull || blocked >= game.round}
+                disabled={!offerable}
                 onClick={() => onAction({ type: 'allianceOffer', target: o.id })}
               >
-                {mine ? '동맹 중' : '동맹 제안'}
+                {allyOfferLabel({ mine, blockedUntil: blocked, round: game.round, taken, slotsFull })}
               </button>
             </div>
           );
@@ -1551,7 +1535,7 @@ export function DealSheet({
                 {RESOURCE_LABEL[country(from.country).specialty].icon} +
                 {allianceBonusFor(country(from.country).specialty, me.allyIds.length)} ↔{' '}
                 {RESOURCE_LABEL[country(me.country).specialty].icon} +
-                {allianceBonusFor(country(me.country).specialty, from.allyIds.length)}. 배신·해제 전까지 영구.
+                {allianceBonusFor(country(me.country).specialty, from.allyIds.length)}. 배신 전까지 영구.
               </p>
             </>
           )}

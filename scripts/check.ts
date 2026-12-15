@@ -47,11 +47,12 @@ import {
   upkeepValue,
 } from '../src/data/rules';
 import { applyAuVariant, COUNTRIES, country, DEFAULT_POOL } from '../src/data/countries';
-import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs, goalDifficulty } from '../src/data/goals';
+import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs } from '../src/data/goals';
 import { goalProgressOf } from '../src/engine/game';
 import { aiAidVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, chooseAIAction, pickAIMission } from '../src/engine/ai';
 import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, mergeBacklog } from '../src/engine/events';
 import { mergeEvents, mergeOnlineState } from '../src/engine/online';
+import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../src/lib/labels';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
 
@@ -473,20 +474,26 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   }
 }
 
-/* 13. 동맹 해제 — 탈취 없이 1턴 */
+/* 13. v8.2 동맹 자리가 꽉 차면 새 제안 불가 — 동맹을 비우는 길은 배신뿐(평화 해제 폐지) */
 {
   const g = base(15);
   const [a, b] = g.players;
+  const third = g.players[2];
   linkAlly(g, a.id, b.id, 1);
-  setRes(g, b.id, { [country(b.country).specialty]: 5 } as Partial<Record<ResourceKey, number>>);
+  linkAlly(g, a.id, third.id, 1);
   active(g, a.id);
-  const r = run(g, { type: 'allianceRelease' }, a.id);
-  ok(r.ok, '평화 해제', r.message);
-  if (r.ok) {
-    ok(!isAllied(r.state, a.id, b.id), '동맹 해제');
-    eq(playerOf(r.state, b.id).res[country(b.country).specialty], 5, '탈취 없음');
-    eq(playerOf(r.state, a.id).stats.betrayals, 0, '배신 횟수 미소비');
-  }
+  const r = run(g, { type: 'allianceOffer', target: g.players[3].id }, a.id);
+  ok(!r.ok, '동맹 자리 꽉 참 — 새 제안 거부');
+  ok(/배신하세요/.test(r.message), '안내도 배신으로', r.message);
+  // 버튼 문구·활성 판정이 같은 기준을 쓰는지
+  eq(allyOfferLabel({ mine: false, blockedUntil: 6, round: 6, taken: false, slotsFull: false }), 'R7부터 가능', '버튼 — 재동맹 금지');
+  eq(allyOfferLabel({ mine: false, blockedUntil: 0, round: 6, taken: true, slotsFull: false }), '상대 자리 없음', '버튼 — 상대 자리 없음');
+  eq(allyOfferLabel({ mine: false, blockedUntil: 0, round: 6, taken: false, slotsFull: true }), '내 자리 꽉 참', '버튼 — 내 자리 꽉 참');
+  eq(allyOfferLabel({ mine: true, blockedUntil: 0, round: 6, taken: false, slotsFull: false }), '동맹 중', '버튼 — 동맹 중');
+  ok(!canOfferAlly({ myTurn: true, mine: false, blockedUntil: 6, round: 6, taken: false, slotsFull: false }), '버튼 — R7부터 가능은 비활성');
+  ok(canOfferAlly({ myTurn: true, mine: false, blockedUntil: 5, round: 6, taken: false, slotsFull: false }), '버튼 — 제한 지나면 활성');
+  eq(bidButtonLabel(false, 3), '내 차례에 입찰 가능', '입찰 버튼 — 남의 차례');
+  eq(bidButtonLabel(true, 3), '3개 비공개 입찰 (턴 소모)', '입찰 버튼 — 내 차례');
 }
 
 /* 14. 배신 — 기술 특화 최대 3개 탈취·적대·2라운드 재동맹 금지·횟수 제한 없음(2번째부터 ⭐−1) */
@@ -1630,9 +1637,9 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   );
   ok(!ak.done({ ...p, alliedEver: ['a'], aidGiven: 1 } as Player, ctx), '외교왕 — 동맹 1개국은 미달');
   const peace = goalDef('peacemaker')!;
-  ok(!peace.done({ ...p, allyIds: ['a', 'b'], betrayCount: 1 } as Player, ctx), '평화주의자 — 배신하면 실패');
-  ok(peace.done({ ...p, allyIds: ['a', 'b'], betrayCount: 0 } as Player, ctx), '평화주의자 — 배신 없이 최종 동맹 2');
-  ok(!peace.done({ ...p, allyIds: ['a'], betrayCount: 0 } as Player, ctx), '평화주의자 — 동맹 1은 미달');
+  ok(!peace.done({ ...p, allyIds: ['a', 'b'], betrayCount: 1 } as Player, ctx), '평화 유지국 — 배신하면 실패');
+  ok(peace.done({ ...p, allyIds: ['a', 'b'], betrayCount: 0 } as Player, ctx), '평화 유지국 — 배신 없이 최종 동맹 2');
+  ok(!peace.done({ ...p, allyIds: ['a'], betrayCount: 0 } as Player, ctx), '평화 유지국 — 동맹 1은 미달');
   eq(goalDef('aidKing')!.done({ ...p, aidGiven: 2 } as Player, ctx), true, '국제 공헌국 — 원조 제공 2회');
   ok(!goalDef('aidKing')!.done({ ...p, aidGiven: 1 } as Player, ctx), '국제 공헌국 — 1회는 미달');
   const bal = goalDef('balance')!;
@@ -1768,7 +1775,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(after.retaliationChoices[0].betrayerId, p3.id, '남은 대상은 다른 배신국');
 }
 
-/* 49. 체결 즉시 보상은 같은 나라와 최초 1회 — 해제·재체결로 중복 획득 불가 */
+/* 49. 체결 즉시 보상은 같은 나라와 최초 1회 — 동맹이 끝난 뒤 재체결로 중복 획득 불가 */
 {
   const g = humanGame(491);
   const [p1, p2] = g.players;
@@ -1779,14 +1786,20 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const spec1 = country(p1.country).specialty;
   const gained = playerOf(acc.state, p2.id).res[spec1] - before;
   ok(gained > 0, '첫 체결 즉시 보상 지급', String(gained));
-  active(acc.state, p1.id);
-  const rel = run(acc.state, { type: 'allianceRelease', target: p2.id }, p1.id);
-  ok(rel.ok, '동맹 해제', rel.message);
-  active(rel.state, p1.id);
-  const off2 = run(rel.state, { type: 'allianceOffer', target: p2.id }, p1.id);
+  // v8.2 — 평화 해제가 없어져 동맹이 끊기는 길은 배신뿐이다. 여기서는 '한 번 끝난 동맹을 다시 맺어도
+  //        체결 즉시 보상이 또 나오지 않는지'만 보면 되므로 상태에서 동맹만 직접 끊는다(배신 탈취·⭐ 변수 제거).
+  const st = structuredClone(acc.state);
+  const al = playerOf(st, p1.id);
+  const bl = playerOf(st, p2.id);
+  al.allyIds = (al.allyIds ?? []).filter((id) => id !== bl.id);
+  bl.allyIds = (bl.allyIds ?? []).filter((id) => id !== al.id);
+  delete al.allySince[bl.id];
+  delete bl.allySince[al.id];
+  active(st, p1.id);
+  const off2 = run(st, { type: 'allianceOffer', target: p2.id }, p1.id);
   const acc2 = run(off2.state, { type: 'dealAccept' }, p2.id);
   ok(acc2.ok, '재체결', acc2.message);
-  eq(playerOf(acc2.state, p2.id).res[spec1], playerOf(rel.state, p2.id).res[spec1], '재체결 즉시 보상 없음');
+  eq(playerOf(acc2.state, p2.id).res[spec1], playerOf(st, p2.id).res[spec1], '재체결 즉시 보상 없음');
   ok(playerOf(acc2.state, p2.id).alliancePaidPairs.includes(p1.id), '쌍별 보상 이력 기록');
 }
 
@@ -2115,6 +2128,26 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   playState.phase = 'play';
   playState.turnSerial = goalState.turnSerial;
   eq(mergeOnlineState(goalState, playState).phase, 'play', '온라인 병합 — 단계가 앞선 상태 채택');
+  // v8.2 — AI 제안은 턴 번호를 올리지 않는다. 같은 번호여도 서버가 확정한 pendingDeal을 받아들여야 한다.
+  const noDeal = clone(g);
+  noDeal.pendingDeal = null;
+  const withDeal = clone(g);
+  withDeal.pendingDeal = {
+    fromId: withDeal.players[1].id,
+    toId: withDeal.myId,
+    kind: 'alliance',
+    give: {},
+    want: {},
+    chain: 0,
+    counterLeft: 0,
+  };
+  withDeal.turnSerial = noDeal.turnSerial;
+  eq(
+    mergeOnlineState(noDeal, withDeal).pendingDeal?.toId,
+    withDeal.myId,
+    '온라인 병합 — 같은 턴 번호의 AI 제안 창을 받는다',
+  );
+  eq(mergeOnlineState(withDeal, noDeal).pendingDeal, null, '온라인 병합 — 응답이 끝난 협상은 닫힌다');
 }
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
@@ -2143,7 +2176,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const ctx = { opponents: 3 };
   const p = playerOf(base(621), 'me');
   eq(goalDef('allianceKing')!.bonus, 2, '외교왕 보상 ⭐2');
-  eq(goalDef('peacemaker')!.bonus, 1, '평화주의자 보상 ⭐1');
+  eq(goalDef('peacemaker')!.bonus, 1, '평화 유지국 보상 ⭐1');
   eq(goalBonus(goalDef('contractKing')!), 3, '계약왕 기본 보상 ⭐3');
   BALANCE.contractKingBonus = 4;
   eq(goalBonus(goalDef('contractKing')!), 4, '계약왕 보상 상향 스위치 ⭐4');
@@ -2202,10 +2235,10 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     !ind.done({ ...p, dev: 5, stats: { ...p.stats, contracts: 0 }, res: { ...p.res, [spec]: 9 } } as Player, ctx),
     '산업 강국 — 계약 수주가 없으면 미달',
   );
-  eq(goalDifficulty(goalDef('peacemaker')!), '쉬움', '난이도 표기 — 평화주의자 쉬움');
-  eq(goalDifficulty(goalDef('multilateral')!), '보통', '난이도 표기 — 다자 보통');
-  eq(goalDifficulty(goalDef('balanceDev')!), '보통', '난이도 표기 — 균형 보통');
-  eq(goalDifficulty(goalDef('industryPower')!), '어려움', '난이도 표기 — 산업 어려움');
+  // v8.2 — 비밀임무 카드에서 난이도(쉬움/보통/어려움) 표기를 완전히 빼고 달성 별만 남겼다
+  ok(goalDefs().every((g2) => g2.bonus >= 1), '임무 보상은 별로만 표기');
+  ok(goalDefs().every((g2) => !/쉬움|보통|어려움/.test(g2.hint)), '임무 안내에 난이도 문구 없음');
+  ok(goalDef('peacemaker')!.label === '평화 유지국', '평화 유지국 명칭');
   // 모든 국가에 같은 4장이 주어진다
   const cg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 633 });
   ok(cg.players.every((x) => x.goals.length === 4), '모든 국가에 4장 제시');

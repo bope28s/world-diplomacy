@@ -53,103 +53,36 @@ function curve(a: [number, number], b: [number, number], bend: number, shift = 0
 }
 
 /**
- * 지도 위 특화 산업 건물 — 발전 Lv.1~5에 따라 단계별로 자라난다(v8.0).
- * 나라 특화 자원마다 실루엣이 다르고(금융가·농장·발전소·연구소), 단계가 오르면
- * 부속 건물·탑·연기·안테나가 더해진다. 360px 폭에서도 국기·국가명·별 배지와 겹치지 않게
- * 지도 마커 위쪽에만 그린다(아래 CSS의 translate 참고).
+ * 지도 위 특화 산업 건물 — 3D 아이소메트릭 미니어처 이미지(v8.2).
+ * 나라 특화 자원마다 다른 모델(금융가·농장·발전소·연구소)이고, 발전 단계에 따라
+ * 초기(농가·지점)·중기(사일로·발전 설비)·완성(캠퍼스·스카이라인) 세 가지 모델로 자란다.
+ * 같은 모델 안에서도 높이가 Lv.1 17px → Lv.5 27px로 커지고, Lv.5에는 금빛 빛무리를 준다.
+ * 360px 폭에서도 국기·국가명·별 배지와 겹치지 않게 지도 마커 위쪽에만 그린다(CSS의 translate).
  */
-function Building({ stage, color, specialty }: { stage: number; color: string; specialty: ResourceKey }) {
-  const lv = Math.min(5, Math.max(1, stage));
-  const width = 22 + lv * 3.6; // Lv1 26px → Lv5 40px — 단계 차이가 한눈에 보이게 (모바일은 CSS에서 축소)
-  // 어두운 외곽선 + 국가색 — 밝은 지도 위에서도 실루엣이 또렷하게 읽힌다
-  const body = { fill: color, stroke: '#132a3d', strokeWidth: 1.3, strokeLinejoin: 'round' as const };
-  const win = (x: number, y: number, w = 1.8, h = 2.4) => <rect key={`w${x}-${y}`} x={x} y={y} width={w} height={h} fill="#fff" opacity={0.82} />;
+export const BUILDING_H = [17, 20, 23, 25, 27];
 
+/** 발전 Lv.(1~5) → 이미지 단계(1 초기 · 2 중기 · 3 완성) */
+export function buildingStage(lv: number): 1 | 2 | 3 {
+  if (lv >= 5) return 3;
+  if (lv >= 3) return 2;
+  return 1;
+}
+
+export function buildingAsset(specialty: ResourceKey, lv: number): string {
+  return `/buildings/${specialty}-${buildingStage(lv)}.webp`;
+}
+
+function Building({ stage, specialty }: { stage: number; specialty: ResourceKey }) {
+  const lv = Math.min(5, Math.max(1, stage));
   return (
-    <svg width={width} height={Math.round((width * 34) / 44)} viewBox="0 0 44 34" aria-hidden>
-      <ellipse cx="22" cy="31" rx="16" ry="2" fill="#000" opacity="0.18" />
-      <g {...body}>
-        {specialty === 'money' && (
-          <>
-            {/* 금융가 — 중앙 탑이 자라고 좌우에 부속 건물이 붙는다 */}
-            {lv >= 3 && <rect x="18.5" y={lv >= 4 ? 6 : 10} width="7" height="14" rx="1" />}
-            {lv >= 5 && (
-              <>
-                <rect x="6" y="18" width="6" height="8" rx="1" />
-                <rect x="32" y="18" width="6" height="8" rx="1" />
-              </>
-            )}
-            <path d="M7 22 L22 13.5 L37 22 Z" />
-            <rect x="9" y="22" width="26" height="7" rx="1" />
-            {lv >= 3 ? win(20.8, 9) : null}
-            {lv >= 4 ? [win(20.8, 13), win(20.8, 17)].map((x) => x) : null}
-            {lv >= 2 && [13, 19.5, 26].map((x) => <rect key={`c${x}`} x={x} y="23" width="2" height="6" fill="#fff" opacity="0.75" />)}
-            {lv >= 5 && <path d="M22 6 L22 2.5" stroke="#fff" strokeWidth="1.2" fill="none" />}
-          </>
-        )}
-        {specialty === 'food' && (
-          <>
-            {/* 농장 — 곳간과 사일로, 단계가 오르면 사일로가 늘고 이랑이 생긴다 */}
-            <rect x="7" y={lv >= 2 ? 19 : 20} width="14" height="11" rx="1" />
-            <path d="M5 20 L14 12.5 L23 20 Z" />
-            {win(11, 24, 2.4, 4)}
-            {lv >= 2 && <rect x="23.5" y={lv >= 4 ? 11 : 15} width="7" height={lv >= 4 ? 15 : 11} rx="3" />}
-            {lv >= 3 && <rect x="32" y="18" width="6" height="12" rx="2.6" />}
-            {lv >= 4 && win(25, 14, 1.6, 2)}
-            {lv >= 5 && (
-              <g fill="none" stroke="#fff" strokeWidth="1.1" opacity="0.85">
-                <path d="M3 29.5 L3 27" />
-                <path d="M6 29.5 L6 27.5" />
-                <path d="M9 29.5 L9 27" />
-              </g>
-            )}
-          </>
-        )}
-        {specialty === 'energy' && (
-          <>
-            {/* 발전소 — 굴뚝과 연기, 단계가 오르면 설비가 늘어난다 */}
-            <rect x={lv >= 3 ? 5 : 7} y="22" width={lv >= 3 ? 26 : 20} height="8" rx="1" />
-            <rect x="11" y={lv >= 2 ? 11 : 13} width="4" height="11" rx="0.8" />
-            {lv >= 2 && <rect x="18" y="14" width="4" height="8" rx="0.8" />}
-            {lv >= 3 && <circle cx="30" cy="19" r="4.6" />}
-            {lv >= 4 && (
-              <g fill="#fff" opacity="0.55">
-                <circle cx="13" cy="8.5" r="1.6" />
-                <circle cx="16" cy="6" r="1.2" />
-                <circle cx="20" cy="11" r="1.4" />
-              </g>
-            )}
-            {lv >= 5 && (
-              <>
-                <rect x="24" y="12" width="3.4" height="10" rx="0.8" />
-                <path d="M36 22 L36 10" stroke="#fff" strokeWidth="1.2" fill="none" />
-              </>
-            )}
-            {lv >= 3 && win(9, 24, 2, 2.4)}
-            {lv >= 3 && win(25, 24, 2, 2.4)}
-          </>
-        )}
-        {specialty === 'tech' && (
-          <>
-            {/* 연구소 — 돔과 안테나, 단계가 오르면 위성 접시와 고층 탑이 붙는다 */}
-            {lv >= 4 && <rect x="16" y={5} width="4.5" height="16" rx="1" />}
-            <rect x={lv >= 3 ? 8 : 10} y="21" width={lv >= 3 ? 18 : 16} height="9" rx="1" />
-            <path d="M11.5 21 A6.5 6.5 0 0 1 24.5 21" />
-            {lv >= 2 && <path d="M18 14.5 L18 8" stroke="#fff" strokeWidth="1.2" fill="none" />}
-            {lv >= 3 && <rect x="27" y="23" width="9" height="7" rx="1" />}
-            {lv >= 4 && <ellipse cx="31.5" cy="19.5" rx="4.6" ry="2.4" transform="rotate(-18 31.5 19.5)" />}
-            {lv >= 5 && (
-              <g fill="none" stroke="#fff" strokeWidth="1.1" opacity="0.85">
-                <path d="M20.5 5.5 A7 7 0 0 1 24 4" />
-                <path d="M22 3.2 A9 9 0 0 1 25.5 2" />
-              </g>
-            )}
-            {win(13, 24, 2, 2.4)}
-            {lv >= 3 && win(30, 25, 2, 2.2)}
-          </>
-        )}
-      </g>
-    </svg>
+    <img
+      className={`building-img ${lv >= 5 ? 'is-max' : ''}`}
+      src={buildingAsset(specialty, lv)}
+      height={BUILDING_H[lv - 1]}
+      alt=""
+      draggable={false}
+      aria-hidden
+    />
   );
 }
 
@@ -347,7 +280,7 @@ export default function WorldMap({
               }}
               aria-hidden
             >
-              <Building stage={m.player.dev} color={m.color} specialty={country(m.player.country).specialty} />
+              <Building stage={m.player.dev} specialty={country(m.player.country).specialty} />
             </div>
           ))}
 

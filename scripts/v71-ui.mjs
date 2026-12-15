@@ -67,7 +67,7 @@ const mission = await p.evaluate(() => {
 });
 console.log('[mission]', JSON.stringify(mission, null, 1));
 
-/* 평화주의자(첫 카드) 선택 */
+/* 평화 유지국(첫 카드) 선택 */
 await p.locator('.mission-card').first().click();
 await p.waitForSelector('.overlay[aria-label="비밀임무 선택"]', { state: 'detached', timeout: 15000 }).catch(() => {});
 await wait(700);

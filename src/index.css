@@ -142,6 +142,16 @@ button {
   color: var(--ink);
   box-shadow: var(--shadow-sm);
 }
+/* v8.2 — 못 누르는 버튼은 한눈에: 동맹 제안(R7부터 가능·상대 자리 없음) 등 */
+.btn-ghost:disabled {
+  opacity: 0.42;
+  color: #9aa4ae;
+  background: #f1efe9;
+  border-color: #dcd8cf;
+  box-shadow: none;
+  filter: grayscale(0.4);
+  cursor: default;
+}
 .btn-quiet {
   background: transparent;
   color: var(--muted);
@@ -967,6 +977,7 @@ button {
   position: absolute;
   transform: translate(-50%, -50%);
   pointer-events: auto;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1046,8 +1057,28 @@ button {
   position: absolute;
   transform: translate(-50%, calc(-100% - 13px));
   pointer-events: none;
-  filter: drop-shadow(0 3px 4px rgba(48, 68, 82, 0.28));
-  z-index: 1;
+  /* v8.2 — 건물은 국기·별 배지보다 뒤에: 겹치는 자리는 마커가 앞에 서서 가린다 */
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* v8.2 — 3D 미니어처 건물 이미지 */
+.building-img {
+  display: block;
+  width: auto;
+  filter: drop-shadow(0 3px 4px rgba(18, 32, 46, 0.38));
+  user-select: none;
+}
+.building-img.is-max {
+  filter: drop-shadow(0 0 5px rgba(255, 208, 110, 0.85)) drop-shadow(0 3px 5px rgba(18, 32, 46, 0.45));
+}
+/* 지도가 넓은 PC에서는 건물도 조금 크게 — 모바일에서는 국기·별 배지를 가리지 않게 그대로 둔다 */
+@media (min-width: 900px) {
+  .building-img {
+    transform: scale(1.55);
+    transform-origin: bottom center;
+  }
 }
 .ship {
   font-size: 12px;
@@ -7778,33 +7809,20 @@ button {
   margin-right: 2px;
 }
 
-/* 원조·무역 실행 버튼의 잠금 상태를 한눈에 — 사유는 바로 위 안내 줄에 있다 */
+/* 원조·무역·입찰 실행 버튼의 잠금 상태를 한눈에 — 사유는 바로 위 안내 줄이나 버튼 문구에 있다 */
 .sheet-cta .btn-primary:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
+  filter: grayscale(0.75) brightness(1.02);
+  box-shadow: none;
   cursor: default;
 }
 
 /* ═══════════════ v8.0 — Lv.3 전략 분기 · 공개상 현황 · 건물 단계 ═══════════════ */
 
-/* 지도 위 건물 — 화면이 좁으면 함께 줄여 국기·국가명·별 배지를 가리지 않는다 */
-.building svg {
-  display: block;
-}
-@media (max-width: 560px) {
-  .building svg {
-    transform: scale(0.95);
-    transform-origin: bottom center;
-  }
-}
-@media (max-width: 420px) {
-  .building svg {
-    transform: scale(0.76);
-    transform-origin: bottom center;
-  }
-}
+/* 지도 위 건물 — 3D 이미지는 높이로만 키우고 폭은 그림 비율을 따른다(국기·별 배지를 가리지 않게) */
 @media (max-width: 350px) {
-  .building svg {
-    transform: scale(0.76);
+  .building {
+    transform: translate(-50%, calc(-100% - 11px)) scale(0.92);
     transform-origin: bottom center;
   }
 }
@@ -7968,4 +7986,21 @@ button {
   font-style: normal;
   font-size: 11px;
   margin-left: 2px;
+}
+
+/* ═══════════════ v8.2 — 온라인 저장 실패 알림 · 3D 건물 스프라이트 ═══════════════ */
+
+/* 진행 중(playing) 화면에서도 저장·동기화 실패를 알린다 */
+.net-alert {
+  position: relative;
+  margin: 0 0 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #fff4e2;
+  border: 1px solid #f0c98a;
+  color: #8a5a12;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  box-shadow: 0 4px 10px rgba(48, 68, 82, 0.12);
 }

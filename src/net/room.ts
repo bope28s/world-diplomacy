@@ -40,6 +40,17 @@ function randomCode(): string {
   return String(Math.floor(Math.random() * 10000)).padStart(4, '0');
 }
 
+/**
+ * 4자리 코드가 이미 쓰이고 있는지(기본키 중복 23505) — 이때만 다른 코드로 다시 뽑는다.
+ * v8.2: upsert는 같은 코드일 때 기존 방을 통째로 덮어썼다(다른 가족의 방이 사라짐). insert로 바꾸고
+ * 중복 에러일 때만 재시도한다.
+ */
+export function isDuplicateCodeError(error: { code?: string | null; message?: string | null } | null | undefined): boolean {
+  if (!error) return false;
+  if (error.code === '23505') return true;
+  return /duplicate|violat|23505/i.test(error.message ?? '');
+}
+
 export function newSeat(name: string, country: CountryId, support: boolean, advisor: boolean): Seat {
   return {
     id: `p-${Math.random().toString(36).slice(2, 8)}`,
@@ -75,11 +86,11 @@ export async function createRoom(seat: Seat, seed: number): Promise<RoomData> {
     };
     const { data, error } = await supabase
       .from('diplomacy_rooms')
-      .upsert({ code, status: 'lobby', state, version: 1, closed: false })
+      .insert({ code, status: 'lobby', state, version: 1, closed: false })
       .select()
       .maybeSingle<RoomRow>();
     if (!error && data) return data.state;
-    if (error && !/duplicate|violat|23505/i.test(error.message)) throw error;
+    if (!isDuplicateCodeError(error)) throw error ?? new Error('방을 만들지 못했어요.');
     void seed;
   }
   throw new Error('방을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.');

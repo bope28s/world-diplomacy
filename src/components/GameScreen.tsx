@@ -46,6 +46,8 @@ interface Props {
   muted: boolean;
   onToggleMute: () => void;
   online?: { code: string; mine: boolean };
+  /** 온라인 저장·동기화 실패 — 진행 중 화면에서도 상단에 알린다(v8.2) */
+  onlineError?: string | null;
 }
 
 type Sheet =
@@ -110,7 +112,7 @@ function snapshot(g: GameState): Snap {
   return { players, pairs, betraySerial: g.lastBetrayal?.serial ?? -1, leaderId: g.leaderId, round: g.round };
 }
 
-export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online }: Props) {
+export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online, onlineError }: Props) {
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
@@ -541,7 +543,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       // 거절은 이벤트 대기열의 사유 팝업이 맡는다 — 토스트를 겹치지 않게 띄우지 않는다
       if (!/거절/.test(result.message)) showToast(result.message);
     }
-    if (a.type === 'dev' || a.type === 'bid' || a.type === 'market' || a.type === 'betray' || a.type === 'allianceOffer' || a.type === 'allianceRelease') {
+    if (a.type === 'dev' || a.type === 'bid' || a.type === 'market' || a.type === 'betray' || a.type === 'allianceOffer') {
       setSheet(null);
     }
     // AI가 그 자리에서 역제안/제안하면 협상 창으로 바로 넘긴다
@@ -698,6 +700,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       </div>
 
       <div className="v51-stage">
+        {onlineError && (
+          <div className="net-alert" role="status">
+            ⚠️ {onlineError}
+          </div>
+        )}
         <div className="v51-map-wrap">
           <div className="bd-map">
             <WorldMap

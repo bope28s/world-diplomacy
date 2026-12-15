@@ -282,7 +282,6 @@ function actionKind(a: Action): ActionKind {
     case 'bid':
       return 'contract';
     case 'allianceOffer':
-    case 'allianceRelease':
       return 'alliance';
     case 'betray':
       return 'betray';
@@ -862,16 +861,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
-  /* 8) 동맹 해제 — 선두가 된 동맹국과는 손절하고 새 파트너를 찾는다 */
-  if ((ai.allyIds ?? []).length && state.round >= 5) {
-    const weakest = alliesOf(state, ai).sort((a, b) => a.stars - b.stars)[0];
-    const ally = alliesOf(state, ai).sort((a, b) => b.stars - a.stars)[0];
-    const target = ally && ally.stars >= ai.stars + 3 && ally.stars >= 6 ? ally : null;
-    if (target && chance(state, `release-${ai.id}`, 0.22 * style.betray)) {
-      cands.push({ score: 1.1 * style.alliance, action: { type: 'allianceRelease', target: target.id } });
-    }
-    void weakest;
-  }
+  /* 8) (v8.2 폐지) 동맹 해제 — 동맹을 비우는 길은 배신뿐이다. 선두 동맹국 손절은 아래 배신 후보가 맡는다. */
 
   /* 9) 배신 — 동맹 중 하나를 골라 특화를 상한까지 탈취(자금 8 · 식량 4 · 에너지 4 · 기술 3) */
   if ((ai.allyIds ?? []).length) {

@@ -92,7 +92,7 @@ export interface Player {
   /** 비밀 목표 후보 2개와 선택 */
   goals: string[];
   goal: string | null;
-  /** 동맹 상대 — 최대 2개국(v6.3), 배신·해제 전까지 영구 */
+  /** 동맹 상대 — 최대 2개국(v6.3), 배신 전까지 영구. v8.2에서 '평화 해제'를 없앴다 */
   allyIds: string[];
   /** 동맹별 체결 라운드 — 다음 라운드 생산부터 특화 보너스 */
   allySince: Record<string, number>;
@@ -121,7 +121,7 @@ export interface Player {
   tradeCounts?: Record<string, number>;
   /** 한 번이라도 동맹한 나라 전부 — 외교왕 목표(서로 다른 3개국) 판정용 */
   alliedEver: string[];
-  /** 체결 즉시 보상을 이미 받은 나라 쌍 — 해제·재체결로 중복 획득 금지 */
+  /** 체결 즉시 보상을 이미 받은 나라 쌍 — 배신 뒤 재체결로 중복 획득 금지 */
   alliancePaidPairs: string[];
   /** 보복으로 배신국 특화 생산이 줄어드는 라운드 */
   retaliationPenalty: { round: number; resource: ResourceKey; amount: number } | null;
@@ -352,7 +352,6 @@ export type Action =
   | { type: 'market'; buys: Partial<Resources>; sells: Partial<Resources> }
   | { type: 'bid'; qty: number }
   | { type: 'allianceOffer'; target: string }
-  | { type: 'allianceRelease'; target?: string }
   | { type: 'aidOffer'; target: string; give: Partial<Resources> }
   | { type: 'aidRequest'; target: string; want: Partial<Resources> }
   | { type: 'betray'; target: string }

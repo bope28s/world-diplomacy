@@ -1097,8 +1097,6 @@ function actionLabel(action: Action): string {
       return '🏆 입찰';
     case 'allianceOffer':
       return '🌐 동맹';
-    case 'allianceRelease':
-      return '🕊️ 동맹 해제';
     case 'betray':
       return '⚔️ 배신';
     case 'aidOffer':
@@ -1410,7 +1408,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (!target || target.id === actor.id) return fail(s, '상대를 찾을 수 없습니다.');
       if ((actor.allyIds ?? []).includes(target.id)) return fail(s, `${target.name}와(과) 이미 동맹 중입니다.`);
       if ((actor.allyIds ?? []).length >= RULES.alliance.max) {
-        return fail(s, `동맹은 최대 ${RULES.alliance.max}개국까지입니다. 먼저 하나를 해제하세요.`);
+        return fail(s, `동맹은 최대 ${RULES.alliance.max}개국까지입니다. 먼저 하나를 배신하세요.`);
       }
       if ((target.allyIds ?? []).length >= RULES.alliance.max) return fail(s, `${target.name}은(는) 동맹 자리가 이미 찼습니다.`);
       if (actor.noAllyUntil >= s.round) return fail(s, `배신 직후입니다 — R${actor.noAllyUntil + 1}부터 동맹할 수 있습니다.`);
@@ -1453,7 +1451,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         give: {},
         want: {},
         chain: 0,
-        note: '배신·해제 전까지 이어지는 영구 동맹 제안입니다.',
+        note: '배신 전까지 이어지는 영구 동맹 제안입니다.',
         counterLeft: 0,
       };
       log(s, 'alliance', `${actor.name} → ${target.name} 동맹 제안`);
@@ -1471,17 +1469,6 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         message: actor.isAI ? `${target.name}의 동맹 제안 — 지금 수락/거절하세요.` : `${target.name}의 응답을 기다립니다.`,
         major: true,
       };
-    }
-
-    case 'allianceRelease': {
-      const blocked = requireTurn();
-      if (blocked) return blocked;
-      const list = alliesOf(s, actor);
-      if (!list.length) return fail(s, '해제할 동맹이 없습니다.');
-      const ally = action.target ? list.find((p) => p.id === action.target) : list[list.length - 1];
-      if (!ally) return fail(s, '동맹 중인 나라가 아닙니다.');
-      releaseAlliance(s, actor, ally);
-      return { ok: true, state: s, message: `${ally.name}와(과) 동맹을 평화롭게 해제했습니다.`, major: true };
     }
 
     case 'betray': {
@@ -1737,7 +1724,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (proposal.toId !== actor.id) return fail(s, '내게 온 제안이 아닙니다.');
       if (proposal.kind !== 'alliance') return fail(s, '동맹 제안이 아닙니다.');
       const from = playerOf(s, proposal.fromId);
-      if ((actor.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '동맹 자리가 찼습니다 — 먼저 하나를 해제하세요.');
+      if ((actor.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '동맹 자리가 찼습니다 — 먼저 하나를 배신하세요.');
       if ((from.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '제안국의 동맹 자리가 이미 찼습니다.');
       s.proposals.splice(idx, 1);
       formAlliance(s, from, actor);
@@ -1761,7 +1748,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (d.toId !== actor.id) return fail(s, '내게 온 협상이 아닙니다.');
       const from = playerOf(s, d.fromId);
       if (d.kind === 'alliance') {
-        if ((actor.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '동맹 자리가 찼습니다 — 먼저 하나를 해제하세요.');
+        if ((actor.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '동맹 자리가 찼습니다 — 먼저 하나를 배신하세요.');
         if ((from.allyIds ?? []).length >= RULES.alliance.max) return fail(s, '상대의 동맹 자리가 이미 찼습니다.');
         s.pendingDeal = null;
         formAlliance(s, from, actor);
@@ -1928,20 +1915,21 @@ function finalizeTrade(
   gain(from, want);
   pay(to, want);
   gain(to, give);
-  const rel = relationOf(s, from.id, to.id);
-  rel.score = Math.min(6, rel.score + 1);
   // v8.1 — 교역 성사 집계·보너스 기준 통일: 모든 보상은 '실질 교환'(양쪽 1개 이상 · 같은 맞바꿈 아님)만 인정
+  // v8.2 — 세계 호황 돈 보너스·외교 관계 상승도 같은 기준 안으로 (1↔1 맞교환으로 자금·관계를 긁지 못하게)
   const substant = substantiveTrade(give, want);
   if (substant) {
     from.stats.trades += 1;
     to.stats.trades += 1;
+    const rel = relationOf(s, from.id, to.id);
+    rel.score = Math.min(6, rel.score + 1);
   }
   playerOf(s, originId).stats.tradeSuccess += 1;
   if (!from.tradedThisRound.includes(to.id)) from.tradedThisRound.push(to.id);
   if (!to.tradedThisRound.includes(from.id)) to.tradedThisRound.push(from.id);
 
   const bonus = s.event?.tradeBonus ?? 0;
-  if (bonus) {
+  if (substant && bonus) {
     from.res.money += bonus;
     to.res.money += bonus;
   }
@@ -1981,7 +1969,11 @@ function finalizeTrade(
   }
 
   // 제3자에게는 체결 사실만 — 품목·수량은 당사자에게만 보여 준다(비밀 협상)
-  log(s, 'trade', `${from.name} ↔ ${to.name} 무역 체결 (품목 비공개)${bonus ? ` · 무역 보너스 +💰${bonus}` : ''}`);
+  log(
+    s,
+    'trade',
+    `${from.name} ↔ ${to.name} 무역 체결 (품목 비공개)${substant && bonus ? ` · 무역 보너스 +💰${bonus}` : ''}`,
+  );
   news(
     s,
     '🤝',
@@ -2015,7 +2007,7 @@ function formAlliance(s: GameState, a: Player, b: Player) {
   rel.noAllyUntil = 0;
 
   // 체결 즉시 서로 상대 특화 자원 — 첫 동맹은 자금 +3/나머지 +1, 두 번째 동맹은 절반(자금 2/나머지 1).
-  // v6.4: 같은 두 나라 사이 체결 즉시 보상은 최초 1회만 — 해제·재체결로 중복 획득할 수 없다.
+  // v6.4: 같은 두 나라 사이 체결 즉시 보상은 최초 1회만 — 배신 뒤 재체결로 중복 획득할 수 없다.
   const sa = country(a.country).specialty;
   const sb = country(b.country).specialty;
   const pairNew = !(a.alliancePaidPairs ?? []).includes(b.id);
@@ -2060,15 +2052,6 @@ function formAlliance(s: GameState, a: Player, b: Player) {
     `${country(a.country).short} · ${country(b.country).short} 동맹${pairNew ? ` — 즉시 ${RES_NAME[sb]} +${gainA} · ${RES_NAME[sa]} +${gainB}` : ''}${starNote}`,
     { aId: a.id, bId: b.id, kind: 'alliance' },
   );
-}
-
-function releaseAlliance(s: GameState, a: Player, b: Player) {
-  a.allyIds = (a.allyIds ?? []).filter((id) => id !== b.id);
-  b.allyIds = (b.allyIds ?? []).filter((id) => id !== a.id);
-  delete a.allySince[b.id];
-  delete b.allySince[a.id];
-  log(s, 'alliance', `${a.name} ↔ ${b.name} 동맹을 평화롭게 해제했습니다.`);
-  news(s, '🕊️', `${country(a.country).flag}${country(a.country).short} ↔ ${country(b.country).flag}${country(b.country).short} 동맹 해제`, 'plain');
 }
 
 /* ───────────── 🎁 원조 ───────────── */

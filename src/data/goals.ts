@@ -63,7 +63,7 @@ function pct(now: number, need: number, unit: string): GoalProgress {
   return { now: n, need, text: `${n} / ${need}${unit}`, done: now >= need };
 }
 
-/** 이번 라운드까지 안 지킨 조건이 남아 있는지 — 평화주의자용 */
+/** 이번 라운드까지 안 지킨 조건이 남아 있는지 — 평화 유지국용 */
 function finalAllies(p: Player): number {
   return (p.allyIds ?? []).length;
 }
@@ -75,7 +75,7 @@ function aidExperience(p: Player): boolean {
 
 /**
  * v6.4 8종 — A~C 비교의 기준선.
- * 경제 대국 자금 10 · 산업왕 Lv.5+특화 6 · 균형 Lv.3+전 자원 4 · 외교왕 ⭐3 · 평화주의자 ⭐2.
+ * 경제 대국 자금 10 · 산업왕 Lv.5+특화 6 · 균형 Lv.3+전 자원 4 · 외교왕 ⭐3 · 평화 유지국 ⭐2.
  */
 export const GOALS_V64: GoalDef[] = [
   {
@@ -148,7 +148,7 @@ export const GOALS_V64: GoalDef[] = [
   },
   {
     id: 'peacemaker',
-    label: '평화주의자',
+    label: '평화 유지국',
     hint: '배신 없이 게임 종료 시 동맹 2개 유지',
     bonus: 2,
     exclude: [],
@@ -199,7 +199,7 @@ export const GOALS_V64: GoalDef[] = [
  *  · 산업왕: Lv.5만 (특화 6 조건 제거, ⭐3)
  *  · 균형 발전국: Lv.3 + 전 자원 3 (⭐3)
  *  · 외교왕: 동맹 2개국 + 원조 경험 (⭐3 → ⭐2)
- *  · 평화주의자: 무배신 + 최종 동맹 2개 (⭐2 → ⭐1)
+ *  · 평화 유지국: 무배신 + 최종 동맹 2개 (⭐2 → ⭐1)
  *  · 계약왕: 2회 수주 — ⭐3 유지/⭐4 상향을 시뮬레이션으로 비교(BALANCE.contractKingBonus)
  *  · 무역왕·국제 공헌국은 v6.4와 같다.
  */
@@ -265,7 +265,7 @@ export const GOALS_V70: GoalDef[] = [
   },
   {
     id: 'peacemaker',
-    label: '평화주의자',
+    label: '평화 유지국',
     hint: '배신 없이 게임 종료 시 동맹 2개 유지',
     bonus: 1,
     exclude: [],
@@ -313,7 +313,7 @@ export const GOALS_V70: GoalDef[] = [
 /**
  * v7.1 4종 선택형 비밀임무 — 모든 국가에 같은 4장을 제시하고 1장을 고른다.
  * (v7.0까지의 국가별 8종 2장 배정을 없앴다.)
- *  · ⭐1 평화주의자   : 배신 없이 최종 동맹 2개국
+ *  · ⭐1 평화 유지국   : 배신 없이 최종 동맹 2개국
  *  · ⭐2 다자 협력국 : 모든 상대국(3개국)과 각 3회 이상 교역 + 원조 제공 1회 이상
  *  · ⭐2 균형 발전국 : 발전 Lv.4 이상 + 종료 시 4종 자원 모두 2개 이상 보유(v8.0)
  *  · ⭐3 산업 강국    : 발전 Lv.5 + 특별 계약 1회 이상 수주 + 종료 시 특화 자원 8개 이상
@@ -321,7 +321,7 @@ export const GOALS_V70: GoalDef[] = [
 export const GOALS_V71: GoalDef[] = [
   {
     id: 'peacemaker',
-    label: '평화주의자',
+    label: '평화 유지국',
     hint: '배신하지 않고, 게임이 끝날 때 동맹 2개국 유지',
     bonus: 1,
     exclude: [],
@@ -393,13 +393,6 @@ export const GOALS_V71: GoalDef[] = [
     },
   },
 ];
-
-/** 임무 난이도 표기 — 보상 별이 클수록 어렵다(목표 선택 카드 배지) */
-export function goalDifficulty(def: GoalDef): '쉬움' | '보통' | '어려움' {
-  if (def.bonus >= 3) return '어려움';
-  if (def.bonus <= 1) return '쉬움';
-  return '보통';
-}
 
 /** 상대국 중 가장 적게 교역한 상대의 교역 횟수 — 3개국 전부와 2회 이상이어야 한다 */
 function minPartnerTrades(p: Player, opponents: number): number {

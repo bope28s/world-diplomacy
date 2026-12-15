@@ -86,7 +86,7 @@ console.log('tmp-v81-aidopen.json | 동맹', aoAlly.id, '| 상대 보유', JSON.
 const last = build(10, 'KR', ['DE', 'US', 'ZA']);
 for (const p of last.players) {
   p.goal = 'peacemaker';
-  p.betrayCount = 2; // 평화주의자 미달성
+  p.betrayCount = 2; // 평화 유지국 미달성
   p.res = { money: 30, food: 20, energy: 20, tech: 20 };
 }
 const lastMe = last.players.find((p) => p.id === last.myId)!;
@@ -101,7 +101,7 @@ const done = createGame({ myCountry: 'KR', aiCountries: ['DE', 'US', 'AU'], seed
 done.phase = 'play';
 for (const p of done.players) {
   p.goal = p.goals[0] ?? 'peacemaker';
-  p.betrayCount = 2; // 평화주의자는 배신으로 미달성
+  p.betrayCount = 2; // 평화 유지국는 배신으로 미달성
 }
 const fin = finishGame(done, 'rounds');
 fs.writeFileSync('scripts/tmp-v81-result.json', JSON.stringify(fin));
