@@ -108,10 +108,10 @@ v9.0 로드맵(2단계)의 마무리입니다. **8개국·4대 행동·4종 자�
 | `npm run check` | **1,046개 통과 · 0실패** (v9.3 신규 143항목: 브리핑 모델/팝업·24장 매핑·성향 일치·사람 대사 숨김·칭호/서사 근거·재대전·카드 SVG·발전 미리보기·글자 크기) |
 | `sim-v80.ts` 시드 1 | 2,800판 · **밴드 8/8** · 22.6~27.5% (v8.5와 동일) |
 | `sim-v80.ts` 시드 9001 | 2,800판 · **밴드 8/8** · 21.7~29.6% (v8.5와 동일) |
-| 라이브 `scripts/v93-verify.mjs` | **52/52** · 콘솔 오류 0 — 타이틀·브리핑·가독성(360×700/1280×800)·건물 잘림/가림 0·발전 미리보기·결과·카드 PNG·재대전 |
+| 라이브 `scripts/v93-verify.mjs` | **52~53/53** · 콘솔 오류 0 — 타이틀·브리핑·가독성(360×700/1280×800)·건물 잘림/가림 0·발전 미리보기·결과·카드 PNG·재대전 |
 | 라이브 `scripts/v84-online.mjs` | **23/23** · 2기기 10라운드 완주 · 두 기기 최종 순위 동일 · 오류 0 |
 | 라이브 `scripts/v93-online-rematch.mjs` | **16/16** · 방장만 버튼 · 새 판 ID·좌석 유지 · 두 기기 모두 새 판 비밀임무 화면 |
-| 번들 | `assets/index-DVxdkISF.js` 704.88kB(gzip 226.12) · `assets/index-CJpMWmw3.css` 145.32kB(gzip 28.85) |
+| 번들 | `assets/index-BDZLzAv0.js` 704.94kB(gzip 226.13) · `assets/index-CJpMWmw3.css` 145.32kB(gzip 28.85) |
 
 - 스크린샷: `screens/v93-live/` — `01-home`·`02-home-aus`·`03-brief`·`04-board-360`·`05-board-1280`·
   `06-dev-preview`·`07-last-turn`·`08-result`·`09-result-card`·`10-rematch`·`11-rematch-board`·
