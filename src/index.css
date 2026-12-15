@@ -8237,7 +8237,7 @@ button {
 .chapter-flash {
   position: fixed;
   left: 50%;
-  top: 33%;
+  top: 22%;
   z-index: 96;
   pointer-events: none;
   transform: translate(-50%, -50%);
