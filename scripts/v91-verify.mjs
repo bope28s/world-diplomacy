@@ -409,7 +409,16 @@ for (const { w, h } of (process.env.WD_SIZES ?? '360x700,1280x800')
     await wait(450);
   }
   push(tag, 'R3→R4 챕터 전환 배너', /CHAPTER II/.test(chapterSeen), chapterSeen || '없음');
-  if (/CHAPTER II/.test(chapterSeen)) await shot('12-chapter-flash');
+  if (/CHAPTER II/.test(chapterSeen)) {
+    const fb = await p.locator('.chapter-flash').first().boundingBox().catch(() => null);
+    push(
+      tag,
+      '챕터 배너 — 모달 제목과 겹치지 않게 위쪽',
+      !!fb && fb.y + fb.height < 170,
+      fb ? `y ${Math.round(fb.y)}~${Math.round(fb.y + fb.height)}` : '없음',
+    );
+    await shot('12-chapter-flash');
+  }
   await closeOverlays();
   await layoutCheck('R4');
 
