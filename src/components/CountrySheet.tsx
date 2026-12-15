@@ -91,7 +91,10 @@ export default function CountrySheet({
         </div>
         <div className="cs-stat">
           <span>🏭 발전</span>
-          <b>Lv{p.dev}</b>
+          <b>
+            Lv{p.dev}
+            {p.branchChoice && <i className="cs-branch">{p.branchChoice === 'influence' ? ' 🌐' : ' 🏗'}</i>}
+          </b>
           <em>
             {p.dev >= RULES.dev.max
               ? '최대'

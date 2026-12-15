@@ -7962,3 +7962,10 @@ button {
   padding: 1px 5px;
   white-space: nowrap;
 }
+
+/* Lv.3 전략 분기 표시 — 🏗 경제 성장형 / 🌐 국제 영향력형 */
+.cs-branch {
+  font-style: normal;
+  font-size: 11px;
+  margin-left: 2px;
+}
