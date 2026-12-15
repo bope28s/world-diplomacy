@@ -1,10 +1,11 @@
 import type { GameState, ResourceKey, Strategy } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound } from '../data/rules';
+import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
 import {
   alliesOf,
   devCost,
   economyWorth,
+  upkeepFor,
   upkeepGap,
   playerOf,
   productionOf,
@@ -54,7 +55,14 @@ export default function CountrySheet({
   const prod = game.production[p.id] ?? productionOf(game, p);
   const demand = tradeDemand(game, p);
   const up = upkeepGap(game, p);
-  const need = upkeepForRound(game.round);
+  // v8.1 — 그 나라의 유지비(독일 Lv.2+ 기술 −1)·4종 전체를 그대로 보여 준다
+  const need = upkeepFor(game, p);
+  const needText = ORDER.filter((k) => need[k] > 0)
+    .map((k) => `${RESOURCE_LABEL[k].icon}${need[k]}`)
+    .join(' ');
+  const lackText = ORDER.filter((k) => up[k] > 0)
+    .map((k) => `${RESOURCE_LABEL[k].icon}${up[k]}`)
+    .join(' ');
   const rel = isMe ? null : relationship(game, game.myId, p.id);
   const allies = alliesOf(game, p);
   const cost = devCost(game, p);
@@ -124,7 +132,7 @@ export default function CountrySheet({
         </div>
         <div className="cs-res">
           {ORDER.map((k) => (
-            <div key={k} className={`cs-res-i ${(k === 'food' && up.food > 0) || (k === 'money' && up.money > 0) ? 'is-short' : ''}`}>
+            <div key={k} className={`cs-res-i ${up[k] > 0 ? 'is-short' : ''}`}>
               <span>{RESOURCE_LABEL[k].icon}</span>
               <b>{p.res[k]}</b>
               <i>({prod[k]})</i>
@@ -132,11 +140,8 @@ export default function CountrySheet({
           ))}
         </div>
         <div className={`cs-note ${up.any ? 'is-warn' : ''}`}>
-          유지비 🌾{need.food}
-          {need.money ? ` + 💰${need.money}` : ''} — 라운드 종료 때 차감
-          {up.any
-            ? ` · ${[up.food ? `🌾${up.food}` : '', up.money ? `💰${up.money}` : ''].filter(Boolean).join(' ')} 부족해 ⭐−1`
-            : ' · 지금이면 충분'}
+          유지비 {needText} — 라운드 종료 때 차감
+          {up.any ? ` · ${lackText} 부족해 ⭐−1` : ' · 지금이면 충분'}
         </div>
       </div>
 
@@ -183,7 +188,7 @@ export default function CountrySheet({
             )}
             {up.any && (
               <span className="cs-rel-warn">
-                ⚠️ 유지비 부족 {[up.food ? `🌾${up.food}` : '', up.money ? `💰${up.money}` : ''].filter(Boolean).join(' ')} — 라운드 종료 시 ⭐−1
+                ⚠️ 유지비 부족 {lackText} — 라운드 종료 시 ⭐−1
               </span>
             )}
           </div>
@@ -206,7 +211,7 @@ export default function CountrySheet({
             )}
             {up.any && (
               <span className="cs-rel-warn">
-                ⚠️ 유지비 부족 {[up.food ? `🌾${up.food}` : '', up.money ? `💰${up.money}` : ''].filter(Boolean).join(' ')} — 라운드 종료 시 ⭐−1
+                ⚠️ 유지비 부족 {lackText} — 라운드 종료 시 ⭐−1
               </span>
             )}
             {p.dev < RULES.dev.max && (

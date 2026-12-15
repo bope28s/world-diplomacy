@@ -198,7 +198,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
                 <>
                   <span className={p.goalDone ? 'ok' : 'no'}>{g.label}</span>
                   <span className="dim" style={{ marginLeft: 'auto' }}>
-                    {p.goalDone ? `달성 ⭐+${goalBonus(g)}` : '실패'}
+                    {p.goalDone ? `달성 ⭐+${goalBonus(g)}` : '미달성'}
                   </span>
                 </>
               ) : (
@@ -281,41 +281,12 @@ export default function ResultScreen({ game, onRestart }: Props) {
             </div>
           </div>
 
+          {/* v8.1 — 중복 통계 정리: 위 요약(별·경제력·발전)과 겹치지 않게 활동 내역만 남긴다 */}
           <div className="title-chips">
-            <span className="title-chip">🏭 발전 Lv.{meRow?.dev ?? 1}</span>
             <span className="title-chip">🏆 계약 {meRow?.contracts ?? 0}회</span>
             <span className="title-chip">🤝 무역 {meRow?.trades ?? 0}회</span>
             <span className="title-chip">🌐 동맹 {meRow?.alliances ?? 0}회</span>
-            <span className="title-chip">🎁 원조 {meRow?.aid ?? 0}회</span>
-          </div>
-
-          <div className="result-stats">
-            <div>
-              <span>내 최종 별</span>
-              <b>⭐{meRow?.total ?? 0}</b>
-            </div>
-            <div>
-              <span>국가 발전</span>
-              <b>Lv.{meRow?.dev ?? 1}</b>
-            </div>
-            <div>
-              <span>계약 수주</span>
-              <b>{meRow?.contracts ?? 0}</b>
-            </div>
-            <div>
-              <span>무역 성사</span>
-              <b>{meRow?.trades ?? 0}</b>
-            </div>
-            <div>
-              <span>🎁 원조</span>
-              <b>
-                {meRow?.aid ?? 0}/{RULES.aid.maxGive}
-              </b>
-            </div>
-            <div className="is-econ">
-              <span>💠 경제력 (자원 환산)</span>
-              <b>{meRow?.economy ?? 0}</b>
-            </div>
+            <span className="title-chip">🎁 원조 {meRow?.aid ?? 0}/{RULES.aid.maxGive}회</span>
           </div>
         </>
       )}

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Action, GameEvent, GameState, ResourceKey } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL, devStarReward, upkeepForRound, upkeepNextRound } from '../data/rules';
-import { goalBonus, goalDef, goalDifficulty } from '../data/goals';
+import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
+import { goalBonus, goalDef } from '../data/goals';
 import {
   advisorTip,
   alliesOf,
@@ -18,6 +18,8 @@ import {
   resToText,
   starRank,
   stepAITurn,
+  upkeepFor,
+  upkeepForNext,
   upkeepGap,
 } from '../engine/game';
 import WorldMap from './WorldMap';
@@ -446,7 +448,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   };
   const active = game.players.find((p) => p.id === game.activeId);
   const up = upkeepGap(game, me);
-  const upkeepNeed = upkeepForRound(game.round);
+  // v8.1 — 나라별 유지비(독일 Lv.2+ 기술 −1)를 쓴다. 공통 표를 쓰면 화면과 정산이 어긋난다
+  const upkeepNeed = upkeepFor(game, me);
+  const upkeepNext = upkeepForNext(game, me);
   // 발전 버튼 — 자원 부족을 구체적으로 (💰3 ⚡1 부족), 최고 단계는 '발전 완료'
   const devNeed = devCost(game, me);
   const devMaxed = me.dev >= RULES.dev.max;
@@ -743,7 +747,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             {dealElsewhere && dealTarget ? (
               <>
                 <b className="bt-wait">⏳ {country(dealTarget.country).short} 응답 대기 중…</b>
-                <span>{deal!.kind === 'trade' ? '무역' : '동맹'} 협상 · 응답 오면 자동 진행</span>
+                <span>
+                  {deal!.kind === 'trade' ? '무역' : deal!.kind === 'aid' ? '원조' : '동맹'} 협상 · 응답 오면 자동 진행
+                </span>
               </>
             ) : (
               <>
@@ -1017,11 +1023,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <span>
                 <b>이번 라운드 유지비</b>
                 <em>
-                  {upkeepNextRound(game.round, game.maxRounds)
-                    ? `다음 라운드 ${RESOURCE_LABEL.food.icon}${upkeepNextRound(game.round, game.maxRounds)!.food}` +
-                      `${upkeepNextRound(game.round, game.maxRounds)!.money ? ` ${RESOURCE_LABEL.money.icon}${upkeepNextRound(game.round, game.maxRounds)!.money}` : ''}` +
-                      `${upkeepNextRound(game.round, game.maxRounds)!.energy ? ` ${RESOURCE_LABEL.energy.icon}${upkeepNextRound(game.round, game.maxRounds)!.energy}` : ''}` +
-                      `${upkeepNextRound(game.round, game.maxRounds)!.tech ? ` ${RESOURCE_LABEL.tech.icon}${upkeepNextRound(game.round, game.maxRounds)!.tech}` : ''}`
+                  {upkeepNext
+                    ? `다음 라운드 ${RESOURCE_LABEL.food.icon}${upkeepNext.food}` +
+                      `${upkeepNext.money ? ` ${RESOURCE_LABEL.money.icon}${upkeepNext.money}` : ''}` +
+                      `${upkeepNext.energy ? ` ${RESOURCE_LABEL.energy.icon}${upkeepNext.energy}` : ''}` +
+                      `${upkeepNext.tech ? ` ${RESOURCE_LABEL.tech.icon}${upkeepNext.tech}` : ''}`
                     : '마지막 라운드'}
                 </em>
               </span>
@@ -1063,6 +1069,24 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         <Modal onClose={() => setSheet(null)} title="메뉴">
           <h3>잠시 멈추기</h3>
           <p>진행 상황은 이 기기에 저장됩니다. 나갔다가 이어할 수 있어요.</p>
+          <label className="toggle-line" style={{ marginTop: 12 }}>
+            <input
+              type="checkbox"
+              checked={!!me.advisor}
+              onChange={(e) => {
+                sfx.tap();
+                // 참고 안내(참모)는 언제든 켜고 끌 수 있다 — 시작 화면 대신 여기서 고른다
+                const next = structuredClone(game);
+                const mine = next.players.find((p) => p.id === next.myId);
+                if (mine) mine.advisor = e.target.checked;
+                setGame(next);
+              }}
+            />
+            <span>행동 참고 안내 받기</span>
+          </label>
+          <p className="tiny-note">
+            켜면 속보 아래에 지금 할 만한 행동을 한 줄로 알려 줍니다(강제 아님).
+          </p>
           <div className="row" style={{ marginTop: 16 }}>
             <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setSheet(null)}>
               계속하기
@@ -1100,13 +1124,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               {me.goals.map((gid) => {
                 const g = goalDef(gid);
                 if (!g) return null;
-                const diff = goalDifficulty(g);
                 return (
                   <button
                     key={gid}
                     type="button"
-                    className={`goal-card mission-card is-${diff === '쉬움' ? 'easy' : diff === '보통' ? 'mid' : 'hard'}`}
-                    aria-label={`${g.label} ${diff} 달성 별 ${goalBonus(g)}`}
+                    className="goal-card mission-card"
+                    aria-label={`${g.label} 달성 별 ${goalBonus(g)}`}
                     onClick={() => {
                       sfx.select();
                       run({ type: 'setGoal', goal: g.id });
@@ -1115,9 +1138,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                     <span className="gm-top">
                       <b>{g.label}</b>
                       <em className="gm-star">달성 ⭐+{goalBonus(g)}</em>
-                    </span>
-                    <span className="gm-diff">
-                      난이도 <i>{diff}</i>
                     </span>
                     <span className="gm-hint">{g.hint}</span>
                   </button>

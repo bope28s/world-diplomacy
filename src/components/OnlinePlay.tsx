@@ -183,7 +183,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const mySeat = newSeat(name, countryId, support, support);
+      const mySeat = newSeat(name, countryId, support, true);
       const r = await createRoom(mySeat, Date.now());
       attach(r, mySeat);
       sfx.success();
@@ -203,7 +203,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const mySeat = newSeat(name, countryId, support, support);
+      const mySeat = newSeat(name, countryId, support, true);
       const r = await joinRoom(code, mySeat);
       attach(r, mySeat);
       sfx.success();

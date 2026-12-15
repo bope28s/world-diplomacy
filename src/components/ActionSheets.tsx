@@ -840,7 +840,13 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         <div className="tb-col">
           <div className="tb-head">
             {mode === 'offer' ? '내가 주는 자원' : `${target ? country(target.country).short : '상대'}에게 요청할 자원`}{' '}
-            <span>보유 {ORDER.map((k) => `${RESOURCE_LABEL[k].icon}${me.res[k]}`).join(' ')}</span>
+            {/* v8.1 — 요청 모드에서는 상대 보유량을 보여 준다(예전에는 내 보유량이 나왔다) */}
+            <span>
+              {mode === 'offer' ? '내 보유' : `${target ? country(target.country).short : '상대'} 보유`}{' '}
+              {ORDER.map((k) =>
+                `${RESOURCE_LABEL[k].icon}${mode === 'offer' ? me.res[k] : target?.res[k] ?? 0}`,
+              ).join(' ')}
+            </span>
           </div>
           {ORDER.map((k) => (
             <div key={k} className="tb-row">
@@ -924,6 +930,9 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const atBranch = !maxed && me.dev + 1 === 3;
   const specialty: ResourceKey = me.country === 'ZA' ? pick : def.specialty;
   const qty = def.devQty ?? 1;
+  // v8.1 — 남아공 고유 능력(⚡/🔬 선택)은 생산이 늘어나는 경우에만 고른다.
+  //        Lv.3 경제 성장형(생산 +1)에서는 함께 고르고, 국제 영향력형(생산 없음)에서는 숨긴다.
+  const zaPickVisible = me.country === 'ZA' && (!atBranch || branch === 'growth');
   const starGain = devStarReward(me.dev + 1) + (atBranch && branch === 'influence' ? 1 : 0);
   return (
     <Modal onClose={onClose} title="국가 발전">
@@ -1007,15 +1016,18 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                 </button>
               </div>
             )}
-            {me.country === 'ZA' && !atBranch && (
-              <div className="seg">
-                <button type="button" className={pick === 'energy' ? 'on' : ''} onClick={() => setPick('energy')}>
-                  ⚡ 에너지 +1
-                </button>
-                <button type="button" className={pick === 'tech' ? 'on' : ''} onClick={() => setPick('tech')}>
-                  🔬 기술 +1
-                </button>
-              </div>
+            {zaPickVisible && (
+              <>
+                {atBranch && <p className="branch-lead">남아공 고유 능력 — 늘릴 자원을 함께 고르세요</p>}
+                <div className="seg">
+                  <button type="button" className={pick === 'energy' ? 'on' : ''} onClick={() => setPick('energy')}>
+                    ⚡ 에너지 +1
+                  </button>
+                  <button type="button" className={pick === 'tech' ? 'on' : ''} onClick={() => setPick('tech')}>
+                    🔬 기술 +1
+                  </button>
+                </div>
+              </>
             )}
             {!atBranch && (
               <p className="tiny-note">
@@ -1046,7 +1058,7 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
           onClick={() =>
             onAction({
               type: 'dev',
-              bonusPick: me.country === 'ZA' && !atBranch ? pick : undefined,
+              bonusPick: me.country === 'ZA' && (!atBranch || branch === 'growth') ? pick : undefined,
               branch: atBranch ? branch : undefined,
             })
           }
@@ -1485,8 +1497,8 @@ export function DealSheet({
                 </div>
               </div>
               <p className="tiny-note">
-                같은 나라와는 게임당 1회만 원조를 주고받을 수 있습니다. 수락하면 즉시 자원이 옮겨지고 응답 뒤 제안국의 턴이
-                넘어갑니다.
+                같은 나라와는 마지막 원조에서 {RULES.aid.cooldownRounds}라운드가 지나야 다시 주고받을 수 있습니다. 수락하면 즉시 자원이 옮겨지고
+                응답 뒤 제안국의 턴이 넘어갑니다.
               </p>
             </>
           ) : isTrade ? (

@@ -31,6 +31,7 @@ import {
   AU_AID_MONEY,
   SA_ENERGY_CONTRACT_MONEY,
   upkeepFor,
+  upkeepForNext,
 } from '../src/engine/game';
 import { EVENT_POOL } from '../src/data/events';
 import {
@@ -48,7 +49,7 @@ import {
 import { applyAuVariant, COUNTRIES, country, DEFAULT_POOL } from '../src/data/countries';
 import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs, goalDifficulty } from '../src/data/goals';
 import { goalProgressOf } from '../src/engine/game';
-import { aiAidVerdict, aidGiveBundle, aidRequestBundle, chooseAIAction, pickAIMission } from '../src/engine/ai';
+import { aiAidVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, chooseAIAction, pickAIMission } from '../src/engine/ai';
 import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, mergeBacklog } from '../src/engine/events';
 import { mergeEvents, mergeOnlineState } from '../src/engine/online';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
@@ -2415,6 +2416,102 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     // 같은 구성 맞바꿈은 거절되거나, 성사돼도 tradeCounts에 들어가지 않는다
     const after = pOf10(r.state, 'KR');
     ok((after.tradeCounts ?? {})[us.id] === undefined, 'tradeCounts — 같은 구성 맞바꿈은 미집계', r.message);
+  }
+}
+
+/* 67. v8.1 — 유지비 표시 일치(독일 다음 라운드) · 무역 집계 기준 통일 · 원조 대상 · 남아공 Lv.3 분기 */
+{
+  // (a) 다음 라운드 유지비도 나라별 보정을 반영한다 (화면·자원 상세 공통)
+  {
+    const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'ZA', 'CN'], seed: 911 });
+    g.phase = 'play';
+    const de = g.players.find((p) => p.country === 'DE')!;
+    de.dev = 2;
+    g.round = 9;
+    const r10 = upkeepForRound(10);
+    eq(upkeepForNext(g, de)?.tech, Math.max(0, r10.tech - 1), 'v8.1 독일 Lv.2 — 다음 라운드(R10) 유지비 기술 −1');
+    const pv = upkeepPreview(g, de);
+    eq(pv.rows.find((r) => r.key === 'tech')!.next, Math.max(0, r10.tech - 1), 'v8.1 자원 상세 — 다음 라운드 기술 유지비에 독일 보정');
+    eq(pv.rows.find((r) => r.key === 'tech')!.need, Math.max(0, upkeepForRound(9).tech - 1), 'v8.1 자원 상세 — 이번 라운드도 독일 보정');
+    g.round = 10;
+    eq(upkeepForNext(g, de), null, 'v8.1 마지막 라운드 — 다음 유지비 없음(null)');
+  }
+
+  // (b) 무역 집계·보너스 기준 통일 — 같은 구성 맞교환은 무역 1위·한국 능력·다자 카운트 모두 제외
+  {
+    const h = humanGame(912);
+    const a = playerOf(h, 'p1'); // KR
+    const b = playerOf(h, 'p2'); // DE
+    h.event = null;
+    h.activeId = a.id;
+    a.res = { money: 20, food: 10, energy: 10, tech: 10 };
+    b.res = { money: 20, food: 10, energy: 10, tech: 10 };
+    const offer = run(h, { type: 'tradeOffer', target: b.id, give: { tech: 2 }, want: { tech: 2 } }, a.id);
+    ok(offer.ok, 'v8.1 같은 기술 맞교환 — 협상창은 열린다', offer.message);
+    const acc = run(offer.state, { type: 'dealAccept' }, b.id);
+    const ka = playerOf(acc.state, 'p1');
+    eq(ka.stats.trades, 0, 'v8.1 무역 1위 지표 — 같은 구성 맞교환은 미집계');
+    eq(ka.res.money, 20, 'v8.1 한국 능력 — 같은 맞교환에는 💰+1 없음');
+    eq((ka.tradeCounts ?? {})[b.id], undefined, 'v8.1 다자 협력국 카운트 — 같은 맞교환 미집계');
+
+    const h2 = humanGame(913);
+    const a2 = playerOf(h2, 'p1');
+    const b2 = playerOf(h2, 'p2');
+    h2.event = null;
+    h2.activeId = a2.id;
+    a2.res = { money: 20, food: 10, energy: 10, tech: 10 };
+    b2.res = { money: 20, food: 10, energy: 10, tech: 10 };
+    const offer2 = run(h2, { type: 'tradeOffer', target: b2.id, give: { food: 2 }, want: { energy: 2 } }, a2.id);
+    const acc2 = run(offer2.state, { type: 'dealAccept' }, b2.id);
+    const ka2 = playerOf(acc2.state, 'p1');
+    eq(ka2.stats.trades, 1, 'v8.1 무역 1위 지표 — 실질 교환은 집계');
+    eq((ka2.tradeCounts ?? {})[b2.id], 1, 'v8.1 다자 협력국 카운트 — 실질 교환은 집계');
+  }
+
+  // (c) 원조 제공 대상 — 받는 쪽의 '제공 한도'는 무관(동맹·쿨타임만 본다)
+  {
+    const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'ZA', 'CN'], seed: 914 });
+    g.phase = 'play';
+    const me2 = playerOf(g, g.myId);
+    const other = g.players.find((p) => p.id !== me2.id)!;
+    linkAlly(g, me2.id, other.id);
+    other.aidGiven = RULES.aid.maxGive;
+    ok(
+      aidGiveTargets(g, me2).some((p) => p.id === other.id),
+      'v8.1 원조 제공 대상 — 받는 쪽 aidGiven 한도로 거르지 않는다',
+    );
+  }
+
+  // (d) 남아공 Lv.3 분기 — 성장형은 ⚡/🔬 선택이 함께 적용, 영향력형은 생산 증가 없음
+  {
+    const mk5 = (seed: number) => {
+      const g = createGame({ simulation: true, countries: ['ZA', 'KR', 'US', 'DE'], strategies: ['grow', 'economy', 'rival', 'diplomacy'], seed });
+      g.phase = 'play';
+      const za = g.players.find((p) => p.country === 'ZA')!;
+      g.activeId = za.id;
+      za.dev = 2;
+      za.res = { money: 40, food: 20, energy: 20, tech: 20 };
+      return { g, za };
+    };
+    const g1 = mk5(915);
+    const before1 = g1.za.stars;
+    const r1 = run(g1.g, { type: 'dev', branch: 'growth', bonusPick: 'tech' }, g1.za.id);
+    const after1 = playerOf(r1.state, g1.za.id);
+    eq(
+      [after1.dev, after1.pendingBonus.tech ?? 0, after1.branchChoice, after1.stars - before1],
+      [3, 1, 'growth', 1],
+      'v8.1 남아공 Lv.3 성장형 — 고른 🔬 생산 +1 · ⭐+1',
+    );
+
+    const g2 = mk5(916);
+    const before2 = g2.za.stars;
+    const r2 = run(g2.g, { type: 'dev', branch: 'influence', bonusPick: 'tech' }, g2.za.id);
+    const after2 = playerOf(r2.state, g2.za.id);
+    eq(
+      [after2.pendingBonus.tech ?? 0, after2.branchChoice, after2.stars - before2],
+      [0, 'influence', 2],
+      'v8.1 남아공 Lv.3 영향력형 — 생산 증가 없음 · ⭐+2',
+    );
   }
 }
 

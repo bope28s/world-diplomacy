@@ -40,7 +40,6 @@ import {
   resourceValueBase,
   sellLeftFor,
   upkeepForRound,
-  upkeepNextRound,
   upkeepValue,
   type UpkeepCost,
 } from '../data/rules';
@@ -146,8 +145,17 @@ export function upkeepFor(state: GameState, p: Player, round = state.round): Upk
   return need;
 }
 
+/**
+ * 다음 라운드 유지비 — 나라별 보정(독일 Lv.2+ 기술 −1)까지 반영한다. 마지막 라운드면 null.
+ * 화면·AI 모두 `upkeepNextRound()`(공통 표) 대신 이 함수를 써야 독일 표시가 어긋나지 않는다.
+ */
+export function upkeepForNext(state: GameState, p: Player): UpkeepCost | null {
+  if (state.round >= state.maxRounds) return null;
+  return upkeepFor(state, p, state.round + 1);
+}
+
 export function foodGap(state: GameState, p: Player): number {
-  return Math.max(0, upkeepForRound(state.round).food - p.res.food);
+  return Math.max(0, upkeepFor(state, p).food - p.res.food);
 }
 
 /** 이번 라운드 유지비 부족량 — v6.4는 자금·식량·기술·에너지 4자원을 모두 본다 */
@@ -204,7 +212,7 @@ export function upkeepPreview(
   nextValue: number;
 } {
   const need = upkeepFor(state, p);
-  const next = upkeepNextRound(state.round, state.maxRounds);
+  const next = upkeepForNext(state, p);
   const prod = state.production[p.id] ?? productionOf(state, p);
   const rows = RES_KEYS.map((key) => ({
     key,
@@ -594,7 +602,7 @@ export function createGame(opts: CreateOptions): GameState {
   } else if (opts.seats?.length) {
     for (const s of opts.seats) {
       const p = createPlayer(s.id, s.country, s.name, false, 'economy', !!s.support);
-      p.advisor = s.advisor ?? !!s.support;
+      p.advisor = s.advisor ?? true;
       players.push(p);
     }
     const used = new Set(players.map((p) => p.country));
@@ -609,7 +617,7 @@ export function createGame(opts: CreateOptions): GameState {
     const aiCountries =
       opts.aiCountries ?? DEFAULT_POOL.filter((c) => c !== opts.myCountry).slice(0, RULES.matchSize - 1);
     const me = createPlayer('me', opts.myCountry, opts.myName?.trim() || '나', false, 'economy', !!opts.support);
-    me.advisor = opts.advisor === undefined ? !!opts.support : opts.advisor;
+    me.advisor = opts.advisor === undefined ? true : opts.advisor;
     players.push(me);
     aiCountries.forEach((c, i) => {
       players.push(createPlayer(`ai-${i + 1}`, c, country(c).name, true, AI_STYLES[i % AI_STYLES.length]));
@@ -779,7 +787,7 @@ export function startRound(state: GameState, round: number): GameState {
     p.marketSold = {};
     p.tradedThisRound = [];
     p.rejectedOffers = p.rejectedOffers.filter((r) => round - r.round <= 1);
-    p.foodShort = p.res.food < upkeepForRound(round).food;
+    p.foodShort = p.res.food < upkeepFor(state, p, round).food;
     if (p.retaliationPenalty && p.retaliationPenalty.round < round) p.retaliationPenalty = null;
   }
 
@@ -1922,8 +1930,12 @@ function finalizeTrade(
   gain(to, give);
   const rel = relationOf(s, from.id, to.id);
   rel.score = Math.min(6, rel.score + 1);
-  from.stats.trades += 1;
-  to.stats.trades += 1;
+  // v8.1 — 교역 성사 집계·보너스 기준 통일: 모든 보상은 '실질 교환'(양쪽 1개 이상 · 같은 맞바꿈 아님)만 인정
+  const substant = substantiveTrade(give, want);
+  if (substant) {
+    from.stats.trades += 1;
+    to.stats.trades += 1;
+  }
   playerOf(s, originId).stats.tradeSuccess += 1;
   if (!from.tradedThisRound.includes(to.id)) from.tradedThisRound.push(to.id);
   if (!to.tradedThisRound.includes(from.id)) to.tradedThisRound.push(from.id);
@@ -1935,12 +1947,15 @@ function finalizeTrade(
   }
 
   // v8.0 한국 능력 — 기술을 2개 이상 주는 직접 무역이 성사되면 자금 +1 (받는 쪽이 한국이면 want 기준)
-  if (from.country === 'KR' && (give.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) from.res.money += KR_TECH_TRADE_MONEY;
-  if (to.country === 'KR' && (want.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) to.res.money += KR_TECH_TRADE_MONEY;
+  // v8.1: 단순 맞교환으로 자금을 긁지 못하게 실질 교환일 때만
+  if (substant) {
+    if (from.country === 'KR' && (give.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) from.res.money += KR_TECH_TRADE_MONEY;
+    if (to.country === 'KR' && (want.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) to.res.money += KR_TECH_TRADE_MONEY;
+  }
 
   // 신규 교역 상대 — 최초 실질 교환 1회만 양국 ⭐+2
   const fresh: string[] = [];
-  if (substantiveTrade(give, want)) {
+  if (substant) {
     for (const [p, other] of [
       [from, to],
       [to, from],
@@ -1956,7 +1971,7 @@ function finalizeTrade(
 
   // 무역왕 목표 — 실질 교역한 상대를 전부 기억한다(별 보너스 상한과 무관)
   // v8.0 — 무의미한 반복 무역으로 다자 협력국을 채우지 못하게 실질 교역만 집계
-  if (substantiveTrade(give, want)) {
+  if (substant) {
     if (!from.tradePartners.includes(to.id)) from.tradePartners.push(to.id);
     if (!to.tradePartners.includes(from.id)) to.tradePartners.push(from.id);
     from.tradeCounts = from.tradeCounts ?? {};
@@ -2229,7 +2244,7 @@ export function resourceValue(state: GameState, p: Player, k: ResourceKey): numb
   if (k === 'food') {
     const gap = foodGap(state, p);
     if (gap > 0) return 2.8;
-    if (p.res.food <= upkeepForRound(state.round).food + 1) return 2.1;
+    if (p.res.food <= upkeepFor(state, p).food + 1) return 2.1;
     return 1.5;
   }
   if (p.dev < RULES.dev.max) return p.res[k] <= 2 ? 3.2 : 2.5;
@@ -2261,7 +2276,7 @@ export function tradeDemand(state: GameState, p: Player): { wants: ResourceKey[]
       if (p.res.money >= 12) sells.push('money');
       continue;
     }
-    if (k === 'food' && p.res.food <= upkeepForRound(state.round).food + 2) continue;
+    if (k === 'food' && p.res.food <= upkeepFor(state, p).food + 2) continue;
     if ((k === 'energy' || k === 'tech') && p.dev < RULES.dev.max && p.res[k] <= 3) continue;
     if (p.res[k] >= 4) sells.push(k);
   }
@@ -2312,7 +2327,7 @@ function pickGive(state: GameState, me: Player, other: Player, wantKey: Resource
       if (me.res.money >= 10) return { money: Math.min(6, Math.max(2, Math.floor(me.res.money / 3))) };
       continue;
     }
-    const spare = me.res[k] - (k === 'food' ? upkeepForRound(state.round).food : 0);
+    const spare = me.res[k] - (k === 'food' ? upkeepFor(state, me).food : 0);
     if (spare >= 1) return { [k]: Math.min(2, spare) } as Partial<Resources>;
   }
   if (wantKey !== 'money' && me.res.money >= 8) {

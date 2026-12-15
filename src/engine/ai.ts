@@ -11,7 +11,6 @@ import {
   marketLimitFor,
   resourceValueBase,
   sellLeftFor,
-  upkeepNextRound,
 } from '../data/rules';
 import { country } from '../data/countries';
 import {
@@ -33,6 +32,7 @@ import {
   sumPartial,
   tradeDemand,
   upkeepFor,
+  upkeepForNext,
   upkeepGap,
   valueOfRes,
   zaBonusPick,
@@ -79,7 +79,8 @@ function chance(state: GameState, key: string, p: number): boolean {
  */
 function reserveOf(state: GameState, p: Player, k: ResourceKey): number {
   const up = upkeepFor(state, p);
-  const next = upkeepNextRound(state.round, state.maxRounds);
+  // v8.1 — 다음 라운드는 나라별 보정(독일 Lv.2+ 기술 −1)까지 반영한 upkeepForNext를 쓴다
+  const next = upkeepForNext(state, p);
   const keep = Math.max(up[k], next ? next[k] : up[k]);
   if (k === 'money') return Math.max(keep + 1, p.dev < RULES.dev.max ? devCost(state, p).money : 6);
   if (k === 'food') return keep + 1;
@@ -93,6 +94,15 @@ function surplusOf(state: GameState, p: Player, k: ResourceKey): number {
 
 function others(state: GameState, id: string): Player[] {
   return state.players.filter((p) => p.id !== id);
+}
+
+/**
+ * 🎁 원조를 '줄' 수 있는 상대 — 동맹 여부·재원조 쿨타임만 본다.
+ * v8.1 — 받는 쪽의 제공 한도(`aidGiven`)는 원조를 받는 것과 무관하므로 후보에서 거르지 않는다.
+ * (원조를 '요청'할 때는 주는 쪽이 그 한도를 지켜야 하므로 별도로 거른다)
+ */
+export function aidGiveTargets(state: GameState, ai: Player): Player[] {
+  return others(state, ai.id).filter((o) => aidPairAllowed(state, ai, o));
 }
 
 /** 남는 자원의 환산 가치 — 원조·배신 판단 공용 */
@@ -110,7 +120,7 @@ function spareWorth(state: GameState, p: Player): number {
 /** 이번·다음 유지비와 발전 비용을 합친 자금 수요 — 예상 생산량을 빼고 남은 부족분 */
 function moneyShortfall(state: GameState, ai: Player): number {
   const up = upkeepFor(state, ai);
-  const next = upkeepNextRound(state.round, state.maxRounds);
+  const next = upkeepForNext(state, ai);
   const dev = ai.dev < RULES.dev.max ? devCost(state, ai).money : 0;
   const prod = (state.production[ai.id]?.money ?? country(ai.country).produce.money) + (ai.pendingBonus.money ?? 0);
   const target = up.money + (next ? next.money : 0) + dev;
@@ -186,7 +196,7 @@ function grantCost(state: GameState, p: Player, bundle: Partial<Resources>): num
 /** 이 나라가 지금 아쉬워하는 자원 — 이번·다음 유지비 · 발전 비용 · 입찰 재료 */
 function needsOf(state: GameState, p: Player): { key: ResourceKey; gap: number; weight: number }[] {
   const up = upkeepFor(state, p);
-  const next = upkeepNextRound(state.round, state.maxRounds);
+  const next = upkeepForNext(state, p);
   const cost = p.dev < RULES.dev.max ? devCost(state, p) : null;
   const rows = RES_ORDER.map((k) => {
     let gap = Math.max(0, up[k] - p.res[k]);
@@ -621,9 +631,13 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     const reward = devStarReward(ai.dev + 1);
     if (BALANCE.aiV70) {
       // 유지비 부족으로 별 1개를 잃더라도 발전으로 2~3개를 얻는 게 이기면 과감히 실행
-      const afterMoney = ai.res.money - cost.money;
+      // v8.1 — 발전 후 자원을 '필요한 유지비'(need)와 비교한다. 예전에는 '기존 부족량'(gap)과
+      //        비교해 부족량이 0이면 항상 안전으로 판정되던 오류가 있었다.
+      const need = upkeepFor(state, ai);
       const risky =
-        afterMoney < up.money || ai.res.energy - cost.energy < up.energy || ai.res.tech - cost.tech < up.tech;
+        ai.res.money - cost.money < need.money ||
+        ai.res.energy - cost.energy < need.energy ||
+        ai.res.tech - cost.tech < need.tech;
       let score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
       if (risky) score -= 1.15;
       cands.push({
@@ -634,7 +648,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
           branch: ai.dev === 2 ? aiDevBranch(state, ai) : undefined,
         },
       });
-    } else if (ai.res.money >= cost.money + up.money) {
+    } else if (ai.res.money >= cost.money + upkeepFor(state, ai).money) {
       const score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
       cands.push({
         score,
@@ -749,8 +763,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
   if (ai.aidGiven < RULES.aid.maxGive) {
     if (BALANCE.aidComposite) {
       // 4자원 복합 묶음 — 상대가 지금 아쉬워하는 자원을 골라 가치 7 이상으로
-      const targets = others(state, ai.id)
-        .filter((o) => aidPairAllowed(state, ai, o) && o.aidGiven < RULES.aid.maxGive)
+      const targets = aidGiveTargets(state, ai)
         .sort((a, b) => {
           const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
           return lead(a) - lead(b) || a.stars - b.stars || spareWorth(state, b) - spareWorth(state, a);
@@ -773,8 +786,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     } else {
       const spare = spareWorth(state, ai);
       if (spare >= 7) {
-        const donor = others(state, ai.id)
-          .filter((o) => aidPairAllowed(state, ai, o) && o.aidGiven < RULES.aid.maxGive)
+        const donor = aidGiveTargets(state, ai)
           .sort((a, b) => {
             const lead = (x: Player) => (x.id === leader?.id ? 1 : 0);
             return lead(a) - lead(b) || spareWorth(state, b) - spareWorth(state, a) || a.stars - b.stars;

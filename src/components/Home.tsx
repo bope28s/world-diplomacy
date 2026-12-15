@@ -40,7 +40,6 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
   const [mode, setMode] = useState<'ai' | 'online'>('ai');
   const [help, setHelp] = useState(false);
   const [support, setSupport] = useState(false);
-  const [advisor, setAdvisor] = useState(true);
 
   const demo = useMemo(() => createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 7 }), []);
   const def = country(selected);
@@ -78,8 +77,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
         </h1>
         <p className="hero-sub">4개국 무역·동맹·배신 보드게임</p>
         <p>
-          한 턴에 <b>한 가지 행동</b>. 매 턴 자동으로 다음 나라로 넘어갑니다. <b>{RULES.maxRounds}라운드를 꼭 끝까지 완주</b>하고
-          <b>최다 별</b>이 승리 — 무역으로 허기를 채우고, 원조로 별을 사고, 계약으로 판을 뒤집으세요.
+          한 턴에 <b>한 가지 행동</b>. {RULES.maxRounds}라운드를 끝까지 완주하고 <b>최다 별</b>이 승리합니다.
         </p>
       </header>
 
@@ -194,13 +192,10 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           >
             <span className="mode-ico">🧸</span>
             <b>지원 (초보·어린이)</b>
-            <span>시작 자금 +30% · 식량 +1 · 발전비 20% 할인 · 참모 안내</span>
+            <span>시작 자금 +30% · 식량 +1 · 발전비 20% 할인</span>
           </button>
         </div>
-        <label className="toggle-line">
-          <input type="checkbox" checked={advisor} onChange={(e) => setAdvisor(e.target.checked)} />
-          <span>행동 추천(기회비용 포함) 받기</span>
-        </label>
+        <p className="tiny-note">행동 참고 안내(참모)는 게임 중 <b>메뉴</b>에서 켜고 끄면 됩니다.</p>
       </section>
 
       <section>
@@ -227,7 +222,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
 
       <div className="home-foot">
         <span>
-          v8.0 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리
+          v8.1 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
@@ -252,7 +247,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           onClick={() => {
             sfx.success();
             if (mode === 'online') onOnline();
-            else onStart(selected, rivals, support, advisor);
+            else onStart(selected, rivals, support, true);
           }}
         >
           {mode === 'online' ? (
