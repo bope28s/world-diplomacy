@@ -467,14 +467,20 @@ const txtB = await B.evaluate(() => document.querySelector('.result')?.textConte
 const rankTable = (p) =>
   p.evaluate(() =>
     [...document.querySelectorAll('.rank-card .rank-row')]
-      .map((r) => `${r.querySelector('.rname b')?.textContent ?? ''}:${r.querySelector('.rscore')?.textContent ?? ''}`)
+      .map((r) => {
+        const name = r.querySelector('.rname b')?.textContent ?? '';
+        const sc = r.querySelector('.rscore');
+        // v9.2 — 별은 이모지 대신 SVG 아이콘. 아이콘 존재 + 숫자를 함께 비교한다
+        const star = sc?.querySelector('svg[data-icon="star"]') ? 'star' : '';
+        return `${name}:${star}${sc?.textContent ?? ''}`;
+      })
       .join(' '),
   );
 const tblA = await rankTable(A);
 const tblB = await rankTable(B);
 check(
   '④ 10라운드 완주 — 두 기기 최종 순위표 동일',
-  resA && resB && tblA.length > 0 && tblA === tblB && tblA.includes('⭐'),
+  resA && resB && tblA.length > 0 && tblA === tblB && tblA.includes('star'),
   `R${finGame?.round}/${finGame?.maxRounds} · ${tblA || '표 없음'}`,
 );
 const standLeft = (finGame?.players ?? []).filter((p) => p.aiStandIn).length;
