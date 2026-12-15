@@ -53,13 +53,14 @@ function curve(a: [number, number], b: [number, number], bend: number, shift = 0
 }
 
 /**
- * 지도 위 특화 산업 건물 — 3D 아이소메트릭 미니어처 이미지(v8.2).
+ * 지도 위 특화 산업 건물 — 3D 아이소메트릭 미니어처 이미지(v8.2, 크기 v8.3).
  * 나라 특화 자원마다 다른 모델(금융가·농장·발전소·연구소)이고, 발전 단계에 따라
  * 초기(농가·지점)·중기(사일로·발전 설비)·완성(캠퍼스·스카이라인) 세 가지 모델로 자란다.
- * 같은 모델 안에서도 높이가 Lv.1 17px → Lv.5 27px로 커지고, Lv.5에는 금빛 빛무리를 준다.
+ * 같은 모델 안에서도 높이가 Lv.1 25px → Lv.5 38px로 커지고(17→27px의 약 1.4~1.5배), Lv.5에는 금빛 빛무리를 준다.
  * 360px 폭에서도 국기·국가명·별 배지와 겹치지 않게 지도 마커 위쪽에만 그린다(CSS의 translate).
+ * 위쪽 경계(독일 27.2% 지점)에 닿지 않도록 모바일 지도 높이를 함께 올렸다(index.css의 `.bd-map` 높이 규칙).
  */
-export const BUILDING_H = [17, 20, 23, 25, 27];
+export const BUILDING_H = [25, 29, 32, 35, 38];
 
 /** 발전 Lv.(1~5) → 이미지 단계(1 초기 · 2 중기 · 3 완성) */
 export function buildingStage(lv: number): 1 | 2 | 3 {
@@ -79,6 +80,7 @@ function Building({ stage, specialty }: { stage: number; specialty: ResourceKey 
       className={`building-img ${lv >= 5 ? 'is-max' : ''}`}
       src={buildingAsset(specialty, lv)}
       height={BUILDING_H[lv - 1]}
+      style={{ ['--bh' as string]: BUILDING_H[lv - 1] }}
       alt=""
       draggable={false}
       aria-hidden

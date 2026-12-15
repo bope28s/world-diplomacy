@@ -1067,17 +1067,36 @@ button {
 .building-img {
   display: block;
   width: auto;
+  height: calc(var(--bh, 26) * 1px);
   filter: drop-shadow(0 3px 4px rgba(18, 32, 46, 0.38));
   user-select: none;
+}
+/* v8.3 — 지도가 짧은 화면(360×640 등)에서는 건물을 지도 높이에 맞춰 줄인다.
+   가장 북쪽 나라(독일 y=27.2%)의 머리 위 공간(27.2cqh − 13px 간격)을 넘지 않게 한다. */
+@supports (height: 1cqh) {
+  .worldmap-stage {
+    container-type: size;
+  }
+  .building-img {
+    height: min(calc(var(--bh, 26) * 1px), calc(27.2cqh - 12px));
+  }
 }
 .building-img.is-max {
   filter: drop-shadow(0 0 5px rgba(255, 208, 110, 0.85)) drop-shadow(0 3px 5px rgba(18, 32, 46, 0.45));
 }
-/* 지도가 넓은 PC에서는 건물도 조금 크게 — 모바일에서는 국기·별 배지를 가리지 않게 그대로 둔다 */
+/* 지도가 넓은 PC에서는 건물도 조금 크게 — 모바일에서 키운 비율(1.4~1.5배)에 맞춰 PC는 1.15배 */
 @media (min-width: 900px) {
   .building-img {
-    transform: scale(1.55);
+    transform: scale(1.15);
     transform-origin: bottom center;
+  }
+}
+/* v8.3 — 모바일 지도에 남아 있던 세로 여백을 지도 키로 쓴다.
+   건물을 키워도 위쪽 경계(독일 27.2%)에 닿지 않고, 360×640처럼 짧은 화면에서는 30dvh로 줄어 넘치지 않는다. */
+@media (max-width: 599px) {
+  .bd.v51 .bd-map {
+    height: min(56vw, 205px, 30vh);
+    height: min(56vw, 205px, 30dvh);
   }
 }
 .ship {
