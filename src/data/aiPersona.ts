@@ -1,0 +1,259 @@
+import type { CountryId, GameState, Player, ResourceKey } from '../types';
+import { country } from './countries';
+import { RESOURCE_LABEL, RULES } from './rules';
+import { isAllied, playerOf, relationOf, starRank, tradeDemand } from '../engine/game';
+
+/**
+ * v9.1 — AI 지도자 개성 & 기억 대사.
+ *
+ * 생성형 AI 없이 **엔진 상태에 있는 사실만**으로 협상 대사를 만든다.
+ * 참조하는 값: 두 나라 관계(`relationship`), 상대별 교역 횟수(`tradeCounts`),
+ * 마지막 배신(`lastBetrayal`)·재동맹 금지(`noAllyUntil`), 원조 기록(`aidLastRound`),
+ * 현재 순위·별(`starRank`), 상대가 필요한 자원(`tradeDemand`), 동맹 자리.
+ * 일어나지 않은 거래·배신은 절대 말하지 않는다.
+ */
+
+export type PersonaLabel = '경제형' | '발전형' | '경쟁형' | '외교형' | '균형형';
+
+export interface AIPersona {
+  country: CountryId;
+  /** 성향 라벨 — 협상 창·국가 카드에 표시 */
+  label: PersonaLabel;
+  /** 한 줄 소개 (설정 문구, 사실 주장 아님) */
+  trait: string;
+  /** 말투 — 문장 끝맺음 */
+  habits: string;
+}
+
+export const PERSONA: Record<CountryId, AIPersona> = {
+  KR: {
+    country: 'KR',
+    label: '발전형',
+    trait: '기술을 꾸준히 쌓아 뒤에서 판을 뒤집는 성장 국가',
+    habits: '한 걸음씩 쌓는 쪽을 좋아한다',
+  },
+  US: {
+    country: 'US',
+    label: '경쟁형',
+    trait: '자본과 기술로 판을 키우는 패권국',
+    habits: '판이 커질수록 유리하다고 믿는다',
+  },
+  CN: {
+    country: 'CN',
+    label: '발전형',
+    trait: '산업 생산으로 발전 속도를 밀어붙이는 제조 대국',
+    habits: '다음 라운드 생산을 먼저 본다',
+  },
+  DE: {
+    country: 'DE',
+    label: '경제형',
+    trait: '유지비를 아끼며 기술로 값을 만드는 산업 강국',
+    habits: '숫자가 맞아야 움직인다',
+  },
+  BR: {
+    country: 'BR',
+    label: '외교형',
+    trait: '식량을 무기로 모두와 거래하는 농업 대국',
+    habits: '손을 많이 잡을수록 오래 간다고 본다',
+  },
+  SA: {
+    country: 'SA',
+    label: '경제형',
+    trait: '에너지로 값을 부르는 자원 수출국',
+    habits: '비싸게 팔 수 있는 순간을 기다린다',
+  },
+  ZA: {
+    country: 'ZA',
+    label: '균형형',
+    trait: '발전 방향을 골라 판세를 읽는 균형 국가',
+    habits: '한쪽으로 쏠린 판은 오래 못 간다고 본다',
+  },
+  AU: {
+    country: 'AU',
+    label: '외교형',
+    trait: '원조로 관계를 넓히는 중개국',
+    habits: '주고받는 관계를 오래 남긴다',
+  },
+};
+
+export function personaOf(countryId: CountryId): AIPersona {
+  return PERSONA[countryId] ?? PERSONA.KR;
+}
+
+type RelTone = 'warm' | 'neutral' | 'cold';
+
+/** 성향·관계에 따른 첫 문장 — 사실 주장이 아니라 말투다 */
+const OPENERS: Record<PersonaLabel, Record<RelTone, string>> = {
+  경제형: {
+    warm: '값을 맞춰 준 사이니 얘기는 짧게 하지.',
+    neutral: '먼저 숫자부터 보게.',
+    cold: '지난 계산이 아직 남아 있네.',
+  },
+  발전형: {
+    warm: '함께 크는 건 언제나 반갑지.',
+    neutral: '지금은 다음 라운드 생산이 먼저라네.',
+    cold: '밀린 쪽과 손잡을 생각은 없네.',
+  },
+  경쟁형: {
+    warm: '너와 손잡으면 판이 커지지.',
+    neutral: '이 판에서 누가 남을지 궁금하군.',
+    cold: '이번엔 밀릴 생각이 없네.',
+  },
+  외교형: {
+    warm: '우리 사이는 나쁘지 않지.',
+    neutral: '대화는 언제나 환영일세.',
+    cold: '말은 받겠지만 신뢰는 따로일세.',
+  },
+  균형형: {
+    warm: '서로 남는 거래라면 좋지.',
+    neutral: '한쪽만 좋은 거래는 안 되네.',
+    cold: '쏠린 판은 오래 못 가는 법이지.',
+  },
+};
+
+/** 성향별 마무리 한 마디 — 협상 종류에 맞춰 붙인다 */
+const HABIT_LINE: Record<PersonaLabel, string> = {
+  경제형: '값을 맞춰 오게.',
+  발전형: '다음 라운드 생산을 보고 정하게.',
+  경쟁형: '판을 키울 자신이 있다면 말을 걸게.',
+  외교형: '서로 남는 장사면 좋겠군.',
+  균형형: '한쪽으로 쏠리지 않게 하지.',
+};
+
+const RES_ORDER: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
+
+function icons(keys: ResourceKey[]): string {
+  return keys.map((k) => RESOURCE_LABEL[k].icon).join('');
+}
+
+function subject(word: string): string {
+  const code = word.charCodeAt(word.length - 1);
+  if (code < 0xac00 || code > 0xd7a3) return '가';
+  return (code - 0xac00) % 28 === 0 ? '가' : '이';
+}
+
+export type PersonaPhase = 'offer' | 'incoming' | 'accepted' | 'refused' | 'counter' | 'blocked';
+
+export interface PersonaCtx {
+  kind: 'trade' | 'alliance' | 'aid';
+  phase: PersonaPhase;
+  /** 엔진이 돌려준 거절·차단 사유 — 있으면 그대로 인용한다 */
+  reason?: string;
+}
+
+/**
+ * 협상 대사 1~2문장.
+ * 첫 문장은 성향·관계 말투, 둘째 문장은 엔진 상태에서 확인되는 사실 하나.
+ */
+export function personaLine(game: GameState, me: Player, targetId: string, ctx: PersonaCtx): string {
+  const target = playerOf(game, targetId);
+  if (!target || target.id === me.id) return '';
+  const persona = personaOf(target.country);
+  const rel = relationOf(game, me.id, target.id);
+  const tone: RelTone = rel.score >= 2 ? 'warm' : rel.score <= -2 ? 'cold' : 'neutral';
+  const opener = OPENERS[persona.label][tone];
+  const fact = factLine(game, me, target, ctx);
+  if (!fact) return `${opener} ${HABIT_LINE[persona.label]}`;
+  return `${opener} ${fact}`;
+}
+
+/** 실제 엔진 상태에서만 만들어지는 사실 문장 */
+function factLine(game: GameState, me: Player, target: Player, ctx: PersonaCtx): string {
+  const short = country(target.country).short;
+  const trades = Math.max(me.tradeCounts?.[target.id] ?? 0, target.tradeCounts?.[me.id] ?? 0);
+  const rankList = starRank(game);
+  const rank = rankList.findIndex((p) => p.id === target.id) + 1;
+  const betray =
+    game.lastBetrayal &&
+    ((game.lastBetrayal.byId === target.id && game.lastBetrayal.toId === me.id) ||
+      (game.lastBetrayal.toId === target.id && game.lastBetrayal.byId === me.id))
+      ? game.lastBetrayal
+      : null;
+  const allySince = target.allySince?.[me.id];
+  const allyNow = isAllied(game, me.id, target.id);
+  const noAlly = relationOf(game, me.id, target.id).noAllyUntil;
+  const aidLast = target.aidLastRound?.[me.id] ?? me.aidLastRound?.[target.id];
+  const wants = tradeDemand(game, target).wants;
+
+  if (ctx.phase === 'blocked') {
+    return ctx.reason ? `지금은 안 되네 — ${ctx.reason}` : `${short}${subject(short)} 지금은 응할 수 없네.`;
+  }
+
+  if (ctx.kind === 'trade') {
+    const record =
+      trades > 0
+        ? `우리는 이미 ${trades}번 교역했지.`
+        : '아직 우리 사이 교역 기록은 없네.';
+    if (ctx.phase === 'refused') {
+      return ctx.reason ? `이번 조건은 어렵네 — ${ctx.reason}` : '이번 조건은 내게 남는 게 없군.';
+    }
+    if (ctx.phase === 'accepted') {
+      return `이번 거래로 ${trades}번째 교역이 됐군.`;
+    }
+    const ask = wants.length ? ` 지금 우리가 찾는 건 ${icons(wants)}일세.` : '';
+    return `${record} 현재 ${rank}위 ⭐${target.stars}.${ask}`;
+  }
+
+  if (ctx.kind === 'alliance') {
+    if (ctx.phase === 'refused') {
+      return ctx.reason ? `동맹은 지금 어렵네 — ${ctx.reason}` : '동맹은 지금 어렵네.';
+    }
+    if (allyNow) return `R${allySince ?? game.round}부터 동맹 중이지.`;
+    if (noAlly >= game.round) return `R${noAlly + 1}까지는 재동맹이 막혀 있네.`;
+    if (betray) return `R${betray.round}의 일은 아직 기억하고 있네.`;
+    const slots = (target.allyIds ?? []).length;
+    return `동맹 자리는 ${slots}/${RULES.alliance.max}일세 — 현재 ${rank}위 ⭐${target.stars}.`;
+  }
+
+  // aid
+  if (ctx.phase === 'accepted') {
+    return allyNow ? '동맹끼리 주고받는 건 언제나 좋지.' : '이번 원조는 기록해 두겠네.';
+  }
+  if (ctx.phase === 'refused') {
+    return ctx.reason ? `원조는 어렵네 — ${ctx.reason}` : '지금은 원조할 여유가 없네.';
+  }
+  if (aidLast !== undefined) {
+    return `R${aidLast}에 원조를 주고받았지 — 같은 나라와는 ${RULES.aid.cooldownRounds}라운드 뒤에 다시 가능하네.`;
+  }
+  if (allyNow) return '아직 우리 사이 원조 기록은 없네.';
+  return `원조는 동맹국끼리만 한네 — 우리는 아직 동맹이 아니지.`;
+}
+
+/** 수락 직후 배너 옆에 붙는 한 줄 */
+export function personaAcceptedLine(game: GameState, me: Player, targetId: string, kind: 'trade' | 'alliance' | 'aid'): string {
+  return personaLine(game, me, targetId, { kind, phase: 'accepted' });
+}
+
+/** 거절 사유 팝업에 붙는 한 줄 — 엔진 사유를 그대로 인용한다 */
+export function personaRefusedLine(
+  game: GameState,
+  me: Player,
+  targetId: string,
+  kind: 'trade' | 'alliance' | 'aid',
+  reason?: string,
+): string {
+  return personaLine(game, me, targetId, { kind, phase: 'refused', reason });
+}
+
+/* ───────────── v9.1 시작 세계 정세 브리핑 ───────────── */
+
+/**
+ * 새 판 브리핑 2~3줄 — 참가 4개국의 특화 구도와 규칙 일정만 말한다.
+ * (승률 예측 같은 추측은 넣지 않는다)
+ */
+export function worldBrief(game: GameState): string[] {
+  const players = game.players;
+  const groups: Record<ResourceKey, string[]> = { money: [], food: [], energy: [], tech: [] };
+  for (const p of players) groups[country(p.country).specialty].push(country(p.country).short);
+  const comp = RES_ORDER.filter((k) => groups[k].length)
+    .map((k) => `${RESOURCE_LABEL[k].icon}${RESOURCE_LABEL[k].name} ${groups[k].length}개국(${groups[k].join('·')})`)
+    .join(' · ');
+
+  const names = players.map((p) => country(p.country).short).join(' · ');
+  const firstBid = RULES.contract.rounds[0];
+  return [
+    `R1 — ${names} ${players.length}개국 대표단이 한자리에 모였습니다.`,
+    `특화 구도는 ${comp}.`,
+    `첫 특별 계약은 R${firstBid}, 유지비는 라운드마다 오르고 R9~R10에는 ⚡·🔬까지 붙습니다. 초반 별은 첫 동맹 ⭐+1·신규 교역 ⭐+2.`,
+  ];
+}

@@ -58,6 +58,10 @@ import { fallbackInstanceId, newInstanceId, sameInstance } from '../src/net/inst
 import { evCursorKey, evCursorValue, parseEvCursor, sessionMatchesRoom } from '../src/onlineSession';
 import { readFileSync } from 'node:fs';
 import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../src/lib/labels';
+import { PERSONA, personaLine, personaOf, worldBrief } from '../src/data/aiPersona';
+import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
+import { previewRows, previewText } from '../src/lib/preview';
+import { keyBeats, starSeries } from '../src/lib/history';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
 
@@ -119,7 +123,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 12, '버전 12 (v8.0)');
+  eq(g.version, 13, '버전 13 (v9.1)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -646,7 +650,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 12, '세이브 버전 12');
+  eq(g.version, 13, '세이브 버전 13');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -2157,7 +2161,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 12, '세이브 버전 12');
+  eq(SAVE_VERSION, 13, '세이브 버전 13');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2165,7 +2169,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 12, '마이그레이션 후 버전 12');
+  eq(m?.version, 13, '마이그레이션 후 버전 13');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');
@@ -2934,6 +2938,190 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/polling\.current/.test(op), 'v8.5 폴링은 요청 중첩을 막는 inFlight 가드를 쓴다');
   ok(!/window\.setInterval/.test(op), 'v8.5 폴링은 setInterval이 아니라 완료 뒤 setTimeout 체인이다');
   ok(/sessionMatchesRoom/.test(op), 'v8.5 재접속은 판 ID까지 맞춰 본다');
+}
+
+
+/* ═══════════ v9.1 — 지도 연출 · AI 개성 · 외교 역사 · 행동 미리보기 ═══════════ */
+
+/* 1) starHistory — 라운드 종료마다 4개국 별 스냅샷 */
+{
+  let g = createGame({ simulation: true, seed: 9101 });
+  let guard = 0;
+  while (g.phase !== 'finished' && guard < 400) {
+    g = stepAITurn(g);
+    guard += 1;
+  }
+  ok(g.phase === 'finished', 'v9.1 시뮬레이션 완주', `${guard}스텝`);
+  const hist = g.starHistory ?? [];
+  eq(hist.length, g.maxRounds, 'v9.1 starHistory — 라운드마다 1개');
+  eq(hist.map((h) => h.round), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 'v9.1 starHistory — R1~R10 순서');
+  ok(
+    hist.every((h) => g.players.every((p) => typeof h.stars[p.id] === 'number' && h.stars[p.id] >= 0)),
+    'v9.1 starHistory — 4개국 별이 모두 숫자',
+  );
+  const lastSnap = hist[hist.length - 1]?.stars ?? {};
+  ok(
+    g.players.every((p) => p.stars >= (lastSnap[p.id] ?? 0)),
+    'v9.1 최종 별은 마지막 정산 이상(목표·공개상은 더해지기만 한다)',
+  );
+  const series = starSeries(g);
+  eq(series.length, g.maxRounds, 'v9.1 차트 시리즈 = 10점');
+  ok(
+    g.players.every((p) => series[series.length - 1].stars[p.id] === p.stars),
+    'v9.1 차트 마지막 점 = 최종 별(비밀임무·공개상 반영)',
+  );
+  const beats = g.history ?? [];
+  ok(beats.some((b) => b.key === 'final'), 'v9.1 세계사 — 최종 기록');
+  ok(beats.every((b) => b.round >= 1 && b.round <= g.maxRounds), 'v9.1 세계사 — 라운드 범위 안');
+  const picked = keyBeats(g);
+  ok(picked.length >= 1 && picked.length <= 5, 'v9.1 타임라인 3~5줄 이내', `${picked.length}줄`);
+  ok(
+    picked.every((b, i) => i === 0 || picked[i - 1].round <= b.round),
+    'v9.1 타임라인 — 시간순',
+  );
+}
+
+/* 2) 세계사 — 첫 동맹·계약 수주는 실제로 일어났을 때만 기록된다 */
+{
+  let allyBeat = false;
+  let contractBeat = false;
+  for (const seed of [9101, 9102, 9103, 9104, 9105]) {
+    let g = createGame({ simulation: true, seed });
+    let guard = 0;
+    while (g.phase !== 'finished' && guard < 400) {
+      g = stepAITurn(g);
+      guard += 1;
+    }
+    const beats = g.history ?? [];
+    allyBeat ||= beats.some((b) => b.key.startsWith('first-ally-'));
+    contractBeat ||= beats.some((b) => b.key.startsWith('contract-'));
+    if (allyBeat && contractBeat) break;
+  }
+  ok(allyBeat, 'v9.1 세계사 — 첫 동맹 사건 기록');
+  ok(contractBeat, 'v9.1 세계사 — 특별 계약 수주 기록');
+}
+
+/* 3) AI 지도자 개성 — 8개국 라벨·대사 근거 */
+{
+  const labels = new Set(['경제형', '발전형', '경쟁형', '외교형', '균형형']);
+  eq(Object.keys(PERSONA).length, 8, 'v9.1 8개국 지도자 개성');
+  ok(Object.values(PERSONA).every((p) => labels.has(p.label)), 'v9.1 성향 라벨은 5종 안에서');
+  ok(new Set(Object.values(PERSONA).map((p) => p.label)).size >= 4, 'v9.1 성향이 4종 이상으로 나뉜다');
+
+  const g = base(920);
+  const me = playerOf(g, g.myId);
+  const other = g.players.find((p) => p.id !== g.myId)!;
+  // 기록이 없을 때 — 없다고 말하고, 배신을 지어내지 않는다
+  me.tradeCounts = {};
+  other.tradeCounts = {};
+  const none = personaLine(g, me, other.id, { kind: 'trade', phase: 'offer' });
+  ok(none.includes('교역 기록은 없'), 'v9.1 AI 대사 — 기록 없으면 없다고 말한다', none);
+  ok(!/배신/.test(none), 'v9.1 AI 대사 — 일어나지 않은 배신을 말하지 않는다', none);
+  ok(none.includes(personaOf(other.country).label) === false, 'v9.1 대사 본문에 라벨을 섞지 않는다(라벨은 UI 칩)');
+
+  // 실제 교역 2회 + 필요 자원
+  me.tradeCounts = { [other.id]: 2 };
+  other.tradeCounts = { [me.id]: 2 };
+  const line2 = personaLine(g, me, other.id, { kind: 'trade', phase: 'offer' });
+  ok(line2.includes('2번'), 'v9.1 AI 대사 — 실제 교역 횟수(2번)를 말한다', line2);
+  ok(line2.includes(`⭐${other.stars}`), 'v9.1 AI 대사 — 현재 별을 말한다', line2);
+
+  // 실제 배신만 기억한다
+  g.relations = g.relations ?? {};
+  relationOf(g, me.id, other.id).noAllyUntil = 0;
+  g.lastBetrayal = { byId: other.id, toId: me.id, round: 4, serial: 7, resource: 'food', amount: 3 };
+  const betrayLine = personaLine(g, me, other.id, { kind: 'alliance', phase: 'offer' });
+  ok(betrayLine.includes('R4') && betrayLine.includes('기억'), 'v9.1 AI 대사 — 실제 배신 기록만 기억한다', betrayLine);
+  g.lastBetrayal = null;
+  const noBetray = personaLine(g, me, other.id, { kind: 'alliance', phase: 'offer' });
+  ok(!/기억/.test(noBetray), 'v9.1 AI 대사 — 배신 기록이 지워지면 말하지 않는다', noBetray);
+
+  // 재동맹 금지 라운드
+  relationOf(g, me.id, other.id).noAllyUntil = g.round + 2;
+  const blockedLine = personaLine(g, me, other.id, { kind: 'alliance', phase: 'offer' });
+  ok(blockedLine.includes(`R${g.round + 3}`), 'v9.1 AI 대사 — 재동맹 금지 라운드를 정확히 말한다', blockedLine);
+
+  // 거절 사유는 엔진 문장을 그대로 인용
+  const ref = personaLine(g, me, other.id, { kind: 'trade', phase: 'refused', reason: '조건이 내게 불리합니다.' });
+  ok(ref.includes('조건이 내게 불리합니다.'), 'v9.1 AI 대사 — 거절 사유 인용', ref);
+  const accepted = personaLine(g, me, other.id, { kind: 'trade', phase: 'accepted' });
+  ok(accepted.length > 0 && !/거절/.test(accepted), 'v9.1 AI 대사 — 수락 응답', accepted);
+}
+
+/* 4) 시작 세계 정세 브리핑 */
+{
+  const g = base(930);
+  const lines = worldBrief(g);
+  ok(lines.length >= 2 && lines.length <= 3, 'v9.1 브리핑 2~3줄', `${lines.length}줄`);
+  ok(lines[0].includes(country(g.players[0].country).short), 'v9.1 브리핑 — 참가국 이름');
+  const specs = g.players.map((p) => RESOURCE_LABEL[country(p.country).specialty].name);
+  ok(lines.some((l) => specs.some((sp) => l.includes(sp))), 'v9.1 브리핑 — 특화 자원 구도');
+  ok(lines.some((l) => l.includes('R3')), 'v9.1 브리핑 — 첫 계약 라운드(R3)');
+  ok(lines.every((l) => !/승률|우승할 것/.test(l)), 'v9.1 브리핑 — 승률 예측은 넣지 않는다');
+}
+
+/* 5) 3개 챕터 */
+{
+  eq(CHAPTERS.length, 3, 'v9.1 챕터 3개');
+  eq([chapterOf(1).roman, chapterOf(3).roman, chapterOf(4).roman, chapterOf(7).roman, chapterOf(8).roman, chapterOf(10).roman], ['I', 'I', 'II', 'II', 'III', 'III'], 'v9.1 챕터 경계 R1-3·R4-7·R8-10');
+  eq(chapterLabel(5), 'CHAPTER II · 이해관계의 충돌', 'v9.1 챕터 문구');
+  eq(chapterLabel(10), 'CHAPTER III · 최후의 경쟁', 'v9.1 마지막 챕터 문구');
+}
+
+/* 6) 행동 미리보기 — 표시 계산 */
+{
+  const rows = previewRows({ money: 5, food: 3, energy: 2, tech: 7 }, { tech: -3 });
+  eq(rows.length, 1, 'v9.1 미리보기 — 바뀌는 자원만');
+  eq([rows[0].before, rows[0].after, rows[0].diff], [7, 4, -3], 'v9.1 미리보기 — 7 → 4');
+  eq(previewText(rows[0]), '🔬 7 → 4', 'v9.1 미리보기 문구');
+  eq(previewRows({ money: 5, food: 3, energy: 2, tech: 7 }, {}), [], 'v9.1 미리보기 — 변화 없으면 빈 목록');
+  const mix = previewRows({ money: 3, food: 4, energy: 1, tech: 2 }, { money: 2, food: -3 });
+  eq(mix.map((r) => r.key), ['money', 'food'], 'v9.1 미리보기 — 여러 자원 동시 표시');
+}
+
+/* 7) 세이브 호환 — v12(8.x)에서 v13, 새 필드 기본값·보존 */
+{
+  const g = base(940);
+  const v12 = JSON.parse(JSON.stringify(g)) as GameState;
+  v12.version = 12;
+  delete v12.starHistory;
+  delete v12.history;
+  const m = migrateSave(v12);
+  ok(!!m, 'v9.1 v12 세이브 이어하기');
+  eq(m?.version, 13, 'v9.1 v13으로 올린다');
+  ok(Array.isArray(m?.starHistory) && Array.isArray(m?.history), 'v9.1 새 필드 기본값(빈 배열)');
+  eq(m?.players[0].res.food, g.players[0].res.food, 'v9.1 이어하기 — 자원 보존');
+  const withHist = base(941);
+  withHist.starHistory = [{ round: 1, stars: { a: 1 } }];
+  withHist.history = [{ key: 'betray-2-x-y', round: 2, icon: '🗡️', text: '배신', tone: 'bad' }];
+  const m2 = migrateSave(JSON.parse(JSON.stringify(withHist)));
+  eq(m2?.starHistory?.length, 1, 'v9.1 v13 세이브 — starHistory 보존');
+  eq(m2?.history?.[0]?.key, 'betray-2-x-y', 'v9.1 v13 세이브 — history 보존');
+}
+
+/* 8) 배선 — 화면이 새 데이터를 쓰는지 소스로 확인 */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const map = src('../src/components/WorldMap.tsx');
+  ok(/mapfx-layer/.test(map), 'v9.1 지도 — 연출 레이어');
+  ok(/route route-aid/.test(map) && /aid-gift/.test(map), 'v9.1 지도 — 원조 보급 아이콘 이동');
+  ok(/is-contract/.test(map) && /is-crown/.test(map) && /is-crisis/.test(map), 'v9.1 지도 — 계약·왕관·위기 연출');
+  ok(/fx-dev-ring/.test(map), 'v9.1 지도 — 발전 성장 링');
+  const gs = src('../src/components/GameScreen.tsx');
+  ok(/fx=\{mapFx\}/.test(gs), 'v9.1 지도 — 상태 연출을 지도에 전달');
+  ok(/worldBrief\(game\)/.test(gs) && /world-brief/.test(gs), 'v9.1 시작 브리핑 카드');
+  ok(/chapterLabel\(game\.round\)/.test(gs) && /chapter-flash/.test(gs), 'v9.1 챕터 전환 배너');
+  ok(/personaAcceptedLine/.test(gs) && /PersonaLine/.test(gs), 'v9.1 협상 대사 배선');
+  const sheets = src('../src/components/ActionSheets.tsx');
+  ok(/after-preview/.test(sheets) && /AfterPreview/.test(sheets), 'v9.1 행동 미리보기 배선');
+  ok((sheets.match(/<AfterPreview/g) ?? []).length >= 4, 'v9.1 발전·무역·원조·입찰 미리보기', `${(sheets.match(/<AfterPreview/g) ?? []).length}곳`);
+  const res = src('../src/components/ResultScreen.tsx');
+  ok(/star-chart/.test(res) && /polyline/.test(res), 'v9.1 결과 — ⭐ 추이 SVG 차트');
+  ok(/world-history/.test(res) && /keyBeats/.test(res), 'v9.1 결과 — 세계의 역사 타임라인');
+  ok(/copyShare/.test(res) && /navigator\.clipboard/.test(res), 'v9.1 결과 — 공유 복사');
+  const css = src('../src/index.css');
+  ok(/prefers-reduced-motion/.test(css), 'v9.1 모션 최소화 대응');
+  ok(/@keyframes crownDrop/.test(css) && /@keyframes crisisRing/.test(css), 'v9.1 지도 키프레임');
 }
 
 /* 결과 */

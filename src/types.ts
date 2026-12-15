@@ -350,6 +350,23 @@ export interface RoundReport {  round: number;
 
 export type Phase = 'goal' | 'play' | 'finished';
 
+/** v9.1 — 라운드 종료 시점의 국가별 총 별 스냅샷 (결과 화면 ⭐ 추이 차트) */
+export interface StarPoint {
+  round: number;
+  /** playerId → 총 별 */
+  stars: Record<string, number>;
+}
+
+/** v9.1 — '당신이 만든 세계의 역사' 타임라인 한 줄 (실제로 일어난 사건만) */
+export interface HistoryBeat {
+  /** 중복 방지 키 (`betray-R5-ai-1-ai-2` 등) */
+  key: string;
+  round: number;
+  icon: string;
+  text: string;
+  tone: 'good' | 'bad' | 'plain';
+}
+
 export type Action =
   | { type: 'setGoal'; goal: string }
   | { type: 'dev'; bonusPick?: 'energy' | 'tech'; branch?: 'growth' | 'influence' }
@@ -421,6 +438,10 @@ export interface GameState {
   /** 공통 이벤트 대기열 — 발생 순서대로 하나씩 처리한다 */
   events: GameEvent[];
   eventSeq: number;
+  /** v9.1 — 라운드별 총 별 스냅샷(결과 화면 추이 차트). 예전 세이브는 비어 있다 */
+  starHistory?: StarPoint[];
+  /** v9.1 — 핵심 사건 기록(첫 동맹·계약·배신·선두 탈환·유지비·최종) */
+  history?: HistoryBeat[];
   /** 지도 붉은선 연출용 — 마지막 배신(탈취 내역 포함) */
   lastBetrayal: {
     byId: string;

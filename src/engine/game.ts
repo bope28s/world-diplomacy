@@ -675,6 +675,8 @@ export function createGame(opts: CreateOptions): GameState {
     production: {},
     events: [],
     eventSeq: 0,
+    starHistory: [],
+    history: [],
     lastBetrayal: null,
   };
   for (let i = 0; i < players.length; i += 1) {
@@ -747,6 +749,19 @@ function pushEvent(
     data,
   });
   if (state.events.length > 140) state.events.splice(0, state.events.length - 140);
+}
+
+function pushBeat(
+  state: GameState,
+  key: string,
+  icon: string,
+  text: string,
+  tone: 'good' | 'bad' | 'plain' = 'plain',
+) {
+  state.history = state.history ?? [];
+  if (state.history.some((h) => h.key === key)) return;
+  state.history.push({ key, round: state.round, icon, text, tone });
+  if (state.history.length > 40) state.history.splice(0, state.history.length - 40);
 }
 
 function addStars(state: GameState, p: Player, source: keyof StarBreak, delta: number, note: string) {
@@ -884,6 +899,7 @@ export function settleRound(state: GameState): GameState {
         }
         lines.push(`${country(p.country).flag}${country(p.country).short} ${c.title} 수주 ⭐+${c.reward}${saNote}`);
         news(next, '🏆', `${country(p.country).flag} ${country(p.country).short}, ${c.title} 수주 ⭐+${c.reward}${saNote}`, 'good', undefined, 2);
+        pushBeat(next, `contract-${next.round}`, '🏆', `${country(p.country).short}, ${c.title} 수주 ⭐+${c.reward}`, 'good');
       } else if (locked > 0) {
         p.res[c.resource] += locked;
       }
@@ -911,6 +927,7 @@ export function settleRound(state: GameState): GameState {
       addStars(next, p, 'upkeep', RULES.stars.upkeepFail, `${lack} 유지 실패`);
       lines.push(`${country(p.country).flag}${country(p.country).short} ${lack} 유지비 부족 ⭐−1`);
       news(next, '⚠️', `${country(p.country).flag} ${country(p.country).short}, ${lack} 유지비 부족 ⭐−1`, 'bad');
+      pushBeat(next, `upkeep-${next.round}-${p.id}`, '⚠️', `${country(p.country).short}, 유지비 부족 ⭐−1`, 'bad');
       pushEvent(
         next,
         'upkeepShort',
@@ -954,6 +971,12 @@ export function settleRound(state: GameState): GameState {
     lines,
   };
   next.roundReport = report;
+  // v9.1 — 라운드 종료 시점의 총 별 스냅샷(결과 화면 ⭐ 추이 차트)
+  next.starHistory = [
+    ...(next.starHistory ?? []),
+    { round: next.round, stars: Object.fromEntries(next.players.map((p) => [p.id, p.stars])) },
+  ];
+  if (next.starHistory.length > 24) next.starHistory.splice(0, next.starHistory.length - 24);
   log(next, 'result', `R${next.round} 정산 — ${lines.join(' / ') || '특이사항 없음'}`);
   news(next, '📋', `R${next.round} 정산 — ${lines[0] ?? '특이사항 없음'}`, 'plain');
 
@@ -1040,6 +1063,16 @@ export function finishGame(state: GameState, reason: 'stars' | 'rounds'): GameSt
   next.winnerIds = next.players.filter((p) => winnerIdSet.has(p.id)).map((p) => p.id);
   next.phase = 'finished';
   next.endedReason = reason;
+  const champion = top[0] ? country(top[0].country).short : '';
+  if (champion) {
+    pushBeat(
+      next,
+      'final',
+      '🏆',
+      `${top.map((p) => country(p.country).short).join(' · ')} 우승 ⭐${top[0]?.stars ?? 0}`,
+      'good',
+    );
+  }
   const names = next.winnerIds.map(
     (id) => `${country(playerOf(next, id).country).flag}${country(playerOf(next, id).country).short} ⭐${playerOf(next, id).stars}`,
   );
@@ -1104,6 +1137,7 @@ function syncLeader(state: GameState) {
       undefined,
       2,
     );
+    pushBeat(state, `leader-${state.round}-${leader.id}`, '👑', `${country(leader.country).short}, 선두 탈환 ⭐${leader.stars}`, 'good');
   }
   state.leaderId = leader.id;
 }
@@ -1546,6 +1580,13 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         target.id,
         `${country(actor.country).short}의 배신 — ${RES_NAME[spec]} ${steal} 탈취`,
         { byId: actor.id, toId: target.id, resource: spec, amount: steal },
+      );
+      pushBeat(
+        s,
+        `betray-${s.round}-${actor.id}-${target.id}`,
+        '🗡️',
+        `${country(actor.country).short}, ${country(target.country).short} 배신 — ${RES_ICON[spec]}${steal} 탈취`,
+        'bad',
       );
 
       return {
@@ -2059,13 +2100,21 @@ function formAlliance(s: GameState, a: Player, b: Player) {
       starNote = ` · 첫 동맹 ⭐+${RULES.alliance.firstStar}`;
     }
   }
+  if (starNote) {
+    pushBeat(
+      s,
+      `first-ally-${a.id}-${b.id}`,
+      '🤝',
+      `${country(a.country).short} · ${country(b.country).short} 첫 동맹 ⭐+${RULES.alliance.firstStar}`,
+      'good',
+    );
+  }
 
   log(
     s,
     'alliance',
     `${a.name} 🤝 ${b.name} 동맹 — ${pairNew ? `즉시 ${RES_NAME[sb]} +${gainA}·${RES_NAME[sa]} +${gainB}` : '이미 체결 보상을 받은 사이(즉시 보상 없음)'}${starNote}`,
-  );
-  news(
+  );  news(
     s,
     '🤝',
     `${country(a.country).flag}${country(a.country).short} 🤝 ${country(b.country).flag}${country(b.country).short} 동맹${pairNew ? ` — 즉시 ${RES_NAME[sb]} +${gainA} · ${RES_NAME[sa]} +${gainB}` : ''}${starNote}`,
@@ -2172,8 +2221,7 @@ function completeAid(s: GameState, giver: Player, receiver: Player, bundle: Part
   pushEvent(
     s,
     'aidDone',
-    'all',
-    `${country(giver.country).short} → ${country(receiver.country).short} 원조 ${resToText(bundle)} · ${country(giver.country).short} ⭐+${RULES.aid.star}`,
+    'all',    `${country(giver.country).short} → ${country(receiver.country).short} 원조 ${resToText(bundle)} · ${country(giver.country).short} ⭐+${RULES.aid.star}`,
     { aId: giver.id, bId: receiver.id, kind: 'aid', give: bundle },
   );
 }

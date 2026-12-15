@@ -28,6 +28,23 @@ export interface WorldMapProps {
   pulse?: Record<string, string>;
   /** 방금 맺은 동맹 — 연결선이 그어지는 연출 */
   allyFx?: { key: number; a?: string; b?: string } | null;
+  /**
+   * v9.1 지도 연출 — 엔진 상태에서 실제로 일어난 일만 0.6~1.2초 비차단으로 그린다.
+   *   aid      원조국 → 수혜국으로 보급 아이콘 이동(a·b)
+   *   contract 특별 계약 수주 — 황금 트로피 반짝임(a)
+   *   crown    선두 탈환 — 새 1위로 관이 내려앉는다(a)
+   *   upkeep   유지비 부족 — 짧은 붉은 위기 테두리(a)
+   *   dev      발전 — 건물 주변 상승하는 성장 링(a)
+   */
+  fx?: MapFx[];
+}
+
+export type MapFxKind = 'aid' | 'contract' | 'crown' | 'upkeep' | 'dev';
+export interface MapFx {
+  key: number;
+  kind: MapFxKind;
+  a?: string;
+  b?: string;
 }
 
 interface Marker {
@@ -98,6 +115,7 @@ export default function WorldMap({
   betrayFx,
   pulse,
   allyFx,
+  fx,
 }: WorldMapProps) {
   const markers = useMemo<Marker[]>(
     () =>
@@ -269,6 +287,25 @@ export default function WorldMap({
                 </g>
               );
             })()}
+
+          {/* v9.1 — 원조: 지원국에서 수혜국으로 보급 아이콘이 건너간다(0.9초, 비차단) */}
+          {(fx ?? [])
+            .filter((f) => f.kind === 'aid' && f.a && f.b)
+            .map((f) => {
+              const a = laidOut.find((m) => m.player.id === f.a);
+              const b = laidOut.find((m) => m.player.id === f.b);
+              if (!a || !b) return null;
+              const path = curve([a.x, a.y], [b.x, b.y], -0.16);
+              return (
+                <g key={`aid-${f.key}`} className="fx-aid">
+                  <path d={path} className="route route-aid" />
+                  <text className="aid-gift" textAnchor="middle" dy="5">
+                    🎁
+                    <animateMotion dur="0.9s" fill="freeze" path={path} />
+                  </text>
+                </g>
+              );
+            })}
         </svg>
 
         <div className="worldmap-markers">
@@ -283,6 +320,7 @@ export default function WorldMap({
               aria-hidden
             >
               <Building stage={m.player.dev} specialty={country(m.player.country).specialty} />
+              {fx?.some((f) => f.kind === 'dev' && f.a === m.player.id) && <span className="fx-dev-ring" aria-hidden />}
             </div>
           ))}
 
@@ -321,6 +359,34 @@ export default function WorldMap({
                 </span>
               </button>
             );
+          })}
+        </div>
+
+        {/* v9.1 — 계약 수주·선두 탈환·유지비 위기: 마커 위에 겹치는 짧은 연출(누르기를 받지 않는다) */}
+        <div className="mapfx-layer" aria-hidden>
+          {(fx ?? []).map((f) => {
+            if (f.kind === 'aid' || f.kind === 'dev') return null;
+            const m = laidOut.find((x) => x.player.id === f.a);
+            if (!m) return null;
+            const style = {
+              left: `${((m.x + m.ox) / 1000) * 100}%`,
+              top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,
+            };
+            if (f.kind === 'contract') {
+              return (
+                <span key={`ct-${f.key}`} className="mapfx is-contract" style={style}>
+                  <i>🏆</i>
+                </span>
+              );
+            }
+            if (f.kind === 'crown') {
+              return (
+                <span key={`cr-${f.key}`} className="mapfx is-crown" style={style}>
+                  👑
+                </span>
+              );
+            }
+            return <span key={`up-${f.key}`} className="mapfx is-crisis" style={style} />;
           })}
         </div>
       </div>

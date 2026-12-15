@@ -41,6 +41,8 @@ import {
   zaBonusPick,
 } from '../engine/game';
 import { goalBonus, goalDef } from '../data/goals';
+import { personaLine, personaOf } from '../data/aiPersona';
+import { deltaOf, negRes, previewRows, previewText } from '../lib/preview';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
 import { sfx } from '../audio/sound';
@@ -125,19 +127,6 @@ function demandLine(game: GameState, p: Player): string {
 
 
 /** 자원 묶음 부호 뒤집기 */
-function negRes(r: Partial<Resources>): Resources {
-  const out = zero();
-  for (const k of ORDER) out[k] = -(r[k] ?? 0);
-  return out;
-}
-
-/** 두 묶음의 차 — 받는 것 − 주는 것 */
-function deltaOf(give: Partial<Resources>, want: Partial<Resources>): Resources {
-  const out = zero();
-  for (const k of ORDER) out[k] = (want[k] ?? 0) - (give[k] ?? 0);
-  return out;
-}
-
 /** 무역 협상 전망 — 상대 수요·전망·거래 후 내 유지비. 확정 수락/거절은 알려주지 않는다 */
 function NegoBlock({
   game,
@@ -164,6 +153,7 @@ function NegoBlock({
         <b>{country(target.country).short}의 필요 자원</b>
         <em className={`nego-out is-${outlook.level}`}>협상 전망 {outlook.label}</em>
       </div>
+      <PersonaLine game={game} me={me} targetId={target.id} kind="trade" phase="offer" />
       <div className="nego-need">
         {ORDER.map((k) => (
           <span key={k} className={`nn is-${need[k]}`}>
@@ -529,6 +519,7 @@ export function TradeSheet({
           )}
 
           {target && <NegoBlock game={game} me={me} target={target} give={give} want={want} />}
+          <AfterPreview game={game} me={me} delta={deltaOf(give, want)} label="무역 성사" />
           <p className="hint-line">{tradeHint(game, me, give, want)}</p>
           <div className="sheet-cta">
             <button
@@ -620,7 +611,7 @@ export function TradeSheet({
               </>
             )}
           </div>
-          <UpkeepAfter
+          <AfterPreview
             game={game}
             me={me}
             delta={
@@ -889,7 +880,8 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       <p className="tiny-note">
         {qty}개 · 가치 {worth} — <b>환산 가치 {RULES.aid.minValue} 이상</b>이면 됩니다(🌾4 · ⚡3 · 🔬3 · 💰7). 여러 자원을 섞어도 됩니다.
       </p>
-      <UpkeepAfter
+      {target && <PersonaLine game={game} me={me} targetId={target.id} kind="aid" phase="offer" />}
+      <AfterPreview
         game={game}
         me={me}
         delta={mode === 'offer' ? negRes(bundle) : bundle}
@@ -1040,7 +1032,7 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         {maxed && <p className="hint-line">이미 최고 단계입니다. 이제 무역·입찰·동맹으로 별을 쌓으세요.</p>}
       </div>
       {!maxed && (
-        <UpkeepAfter
+        <AfterPreview
           game={game}
           me={me}
           delta={{ money: -cost.money, energy: -cost.energy, tech: -cost.tech }}
@@ -1162,7 +1154,7 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
               {stock}
             </span>
           </div>
-          <UpkeepAfter game={game} me={me} delta={{ [c.resource]: -qty } as Partial<Resources>} label="입찰" />
+          <AfterPreview game={game} me={me} delta={{ [c.resource]: -qty } as Partial<Resources>} label="입찰" />
           <p className="tiny-note">
             <b>1회 한정</b> — 증액·취소할 수 없습니다. 라운드 종료 때 동시 공개, 최다 제출국만 수주하고 나머지는 돌려받습니다. 입찰 자원은 배신 탈취에서 보호됩니다.
           </p>
@@ -1354,9 +1346,22 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
         })}
       </div>
 
+      <div className="persona-list">
+        {others.map((o) => (
+          <PersonaLine
+            key={o.id}
+            game={game}
+            me={me}
+            targetId={o.id}
+            kind="alliance"
+            phase="offer"
+            compact
+          />
+        ))}
+      </div>
+
       <div className="target-list">
-        {others.map((o) => {
-          const rel = relationship(game, me.id, o.id);
+        {others.map((o) => {          const rel = relationship(game, me.id, o.id);
           const taken = (o.allyIds ?? []).length >= RULES.alliance.max;
           const blocked = game.relations[`${[me.id, o.id].sort().join('|')}` as string]?.noAllyUntil ?? 0;
           const sp = country(o.country).specialty;
@@ -1456,6 +1461,13 @@ export function DealSheet({
         <CountryFlag id={from.country} /> {country(from.country).short}{' '}
         {isTrade ? '무역 제안' : isAid ? (deal.aidKind === 'offer' ? '원조 제안' : '원조 요청') : '동맹 제안'}
       </h3>
+      <PersonaLine
+        game={game}
+        me={me}
+        targetId={from.id}
+        kind={isAid ? 'aid' : isTrade ? 'trade' : 'alliance'}
+        phase="incoming"
+      />
 
       {mode === 'view' ? (
         <>
@@ -1619,29 +1631,97 @@ export function DealSheet({
 
 /* ───────────── 자원 상세 (v6.4) ───────────── */
 
-/** 행동 후 유지비 미리보기 — 행동을 강제로 막지는 않는다 */
-function UpkeepAfter({
+/* ───────────── v9.1 AI 지도자 대사 · 행동 미리보기 ───────────── */
+
+/**
+ * 협상 창의 AI 지도자 한 마디 — 성향 라벨과 함께 표시한다.
+ * 문장은 data/aiPersona가 엔진 상태(관계·교역 횟수·배신·순위)만으로 만든다.
+ */
+export function PersonaLine({
+  game,
+  me,
+  targetId,
+  kind,
+  phase,
+  reason,
+  compact,
+}: {
+  game: GameState;
+  me: Player;
+  targetId: string;
+  kind: 'trade' | 'alliance' | 'aid';
+  phase: 'offer' | 'incoming' | 'accepted' | 'refused' | 'counter' | 'blocked';
+  reason?: string;
+  compact?: boolean;
+}) {
+  const text = personaLine(game, me, targetId, { kind, phase, reason });
+  if (!text) return null;
+  const p = playerOf(game, targetId);
+  const def = country(p.country);
+  const persona = personaOf(p.country);
+  return (
+    <div className={`persona-line ${compact ? 'is-compact' : ''}`} data-country={p.country}>
+      <span className="pl-flag">
+        <CountryFlag id={p.country} title={`${def.short} 국기`} />
+      </span>
+      <span className="pl-body">
+        <b>
+          {def.short} <em>{persona.label}</em>
+        </b>
+        <span className="pl-text">“{text}”</span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 행동 전/후 미리보기 — `🧪 7 → 4`와 이번 라운드 유지비 충족 여부를 한 블록에.
+ * 버튼을 누르기 전에만 보이며, 행동을 막지는 않는다.
+ */
+function AfterPreview({
   game,
   me,
   delta,
   label,
+  onlyUpkeep,
 }: {
   game: GameState;
   me: Player;
   delta: Partial<Resources>;
   label: string;
+  onlyUpkeep?: boolean;
 }) {
+  const rows = previewRows(me.res, delta);
   const after = upkeepAfter(game, me, delta);
-  const need = after.need;
-  const needText = ORDER.filter((k) => need[k] > 0)
-    .map((k) => `${RESOURCE_LABEL[k].icon}${need[k]}`)
+  const needText = ORDER.filter((k) => after.need[k] > 0)
+    .map((k) => `${RESOURCE_LABEL[k].icon}${after.need[k]}`)
     .join(' ');
   return (
-    <p className={`upkeep-after ${after.ok ? 'is-ok' : 'is-bad'}`}>
-      {label} 후 유지비 {after.ok ? '충족' : `부족 ${after.short.map((k) => RESOURCE_LABEL[k].icon).join('')}`} · 이번 라운드 {needText}
-    </p>
+    <div className="after-preview" role="note" aria-label={`${label} 후 자원 미리보기`}>
+      <div className="ap-head">
+        <b>{label} 후 내 자원</b>
+        <em className={`ap-upkeep ${after.ok ? 'is-ok' : 'is-bad'}`}>
+          유지비 {after.ok ? '충족' : `부족 ${after.short.map((k) => RESOURCE_LABEL[k].icon).join('')}`}
+        </em>
+      </div>
+      {!onlyUpkeep && (
+        <div className="ap-rows">
+          {rows.length ? (
+            rows.map((r) => (
+              <span key={r.key} className={`ap-row ${r.diff < 0 ? 'is-down' : 'is-up'}`} data-res={r.key}>
+                {previewText(r)} <i>({r.diff > 0 ? '+' : ''}{r.diff})</i>
+              </span>
+            ))
+          ) : (
+            <span className="ap-row is-none">자원 변화 없음</span>
+          )}
+        </div>
+      )}
+      <p className="ap-need">이번 라운드 유지비 {needText || '없음'}</p>
+    </div>
   );
 }
+
 
 export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Player; onClose: () => void }) {
   const pv = upkeepPreview(game, me);

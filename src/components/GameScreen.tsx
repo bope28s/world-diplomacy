@@ -3,6 +3,8 @@ import type { Action, GameEvent, GameState, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
 import { goalBonus, goalDef } from '../data/goals';
+import { chapterLabel, chapterOf } from '../data/chapters';
+import { personaAcceptedLine, worldBrief } from '../data/aiPersona';
 import {
   advisorTip,
   alliesOf,
@@ -23,12 +25,12 @@ import {
   upkeepGap,
 } from '../engine/game';
 import { standInCandidates } from '../engine/online';
-import WorldMap from './WorldMap';
+import WorldMap, { type MapFx } from './WorldMap';
 import Modal from './Modal';
 import CountryFlag, { cleanFlags } from './CountryFlag';
 import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
-import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, ResourceSheet, TradeSheet } from './ActionSheets';
+import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, PersonaLine, ResourceSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
 import { setPlaying } from '../pwa';
 import { evCursorKey, evCursorValue, parseEvCursor } from '../onlineSession';
@@ -99,6 +101,7 @@ interface SnapPlayer {
   tradeSuccess: number;
   aid: number;
   market: number;
+  contract: number;
   res: Record<ResourceKey, number>;
 }
 interface Snap {
@@ -118,6 +121,7 @@ function snapshot(g: GameState): Snap {
       tradeSuccess: p.stats.tradeSuccess,
       aid: p.aidGiven + p.aidTaken,
       market: RES_ORDER.reduce((s, k) => s + (p.marketBought[k] ?? 0), 0),
+      contract: p.starBreak.contract,
       res: { money: p.res.money, food: p.res.food, energy: p.res.energy, tech: p.res.tech },
     };
     for (const ally of p.allyIds ?? []) {
@@ -141,6 +145,28 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   /** 선두 변경 0.8초 · 내 자원 변화 1.0초 짧은 알림 (v7.0) */
   const [notice, setNotice] = useState<{ id: number; text: string; ms: number } | null>(null);
   const [copied, setCopied] = useState(false);
+
+  /* ── v9.1 살아 움직이는 세계지도 · AI 개성 대사 · 챕터·브리핑 ── */
+  /** 지도 연출 — aid·contract·crown·upkeep·dev. 1.3초 뒤 스스로 사라져 다음 입력을 막지 않는다 */
+  const [mapFx, setMapFx] = useState<MapFx[]>([]);
+  const mapFxKey = useRef(0);
+  const addMapFx = useCallback((items: Omit<MapFx, 'key'>[]) => {
+    if (!items.length) return;
+    const withKeys = items.map((f) => ({ ...f, key: (mapFxKey.current += 1) }));
+    setMapFx((list) => [...list, ...withKeys]);
+    const keys = withKeys.map((f) => f.key);
+    window.setTimeout(() => setMapFx((list) => list.filter((x) => !keys.includes(x.key))), 1300);
+  }, []);
+  /** AI 지도자 수락 한 마디 — 배너와 별개로 2.6초만 뜬다 */
+  const [personaFlash, setPersonaFlash] = useState<{
+    id: number;
+    targetId: string;
+    kind: 'trade' | 'alliance' | 'aid';
+  } | null>(null);
+  /** 챕터 전환 알림 — 모달 없이 2초 배너로만 */
+  const [chapterFlash, setChapterFlash] = useState<{ id: number; text: string; mood: string } | null>(null);
+  /** 시작 세계 정세 브리핑 — R1에서 한 번, 1탭으로 닫는다 */
+  const [briefOpen, setBriefOpen] = useState(false);
   const timer = useRef<number | null>(null);
   const noticeTimer = useRef<number | null>(null);
   /** 같은 효과음이 한 행동에서 두 번 울리지 않게 — 320ms 안 중복은 건너뛴다 */
@@ -158,6 +184,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   }, []);
   const prevStars = useRef(me.stars);
   const prevRound = useRef(game.round);
+  /** v9.1 — 챕터 전환 감지 */
+  const prevChapter = useRef(chapterOf(game.round).no);
   const prevMyTurn = useRef(game.activeId === game.myId && game.phase === 'play');
   const flashTimer = useRef<number | null>(null);
   const prevBetray = useRef(-1);
@@ -188,6 +216,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     snapRef.current = cur;
     if (!prev) return;
     const out: ActionFx[] = [];
+    const mapOut: Omit<MapFx, 'key'>[] = [];
     const push = (f: Omit<ActionFx, 'key'>) => out.push({ ...f, key: (fxKey.current += 1) });
     // 라운드 정산(생산·유지비)은 모든 나라 자원이 한꺼번에 바뀐다 — 카드가 4장 동시에 반짝이지 않게 건너뛴다
     const settle = prev.round !== game.round && game.players.filter((p) => {
@@ -200,6 +229,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       if (!a || !b) continue;
       if (b.dev > a.dev) {
         push({ kind: 'dev', id: p.id });
+        mapOut.push({ kind: 'dev', a: p.id });
         playSfx('dev', () => sfx.dev());
       }
       if (b.tradeSuccess > a.tradeSuccess) {
@@ -214,6 +244,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         push({ kind: 'market', id: p.id });
         playSfx('market', () => sfx.market());
       }
+      if (b.contract > a.contract) mapOut.push({ kind: 'contract', a: p.id });
       if (!settle) {
         if (b.stars !== a.stars) push({ kind: 'star', id: p.id });
         if (RES_ORDER.some((k) => b.res[k] !== a.res[k])) push({ kind: 'res', id: p.id });
@@ -235,6 +266,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     // 선두 변경 0.8초 · 내게 중요한 자원 변화 1.0초 — 짧은 알림으로만 알린다
     if (cur.leaderId && prev.leaderId && cur.leaderId !== prev.leaderId) {
       push({ kind: 'leader', id: cur.leaderId });
+      mapOut.push({ kind: 'crown', a: cur.leaderId });
       const lp = game.players.find((p) => p.id === cur.leaderId);
       if (lp) showNotice(`👑 ${country(lp.country).short} 선두`, LEADER_FLASH_MS);
     }
@@ -250,8 +282,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         if (chips) showNotice(chips, RES_FLASH_MS);
       }
     }
+    addMapFx(mapOut);
     addFx(out);
-  }, [game, addFx, playSfx, showNotice]);
+  }, [game, addFx, addMapFx, playSfx, showNotice]);
 
   /**
    * 공통 이벤트 대기열 — 엔진이 붙인 seq 순서대로 하나씩 보여 준다.
@@ -282,6 +315,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   }
   const queuedIds = useRef<Set<string>>(new Set());
   const booted = useRef(false);
+  /** v9.1 — 세계 정세 브리핑은 마운트당 한 번만 판단한다 */
+  const briefBooted = useRef(false);
   const markProcessed = useCallback(
     (seq: number) => {
       if (seq <= processedCursor.current) return;
@@ -323,8 +358,25 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (game.round !== prevRound.current) {
       prevRound.current = game.round;
       playSfx('round', () => sfx.event(), 600);
+      // v9.1 — 챕터가 바뀌면 2초 배너(모달 아님)
+      const ch = chapterOf(game.round);
+      if (ch.no !== prevChapter.current) {
+        prevChapter.current = ch.no;
+        const id = Date.now();
+        setChapterFlash({ id, text: chapterLabel(game.round), mood: ch.mood });
+        window.setTimeout(() => setChapterFlash((cur) => (cur?.id === id ? null : cur)), 2200);
+      }
+      // v9.1 — 지난 라운드 유지비 실패국에 짧은 붉은 위기 테두리(report.upkeep은 실제 정산 결과)
+      const report = game.roundReport;
+      if (report?.upkeep) {
+        addMapFx(
+          game.players
+            .filter((p) => report.upkeep[p.id] === false)
+            .map((p) => ({ kind: 'upkeep' as const, a: p.id })),
+        );
+      }
     }
-  }, [game.round, playSfx]);
+  }, [game.round, game.roundReport, game.players, playSfx, addMapFx]);
 
   // 새 사건 수집 — 내가 볼 사건(audience=all 또는 나)만, 아직 보여 주지 않은 것만 큐에 넣는다
   useEffect(() => {
@@ -367,12 +419,30 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           { kind: 'trade', id: bId },
         ]);
       }
+      // v9.1 — 원조: 지도 위로 보급 아이콘이 건너간다(비차단 0.9초)
+      if (next.kind === 'aidDone' && next.data?.aId && next.data?.bId && next.data.aId !== next.data.bId) {
+        addMapFx([{ kind: 'aid', a: next.data.aId, b: next.data.bId }]);
+      }
+      // v9.1 — 수락 응답 한 마디: 내가 당사자인 협상일 때만 상대 지도자가 말한다
+      if (next.kind === 'tradeDone' || next.kind === 'aidDone' || next.kind === 'allianceOther') {
+        const aId = next.data?.aId;
+        const bId = next.data?.bId;
+        const other = aId === game.myId ? bId : bId === game.myId ? aId : undefined;
+        if (other) {
+          const kind = next.kind === 'tradeDone' ? 'trade' : next.kind === 'aidDone' ? 'aid' : 'alliance';
+          if (personaAcceptedLine(game, me, other, kind)) {
+            const id = Date.now();
+            setPersonaFlash({ id, targetId: other, kind });
+            window.setTimeout(() => setPersonaFlash((cur) => (cur?.id === id ? null : cur)), 2600);
+          }
+        }
+      }
       const ms = bannerMs(next);
       window.setTimeout(() => setActiveEvent(null), ms);
     } else {
       playSfx('event', () => sfx.event());
     }
-  }, [queue, activeEvent, game.pendingDeal, addFx, markProcessed, playSfx]);
+  }, [queue, activeEvent, game, me, game.pendingDeal, addFx, addMapFx, markProcessed, playSfx]);
 
   const closeEvent = () => setActiveEvent(null);
 
@@ -423,6 +493,32 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     // 최초 1회만 — me/goal은 마운트 시점 값으로 충분하다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // v9.1 — R1 세계 정세 브리핑: 새 판(seed)에서 한 번. 닫거나 16초가 지나면 같은 판에서는 다시 뜨지 않는다.
+  //  (새 게임은 비밀임무 선택(phase 'goal') 뒤에 play가 되므로 마운트가 아니라 play 진입을 본다)
+  useEffect(() => {
+    if (briefBooted.current) return;
+    if (game.phase !== 'play' || game.round > 1) return;
+    briefBooted.current = true;
+    try {
+      if (localStorage.getItem(`wd.brief.${game.seed}`)) return;
+      localStorage.setItem(`wd.brief.${game.seed}`, '1');
+    } catch {
+      /* 저장소를 못 읽으면 그냥 보여 준다 */
+    }
+    setBriefOpen(true);
+    const t = window.setTimeout(() => setBriefOpen(false), 16000);
+    return () => window.clearTimeout(t);
+  }, [game.phase, game.round, game.seed]);
+
+  const closeBrief = useCallback(() => {
+    setBriefOpen(false);
+    try {
+      localStorage.setItem(`wd.brief.${game.seed}`, '1');
+    } catch {
+      /* ignore */
+    }
+  }, [game.seed]);
 
   // 배신 — 지도에 붉은 선이 끊긴다(피해 팝업은 이벤트 대기열이 담당)
   useEffect(() => {
@@ -628,6 +724,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         <div className="bd-round">
           <b>R{game.round}</b>
           <span>/{game.maxRounds}</span>
+          <em className="bd-ch" title={chapterLabel(game.round)}>
+            CH.{chapterOf(game.round).roman}
+          </em>
         </div>
         <button type="button" className="bd-stars" onClick={() => setSheet('star')} aria-label="내 별 내역">
           <b>★ {me.stars}</b>
@@ -778,6 +877,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               betrayFx={betrayFx}
               pulse={pulse}
               allyFx={allyFx}
+              fx={mapFx}
             />
             {event && (
               <button type="button" className="v51-event" onClick={() => setSheet('news')}>
@@ -785,6 +885,26 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               </button>
             )}
           </div>
+          {/* v9.1 — 시작 세계 정세 브리핑: 지도 위에 짧게 겹치고 1탭으로 닫는다(턴·버튼을 막지 않음) */}
+          {briefOpen && (
+            <div className="world-brief" role="note" aria-label="세계 정세 브리핑">
+              <div className="wb-head">
+                <b>🌍 세계 정세 브리핑</b>
+                <span>{chapterLabel(1)}</span>
+                <button type="button" className="wb-x" onClick={closeBrief} aria-label="브리핑 닫기">
+                  ✕
+                </button>
+              </div>
+              <ul className="wb-lines">
+                {worldBrief(game).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <button type="button" className="wb-ok" onClick={closeBrief}>
+                확인
+              </button>
+            </div>
+          )}
           {/* 범례는 지도 바깥 아래로 — 어떤 나라의 마커·별 배지도 가리지 않는다 */}
           <div className="bd-legend is-below">
             <span>
@@ -1399,6 +1519,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 : '무역 제안 거절'}
           </h3>
           <p>{activeEvent.data?.reason ?? '상대가 제안을 받아들이지 않았습니다.'}</p>
+          {activeEvent.data?.toId && (
+            <PersonaLine
+              game={game}
+              me={me}
+              targetId={activeEvent.data.toId}
+              kind={activeEvent.data?.kind ?? 'trade'}
+              phase="refused"
+              reason={activeEvent.data?.reason}
+            />
+          )}
           {activeEvent.data?.kind === 'trade' && (
             <div className="deal-terms">
               <div>
@@ -1443,6 +1573,28 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         <div className={`star-float ${starFloat < 0 ? 'is-minus' : ''}`}>
           ⭐ {starFloat > 0 ? '+' : ''}
           {starFloat}
+        </div>
+      )}
+
+      {/* v9.1 — 챕터 전환 2초 배너(흐름을 막지 않는다) */}
+      {chapterFlash && (
+        <div key={chapterFlash.id} className="chapter-flash" role="status" aria-live="polite">
+          <b>{chapterFlash.text}</b>
+          <span>{chapterFlash.mood}</span>
+        </div>
+      )}
+
+      {/* v9.1 — 협상 수락 직후 상대 지도자 한 마디 (2.6초) */}
+      {personaFlash && (
+        <div key={personaFlash.id} className="persona-flash" role="status" aria-live="polite">
+          <PersonaLine
+            game={game}
+            me={me}
+            targetId={personaFlash.targetId}
+            kind={personaFlash.kind}
+            phase="accepted"
+            compact
+          />
         </div>
       )}
     </div>

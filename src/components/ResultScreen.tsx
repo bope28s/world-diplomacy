@@ -4,6 +4,8 @@ import { country } from '../data/countries';
 import { resultStandings, standingStars, type Standing } from '../engine/game';
 import { goalBonus, goalDef } from '../data/goals';
 import { RULES } from '../data/rules';
+import { CHAPTERS } from '../data/chapters';
+import { keyBeats, starSeries } from '../lib/history';
 import { sfx } from '../audio/sound';
 import CountryFlag from './CountryFlag';
 
@@ -27,6 +29,84 @@ const MEDAL = ['🥇', '🥈', '🥉', '4️⃣'];
 const STAGE_AT = [420, 1180, 1960];
 const STAGE_LABEL = ['기본 별', '🎯 비밀임무', '🏅 공개상 3종'];
 
+/* ───────────── v9.1 — 라운드별 ⭐ 추이 · 세계의 역사 ───────────── */
+
+function StarChart({ game }: { game: GameState }) {
+  const series = starSeries(game);
+  if (series.length < 2) return null;
+  const W = 320;
+  const H = 152;
+  const P = { l: 24, r: 10, t: 12, b: 22 };
+  const players = game.players;
+  const maxY = Math.max(5, ...series.flatMap((p) => players.map((x) => p.stars[x.id] ?? 0)));
+  const n = series.length;
+  const x = (i: number) => P.l + (i * (W - P.l - P.r)) / Math.max(1, n - 1);
+  const y = (v: number) => H - P.b - (v / maxY) * (H - P.t - P.b);
+  const xOfRound = (round: number) => {
+    const i = series.findIndex((p) => p.round === round);
+    return i >= 0 ? x(i) : null;
+  };
+  const grid = [0, Math.round(maxY / 2), maxY];
+  return (
+    <div className="star-chart">
+      <div className="sc-head">
+        <b>📈 라운드별 ⭐ 추이</b>
+        <em>R{series[0].round}–R{series[series.length - 1].round} · 마지막은 최종</em>
+      </div>
+      <svg className="sc-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="라운드별 별 추이 선 그래프">
+        {grid.map((gv) => (
+          <g key={`g-${gv}`}>
+            <line x1={P.l} x2={W - P.r} y1={y(gv)} y2={y(gv)} className={`sc-grid ${gv === 0 ? 'is-base' : ''}`} />
+            <text x={P.l - 5} y={y(gv) + 3} textAnchor="end" className="sc-axis">
+              {gv}
+            </text>
+          </g>
+        ))}
+        {/* 챕터 경계 — R3/R4, R7/R8 사이 */}
+        {CHAPTERS.slice(0, 2).map((c) => {
+          const a = xOfRound(c.to);
+          const b = xOfRound(c.to + 1);
+          if (a === null || b === null) return null;
+          const gx = (a + b) / 2;
+          return (
+            <g key={`ch-${c.no}`}>
+              <line x1={gx} x2={gx} y1={P.t} y2={H - P.b} className="sc-chapter" />
+              <text x={gx} y={P.t - 2} textAnchor="middle" className="sc-chapter-t">
+                {c.roman}
+              </text>
+            </g>
+          );
+        })}
+        {series.map((p, i) => (
+          <text key={`r-${p.round}`} x={x(i)} y={H - 6} textAnchor="middle" className="sc-axis">
+            {p.round}
+          </text>
+        ))}
+        {players.map((pl) => {
+          const pts = series.map((p, i) => `${x(i).toFixed(1)},${y(p.stars[pl.id] ?? 0).toFixed(1)}`).join(' ');
+          const col = country(pl.country).color;
+          return (
+            <g key={pl.id} className="sc-series">
+              <polyline points={pts} fill="none" stroke={col} strokeWidth={pl.id === game.myId ? 2.6 : 1.8} strokeLinejoin="round" />
+              <circle cx={x(n - 1)} cy={y(pl.stars)} r={pl.id === game.myId ? 3.4 : 2.6} fill={col} />
+            </g>
+          );
+        })}
+      </svg>
+      <div className="sc-legend">
+        {[...players]
+          .sort((a, b) => b.stars - a.stars)
+          .map((pl) => (
+            <span key={pl.id} className={pl.id === game.myId ? 'is-me' : ''}>
+              <i style={{ background: country(pl.country).color }} />
+              <CountryFlag id={pl.country} /> {country(pl.country).short} ⭐{pl.stars}
+            </span>
+          ))}
+      </div>
+    </div>
+  );
+}
+
 /** v7.1 공개 경쟁상 3종 — 단독·동률 1위 모두 ⭐+1 */
 const AWARD_ROWS = [
   { key: 'economy', icon: '💠', label: '경제 1위', unit: '자원 환산' },
@@ -48,6 +128,48 @@ export default function ResultScreen({ game, onRestart }: Props) {
   const leaderRow = rows[0];
   const gap = Math.max(0, (leaderRow?.total ?? 0) - (meRow?.total ?? 0));
   const iWon = game.winnerIds.includes(game.myId);
+  const beats = keyBeats(game);
+  const [shared, setShared] = useState(false);
+
+  /** 결과 공유 카드 — 우승국·최종 별·핵심 역사 한 줄을 텍스트로 복사 */
+  const shareText = () => {
+    const win = game.players.filter((p) => game.winnerIds.includes(p.id));
+    const winNames = win.map((p) => country(p.country).short).join('·');
+    const winStars = win[0]?.stars ?? leaderRow?.total ?? 0;
+    return [
+      '🌍 세계 외교 대전 — 10라운드 완주',
+      `🥇 우승: ${winNames} ⭐${winStars}`,
+      `내 결과: ${country(meRow.country).short} ⭐${meRow.total} · ${myRank}위 / ${total}개국`,
+      beats.length ? `📜 ${beats.slice(0, 3).map((b) => `R${b.round} ${b.text}`).join(' / ')}` : '',
+      'world-diplomacy.vercel.app',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+  const copyShare = () => {
+    const text = shareText();
+    const ok = () => {
+      setShared(true);
+      window.setTimeout(() => setShared(false), 1800);
+    };
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        ok();
+      } catch {
+        /* 복사 실패는 조용히 넘긴다 */
+      }
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(ok).catch(fallback);
+    else fallback();
+  };
 
   const [stage, setStage] = useState(0);
   const timers = useRef<number[]>([]);
@@ -262,6 +384,26 @@ export default function ResultScreen({ game, onRestart }: Props) {
 
       {done && (
         <>
+          {/* v9.1 — 한 판의 역사: 라운드별 ⭐ 추이 + 실제 사건 타임라인 + 공유 */}
+          <StarChart game={game} />
+          {beats.length > 0 && (
+            <div className="world-history">
+              <span className="eyebrow">당신이 만든 세계의 역사</span>
+              <div className="wh-list">
+                {beats.map((b) => (
+                  <div key={b.key} className={`wh-row tone-${b.tone}`}>
+                    <span className="wh-r">R{b.round}</span>
+                    <span className="wh-i">{b.icon}</span>
+                    <span className="wh-t">{b.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <button type="button" className="btn btn-ghost btn-block share-btn" onClick={copyShare}>
+            {shared ? '복사됨 ✓' : '📋 결과 복사 (우승국·최종 별·역사)'}
+          </button>
+
           <div className="rh-score">
             <div>
               <span>내 별</span>
