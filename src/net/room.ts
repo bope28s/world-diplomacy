@@ -154,9 +154,7 @@ export function subscribeRoom(code: string, onChange: (room: RoomData) => void):
     .subscribe();
 }
 
-export async function closeRoom(code: string): Promise<void> {
-  await supabase.from('diplomacy_rooms').update({ closed: true }).eq('code', code);
-}
+/* v8.2 — closeRoom은 없었다: 한 사람이 나가도 방을 닫지 않는다(다른 참가자가 결과를 계속 본다). */
 
 export async function leaveRoom(code: string, seatId: string): Promise<void> {
   try {
