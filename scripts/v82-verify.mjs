@@ -200,6 +200,9 @@ for (const { w, h } of (process.env.WD_SIZES ?? '360x700,1280x800')
   push(tag, '외교 — 비활성 스타일 뚜렷(opacity 0.42)', Number(blockedOpacity) <= 0.5, `opacity ${blockedOpacity}`);
   const blockedCardOff = await p.locator('.target-card.is-off', { hasText: 'R7부터 가능' }).count();
   push(tag, '외교 — 누를 수 없는 카드 흐림(is-off)', blockedCardOff === 1, `${blockedCardOff}장`);
+  // 스크린샷에 근거가 보이도록 해당 카드를 시트 안에서 끌어올린다
+  await p.locator('.target-card', { hasText: '상대 자리 없음' }).first().scrollIntoViewIfNeeded().catch(() => {});
+  await wait(350);
   await p.screenshot({ path: `${OUT}/${tag}-03-ally.png` });
   await closeAll();
 
@@ -210,6 +213,8 @@ for (const { w, h } of (process.env.WD_SIZES ?? '360x700,1280x800')
   await wait(500);
   const fullText = await p.locator('.overlay').first().innerText();
   push(tag, '외교 — 내 자리 꽉 참', /내 자리 꽉 참/.test(fullText), '');
+  await p.locator('.target-card', { hasText: '내 자리 꽉 참' }).first().scrollIntoViewIfNeeded().catch(() => {});
+  await wait(350);
   await p.screenshot({ path: `${OUT}/${tag}-04-ally-full.png` });
   await closeAll();
 
