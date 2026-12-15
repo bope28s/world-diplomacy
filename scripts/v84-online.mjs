@@ -304,7 +304,11 @@ const bId = (rowAway?.state?.game?.players ?? []).find((x) => x.name === '비기
 const bBefore = (rowAway?.state?.game?.players ?? []).find((x) => x.id === bId);
 check('② B의 좌석을 DB에서 찾음', !!bId && !!bBefore, `id=${bId}`);
 
-// 방장 A의 메뉴에서 AI 대행 켜기
+// 방장 A의 메뉴에서 AI 대행 켜기 — 그 사이 AI 협상창이 떠 있으면 먼저 닫는다
+for (let i = 0; i < 3 && (await A.locator('.overlay').count()); i += 1) {
+  await tidy(A);
+  await wait(300);
+}
 await A.locator('.icon-btn[aria-label="메뉴"]').first().click();
 await wait(500);
 const standRow = A.locator('.standin-row', { hasText: '비기기' });
@@ -383,20 +387,43 @@ for (let i = 0; i < 40; i += 1) {
   if (!g || g.phase === 'finished') break;
   if (g.activeId === bId) {
     const before = g.turnSerial ?? 0;
-    if (await actOnce(B, 'B')) {
-      await wait(1400);
-      const after = (await fetchRow(code))?.state?.game?.turnSerial ?? 0;
-      if (after > before) {
-        bActed = true;
-        bActDetail = `serial ${before}→${after}`;
+    // 재접속 직후 폴링이 잠시 실패하면 앱이 입력을 잠근다(정상 동작) — 연결 배너가 내려간 뒤에 조작한다
+    await B.locator('.net-alert.is-offline').waitFor({ state: 'detached', timeout: 12000 }).catch(() => {});
+    // 재접속 직후 화면이 아직 준비되지 않았을 수 있다 — 내 차례인 동안 몇 번 더 시도한다
+    for (let t = 0; t < 3 && !bActed; t += 1) {
+      if (await actOnce(B, 'B')) {
+        await wait(1400);
+        const after = (await fetchRow(code))?.state?.game?.turnSerial ?? 0;
+        if (after > before) {
+          bActed = true;
+          bActDetail = `serial ${before}→${after}`;
+        }
       }
+      if (!bActed) await wait(700);
+      const g2 = (await fetchRow(code))?.state?.game;
+      if (!g2 || g2.activeId !== bId) break;
     }
     break;
   }
   await actOnce(A, 'A');
   await wait(400);
 }
-check('③ 복귀한 B가 직접 조작으로 진행', bActed || (await B.locator('.bt-pass').count()) > 0, bActDetail);
+{
+  const bState = await B.evaluate(() => ({
+    bd: !!document.querySelector('.bd'),
+    pass: !!document.querySelector('.bt-pass'),
+    offline: !!document.querySelector('.net-alert.is-offline'),
+    turn: document.querySelector('.bd-turn .bt-text b')?.textContent?.trim() ?? '',
+    overlay: document.querySelector('.overlay')?.getAttribute('aria-label') ?? '',
+  })).catch(() => null);
+  // 내가 건 제안의 응답을 기다리는 배너('⏳ … 응답 대기 중')도 B가 직접 조작했다는 증거다
+  const bWaiting = (await B.locator('.bt-wait').count()) > 0;
+  check(
+    '③ 복귀한 B가 직접 조작으로 진행',
+    bActed || bWaiting || (await B.locator('.bt-pass').count()) > 0,
+    `${bActDetail}${bWaiting ? ' · 제안 응답 대기' : ''} ${bState ? JSON.stringify(bState) : ''}`,
+  );
+}
 
 /* ── ④ 10라운드 완주 ── */
 let guard = 0;
