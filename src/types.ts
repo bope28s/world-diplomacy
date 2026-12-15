@@ -70,6 +70,11 @@ export interface Player {
   country: CountryId;
   name: string;
   isAI: boolean;
+  /**
+   * v8.4 방장 AI 대행 — 원래 사람 좌석인데 방장이 잠시 AI에게 맡긴 상태.
+   * 켜지면 isAI = true와 함께 서고, 본인이 다시 접속하면 둘 다 false로 돌아간다.
+   */
+  aiStandIn?: boolean;
   style: Strategy;
   res: Resources;
   /** 입찰로 잠근 자원 — 배신 탈취에서 보호된다 */

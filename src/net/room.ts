@@ -1,5 +1,6 @@
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
 import type { CountryId, GameState } from '../types';
+import { ROOM_STALE_MS, isStaleRoom } from './cleanup';
 
 const SUPABASE_URL =
   (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? 'https://ushboobehhbdkxbqhygx.supabase.co';
@@ -34,11 +35,19 @@ interface RoomRow {
   state: RoomData;
   version: number;
   closed: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 function randomCode(): string {
   return String(Math.floor(Math.random() * 10000)).padStart(4, '0');
 }
+
+/* ───────────── v8.4 오래된 방 정리 ─────────────
+ * 판정 규칙은 net/cleanup.ts(순수 함수 · 단위 시험 대상)에 있다.
+ * createRoom은 48시간 넘게 갱신이 없는 방만 되살리고, 최근 방은 건드리지 않는다.
+ */
+export { ROOM_STALE_MS, isStaleRoom, roomLastActiveAt } from './cleanup';
 
 /**
  * 4자리 코드가 이미 쓰이고 있는지(기본키 중복 23505) — 이때만 다른 코드로 다시 뽑는다.
@@ -73,26 +82,71 @@ export async function fetchRoom(code: string): Promise<RoomData | null> {
   return data.state;
 }
 
+function emptyRoom(code: string, seat: Seat): RoomData {
+  return { code, status: 'lobby', hostId: seat.id, seats: [seat], game: null, createdAt: Date.now() };
+}
+
+/**
+ * v8.4 — 48시간 넘게 갱신이 없는 방 하나를 내 새 방으로 되살린다(코드 재사용).
+ *  · 가장 오래된 방부터 살피고, 그 사이 누가 갱신했으면(version 불일치) 건너뛴다.
+ *  · 최근에 쓰인 방은 cutoff에서 걸러지므로 진행 중인 판을 덮어쓰지 않는다.
+ *  · 정리에 실패해도(권한·네트워크) 방 만들기는 그대로 insert로 진행한다.
+ */
+async function reclaimStaleRoom(seat: Seat): Promise<RoomData | null> {
+  try {
+    const cutoff = new Date(Date.now() - ROOM_STALE_MS).toISOString();
+    const { data: rows, error } = await supabase
+      .from('diplomacy_rooms')
+      .select('code,status,state,version,closed,created_at,updated_at')
+      .lt('updated_at', cutoff)
+      .order('updated_at', { ascending: true })
+      .limit(4);
+    if (error || !rows?.length) return null;
+    for (const row of rows as RoomRow[]) {
+      if (!row?.code || !isStaleRoom(row)) continue;
+      const state = emptyRoom(row.code, seat);
+      const { data: updated } = await supabase
+        .from('diplomacy_rooms')
+        .update({
+          state,
+          status: 'lobby',
+          version: row.version + 1,
+          closed: false,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('code', row.code)
+        .eq('version', row.version)
+        .select()
+        .maybeSingle<RoomRow>();
+      if (updated?.state) return { ...updated.state, code: row.code };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createRoom(seat: Seat, seed: number): Promise<RoomData> {
+  void seed;
+  // ① 먼저 오래된 방을 되살린다 — 코드 고갈·테이블 증가를 막고, 최근 방은 cutoff로 보호된다
+  const revived = await reclaimStaleRoom(seat);
+  if (revived) return revived;
+
+  // ② 빈 코드로 새로 만든다 — 이미 쓰는 코드(23505)일 때만 다시 뽑는다
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const code = randomCode();
-    const state: RoomData = {
-      code,
-      status: 'lobby',
-      hostId: seat.id,
-      seats: [seat],
-      game: null,
-      createdAt: Date.now(),
-    };
+    const state = emptyRoom(code, seat);
     const { data, error } = await supabase
       .from('diplomacy_rooms')
-      .insert({ code, status: 'lobby', state, version: 1, closed: false })
+      .insert({ code, status: 'lobby', state, version: 1, closed: false, updated_at: new Date().toISOString() })
       .select()
       .maybeSingle<RoomRow>();
     if (!error && data) return data.state;
     if (!isDuplicateCodeError(error)) throw error ?? new Error('방을 만들지 못했어요.');
-    void seed;
   }
+  // ③ 8번 모두 겹쳤다면 한 번 더 정리를 시도하고, 그래도 안 되면 안내한다
+  const retried = await reclaimStaleRoom(seat);
+  if (retried) return retried;
   throw new Error('방을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.');
 }
 
@@ -124,7 +178,8 @@ export async function updateRoom(code: string, mutator: (room: RoomData) => Room
     const next = mutator(draft);
     const { data: updated, error: updateError } = await supabase
       .from('diplomacy_rooms')
-      .update({ state: next, status: next.status, version: row.version + 1 })
+      // updated_at을 함께 쓴다 — v8.4 정리 로직이 '살아 있는 방'을 구분하는 근거
+      .update({ state: next, status: next.status, version: row.version + 1, updated_at: new Date().toISOString() })
       .eq('code', code)
       .eq('version', row.version)
       .select()

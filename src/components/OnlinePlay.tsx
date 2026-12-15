@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CountryId, GameState } from '../types';
 import { COUNTRIES, DEFAULT_POOL, country } from '../data/countries';
 import { createGame, runAITurns } from '../engine/game';
-import { mergeOnlineState } from '../engine/online';
+import { mergeOnlineState, setStandIn } from '../engine/online';
 import {
   createRoom,
   fetchRoom,
@@ -55,9 +55,23 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const [game, setGame] = useState<GameState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** 진행 중(playing) 화면에서도 보이는 연결·저장 실패 알림 — v8.2 */
-  const [netError, setNetError] = useState<string | null>(null);
+  /** 진행 중(playing) 화면에서도 보이는 안내 — 저장 실패·서버 복구·AI 대행 복귀 (v8.2~v8.4) */
+  const [notice, setNotice] = useState<{ id: number; text: string; tone: 'warn' | 'ok' } | null>(null);
+  /** 2초 폴링이 3회 연속 실패한 상태 — 화면 상단에 연결 끊김 배너(v8.4) */
+  const [offline, setOffline] = useState(false);
+  /** 저장이 진행 중인 동안 행동 입력을 잠근다 — 동시 덮어쓰기 방지(v8.4) */
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const pollFail = useRef(0);
+  const claiming = useRef(false);
+  const noticeTimer = useRef<number | null>(null);
   const channel = useRef<ReturnType<typeof subscribeRoom> | null>(null);
+
+  const showNotice = useCallback((text: string, tone: 'warn' | 'ok' = 'warn', ms = 6000) => {
+    setNotice({ id: Date.now(), text, tone });
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), ms);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -93,6 +107,9 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       try {
         const next = await fetchRoom(room.code);
         if (!next) return;
+        // 폴링이 살아났다 — 연결 배너를 내리고 아래에서 최신 상태로 맞춘다
+        pollFail.current = 0;
+        setOffline((prev) => (prev ? false : prev));
         touchOnlineSession(next.code, seat);
         // 달라진 점이 없으면 상태를 갱신하지 않는다(불필요한 리렌더·DB 쓰기 방지)
         setRoom((prev) => (sameRoom(prev, next) ? prev : next));
@@ -110,10 +127,13 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           });
           if (repaired !== next.game) persistGame(remote);
           else kickStalledAI({ ...next.game, myId: seat.id });
+          // 내 좌석이 AI 대행 중인데 내가 접속해 있다 — 바로 본인 조작으로 되돌린다
+          claimControl(next, seat);
         }
-        setNetError((prev) => (prev ? null : prev));
       } catch {
-        /* 폴링 실패는 조용히 넘긴다 */
+        // v8.4 — 3회 연속(6초) 실패면 조용히 넘기지 않고 화면에 알린다
+        pollFail.current += 1;
+        if (pollFail.current >= 3) setOffline(true);
       }
     }, 2000);
     return () => window.clearInterval(id);
@@ -141,14 +161,46 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           return prev === want ? prev : want;
         });
         if (fixed !== next.game) persistGame(remote);
+        claimControl(next, mySeat);
       }
     });
     if (r.game) {
       setGame({ ...r.game, myId: mySeat.id });
       setPhase('playing');
+      // 대행 중이던 좌석으로 돌아왔다면 바로 직접 조작으로 복귀한다
+      claimControl(r, mySeat);
     } else {
       setPhase('lobby');
     }
+  };
+
+  /**
+   * v8.4 — 내 좌석이 AI 대행 중이면 서버에 직접 조작으로 되돌린다.
+   * 내 기기가 방을 읽고 있다는 것 자체가 "본인이 돌아왔다"는 뜻이다.
+   * 대행 중 AI가 진행한 턴·자원은 그대로 남고, isAI·aiStandIn만내린다.
+   */
+  const claimControl = (r: RoomData, mySeat: Seat) => {
+    const mine = r.game?.players.find((p) => p.id === mySeat.id);
+    if (!mine?.aiStandIn) return;
+    if (claiming.current) return;
+    claiming.current = true;
+    updateRoom(r.code, (draft) => (draft.game ? { ...draft, game: setStandIn(draft.game, mySeat.id, false) } : draft))
+      .then((saved) => {
+        setRoom(saved);
+        if (saved.game) {
+          setGame((prev) =>
+            prev ? mergeOnlineState(prev, { ...saved.game!, myId: mySeat.id }) : { ...saved.game!, myId: mySeat.id },
+          );
+        }
+        showNotice('✅ 직접 조작으로 복귀했습니다', 'ok', 9000);
+        sfx.success();
+      })
+      .catch(() => {
+        /* 다음 폴링에서 다시 시도한다 — 복귀 자체를 막지는 않는다 */
+      })
+      .finally(() => {
+        claiming.current = false;
+      });
   };
 
   /** 목표를 모두 골랐는데 phase가 goal에 머문 상태를 고친다(동시 저장 경쟁 대비) */
@@ -179,7 +231,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       return { ...r, game: { ...next, myId: seat.id } };
     }).catch(() => {
       // 다음 폴링에서 다시 맞추지만, 저장이 계속 실패하면 화면에 알린다(v8.2)
-      setNetError('진행 저장이 지연되고 있어요 — 연결을 확인해 주세요.');
+      showNotice('진행 저장이 지연되고 있어요 — 연결을 확인해 주세요.');
     });
   };
 
@@ -199,7 +251,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       return { ...r, game: { ...advanced, myId: seat.id } };
     })
       .then((r) => setRoom(r))
-      .catch(() => setNetError('AI 진행을 저장하지 못했어요 — 연결을 확인해 주세요.'));
+      .catch(() => showNotice('AI 진행을 저장하지 못했어요 — 연결을 확인해 주세요.'));
   };
 
   const handleCreate = async () => {
@@ -275,6 +327,11 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const syncGame = useCallback(
     (next: GameState) => {
       if (!room || !seat) return;
+      // v8.4 — 저장이 끝나기 전에 들어온 두 번째 입력은 버린다(동시 덮어쓰기 방지).
+      //        화면도 앞서가지 않게 여기서 바로 돌려보낸다 — 버튼도 sending으로 잠긴다.
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      setSending(true);
       setGame({ ...next, myId: seat.id });
       updateRoom(room.code, (r) => {
         const remote = r.game;
@@ -307,17 +364,68 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           setRoom(r);
           if (r.game) setGame((prev) => (prev ? mergeOnlineState(prev, { ...r.game!, myId: seat.id }) : { ...r.game!, myId: seat.id }));
         })
-        .catch((e) => {
-          setNetError(
-            e instanceof Error && /저장|network|fetch|timeout/i.test(e.message)
-              ? '진행 저장이 지연되고 있어요 — 연결을 확인해 주세요.'
-              : e instanceof Error
+        .catch(async (e) => {
+          // v8.4 — 낙관적으로 먼저 그린 내 화면을 그대로 두지 않는다.
+          //        서버가 확정한 상태를 다시 불러와 화면을 되돌리고(롤백) 이유를 알린다.
+          let restored = false;
+          try {
+            const fresh = await fetchRoom(room.code);
+            if (fresh?.game) {
+              setRoom(fresh);
+              setGame({ ...fresh.game, myId: seat.id });
+              restored = true;
+            }
+          } catch {
+            /* 되돌리기도 실패 — 아래에서 더 강한 안내 */
+          }
+          if (restored) {
+            showNotice('저장에 실패해 서버 상태로 되돌렸습니다', 'warn', 8000);
+          } else {
+            showNotice(
+              e instanceof Error && /방을 찾을 수 없어요/.test(e.message)
                 ? e.message
-                : '동기화 실패 — 잠시 뒤 다시 시도합니다.',
-          );
+                : '저장에 실패했고 서버 상태도 불러오지 못했어요 — 연결을 확인해 주세요.',
+              'warn',
+              9000,
+            );
+          }
+        })
+        .finally(() => {
+          sendingRef.current = false;
+          setSending(false);
         });
     },
-    [room, seat],
+    [room, seat, showNotice],
+  );
+
+  /** v8.4 — 방장이 다른 사람 좌석의 AI 대행을 켜고 끈다 */
+  const toggleStandIn = useCallback(
+    async (playerId: string, on: boolean) => {
+      if (!room || !seat) return;
+      if (room.hostId !== seat.id) {
+        showNotice('방장만 AI 대행을 바꿀 수 있어요.');
+        return;
+      }
+      try {
+        const saved = await updateRoom(room.code, (r) => {
+          if (!r.game) return r;
+          if (r.hostId !== seat.id) throw new Error('방장만 AI 대행을 바꿀 수 있어요.');
+          return { ...r, game: setStandIn(r.game, playerId, on) };
+        });
+        setRoom(saved);
+        if (saved.game) {
+          setGame((prev) =>
+            prev ? mergeOnlineState(prev, { ...saved.game!, myId: seat.id }) : { ...saved.game!, myId: seat.id },
+          );
+        }
+        sfx.tap();
+        showNotice(on ? '🤖 AI 대행을 켰습니다 — 그 자리는 AI가 진행합니다' : 'AI 대행을 껐습니다', 'ok', 4500);
+      } catch (e) {
+        showNotice(e instanceof Error ? e.message : 'AI 대행 설정을 저장하지 못했어요.');
+        sfx.fail();
+      }
+    },
+    [room, seat, showNotice],
   );
 
   const exitAll = async () => {
@@ -338,8 +446,15 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           onExit={exitAll}
           muted={muted}
           onToggleMute={onToggleMute}
-          online={{ code: room?.code ?? '', mine: game.activeId === game.myId }}
-          onlineError={netError}
+          online={{
+            code: room?.code ?? '',
+            mine: game.activeId === game.myId,
+            busy: sending,
+            offline,
+            host: !!room && room.hostId === seat?.id,
+          }}
+          onlineNotice={notice ? { text: notice.text, tone: notice.tone } : null}
+          onToggleStandIn={toggleStandIn}
         />
       </div>
     );

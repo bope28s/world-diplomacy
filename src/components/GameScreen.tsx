@@ -22,6 +22,7 @@ import {
   upkeepForNext,
   upkeepGap,
 } from '../engine/game';
+import { standInCandidates } from '../engine/online';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
 import CountryFlag, { cleanFlags } from './CountryFlag';
@@ -45,9 +46,20 @@ interface Props {
   onExit: () => void;
   muted: boolean;
   onToggleMute: () => void;
-  online?: { code: string; mine: boolean };
-  /** 온라인 저장·동기화 실패 — 진행 중 화면에서도 상단에 알린다(v8.2) */
-  onlineError?: string | null;
+  online?: {
+    code: string;
+    mine: boolean;
+    /** 저장(전송) 중 — 중복 입력 잠금(v8.4) */
+    busy?: boolean;
+    /** 2초 폴링 3회 연속 실패 — 연결 끊김 배너(v8.4) */
+    offline?: boolean;
+    /** 내가 방장인가 — 다른 좌석 AI 대행 전환(v8.4) */
+    host?: boolean;
+  };
+  /** 온라인 안내 배너 — 저장 실패·서버 복구·AI 대행 복귀 등 (v8.2~v8.4) */
+  onlineNotice?: { text: string; tone: 'warn' | 'ok' } | null;
+  /** 방장 — 다른 사람 좌석의 AI 대행을 켜고 끈다(v8.4) */
+  onToggleStandIn?: (playerId: string, on: boolean) => void;
 }
 
 type Sheet =
@@ -112,7 +124,7 @@ function snapshot(g: GameState): Snap {
   return { players, pairs, betraySerial: g.lastBetrayal?.serial ?? -1, leaderId: g.leaderId, round: g.round };
 }
 
-export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online, onlineError }: Props) {
+export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online, onlineNotice, onToggleStandIn }: Props) {
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
@@ -435,6 +447,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     return () => window.clearTimeout(t);
   }, [online, game, sheet, activeEvent, setGame]);
 
+  /* ── v8.4: 저장이 실패해 서버 상태로 되돌렸을 때, 이미 띄운 행동 토스트도 거둔다 ──
+     ("차례를 넘겼습니다"가 남아 있으면 화면(내 차례)과 모순된다) */
+  useEffect(() => {
+    if (onlineNotice?.tone === 'warn') setToast(null);
+  }, [onlineNotice?.text, onlineNotice?.tone]);
+
   if (game.phase === 'finished') {
     return <ResultScreen game={game} onRestart={onExit} />;
   }
@@ -476,15 +494,17 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const dealElsewhere = !!deal && deal.toId !== game.myId;
   // 중요 확인 팝업(입찰 공고·배신 피해·입찰 결과)이 떠 있는 동안은 새 행동을 받지 않는다
   const awaitingConfirm = !!activeEvent && !BANNER_KINDS.includes(activeEvent.kind);
-  const canAct = myTurn && !deal && !awaitingConfirm;
+  const canAct = myTurn && !deal && !awaitingConfirm && !online?.busy;
   const dealTarget = dealElsewhere ? playerOf(game, deal!.toId) : null;
   const actionNo = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
   // 속보 1줄 — 배신·동맹·계약 수주·선두 변경 같은 중요 소식이 일반 소식에 덮이지 않는다
   const importantNews = [...game.news].reverse().find((n) => (n.priority ?? 0) >= 2 && game.round - n.round <= 1);
   const latestNews = importantNews ?? game.news[game.news.length - 1];
   const newsImportant = (latestNews?.priority ?? 0) >= 2;
-  const humans = game.players.filter((p) => !p.isAI);
+  const humans = game.players.filter((p) => !p.isAI || p.aiStandIn);
   const isOnline = humans.length > 1;
+  // v8.4 — 방장이면 다른 사람 좌석의 AI 대행을 켜고 끌 수 있다
+  const standInTargets = online?.host && online.code ? standInCandidates(game, game.myId) : [];
   const event = game.event;
   const openBid = bidOpen(game);
   const c = game.contract;
@@ -529,6 +549,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const myFx = fxOf(game.myId);
 
   const run = (a: Action) => {
+    // v8.4 — 저장이 끝나기 전에 들어온 두 번째 행동은 버린다(동시 덮어쓰기 방지)
+    if (online?.busy) {
+      showToast('저장 중입니다 — 잠시만 기다려 주세요');
+      return;
+    }
     // v6.5: AI 턴은 UI가 한 칸씩(0.5~0.7초) 진행한다 — 온라인은 기존처럼 한 번에 확정
     const result = applyAction(game, a, game.myId, !paced);
     if (!result.ok) {
@@ -633,6 +658,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 </span>
               </span>
               {isActive && <i className="bc-turn">{game.pendingDeal ? '협상' : isMe ? '내 차례' : '차례'}</i>}
+              {p.aiStandIn && (
+                <i className="bc-ai" aria-label="AI 대행 중">
+                  🤖 AI
+                </i>
+              )}
               {upkeepGap(game, p).any && <i className="bc-warn">!</i>}
             </button>
           );
@@ -700,9 +730,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       </div>
 
       <div className="v51-stage">
-        {onlineError && (
-          <div className="net-alert" role="status">
-            ⚠️ {onlineError}
+        {online?.offline && (
+          <div className="net-alert is-offline" role="status">
+            ⚠️ 연결이 끊겼습니다 · 재연결 시도 중
+          </div>
+        )}
+        {onlineNotice && (
+          <div className={`net-alert ${onlineNotice.tone === 'ok' ? 'is-ok' : ''}`} role="status">
+            {onlineNotice.text}
           </div>
         )}
         <div className="v51-map-wrap">
@@ -788,6 +823,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               {copied ? '복사됨' : `방 ${online.code}`}
               {!copied && isOnline ? ` · ${humans.length}인` : ''}
             </button>
+          )}
+          {online?.busy && (
+            <span className="bt-sending" role="status">
+              ⏳ 저장 중
+            </span>
           )}
           {canAct && (
             <button type="button" className="bt-pass" onClick={() => run({ type: 'pass' })}>
@@ -1094,6 +1134,37 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <p className="tiny-note">
             켜면 속보 아래에 지금 할 만한 행동을 한 줄로 알려 줍니다(강제 아님).
           </p>
+          {standInTargets.length > 0 && (
+            <div className="standin-box">
+              <h3>🤖 AI 대행</h3>
+              <p className="tiny-note">
+                잠시 자리를 비운 참가자의 차례·협상을 AI가 대신합니다. 그 사람이 다시 접속하면 자동으로 직접
+                조작으로 돌아갑니다.
+              </p>
+              <div className="standin-list">
+                {standInTargets.map((p) => {
+                  const d = country(p.country);
+                  return (
+                    <div key={p.id} className={`standin-row ${p.aiStandIn ? 'is-on' : ''}`}>
+                      <span className="standin-who">
+                        <CountryFlag id={p.country} title={`${d.short} 국기`} />
+                        <b>{p.name}</b>
+                        <em>{d.short}</em>
+                      </span>
+                      <button
+                        type="button"
+                        className={`btn ${p.aiStandIn ? 'btn-ghost' : 'btn-primary'} standin-btn`}
+                        onClick={() => onToggleStandIn?.(p.id, !p.aiStandIn)}
+                        aria-label={`${p.name} ${p.aiStandIn ? 'AI 대행 끄기' : 'AI 대행 켜기'}`}
+                      >
+                        {p.aiStandIn ? 'AI 대행 끄기' : 'AI 대행 켜기'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="row" style={{ marginTop: 16 }}>
             <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setSheet(null)}>
               계속하기

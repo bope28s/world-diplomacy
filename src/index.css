@@ -8023,3 +8023,103 @@ button {
   line-height: 1.35;
   box-shadow: 0 4px 10px rgba(48, 68, 82, 0.12);
 }
+
+/* ═══════════════ v8.4 — 연결 끊김 배너 · AI 대행 ═══════════════ */
+
+/* 폴링 3회 연속 실패 — 재연결 시도 중 */
+.net-alert.is-offline {
+  background: #ffeaea;
+  border-color: #f0a3a3;
+  color: #a12a2a;
+}
+/* 복귀·성공 안내 */
+.net-alert.is-ok {
+  background: #e8f7ec;
+  border-color: #9fd6ac;
+  color: #1f6b36;
+}
+
+/* 저장(전송) 중 — 중복 입력 잠금 표시 */
+.bt-sending {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: rgba(255, 213, 120, 0.16);
+  border: 1px solid rgba(255, 213, 120, 0.36);
+  color: #ffe3a3;
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 나라 카드의 'AI 대행 중' 표시 */
+.bd.v51 .bc-ai {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  font-style: normal;
+  font-size: 8px;
+  font-weight: 900;
+  color: #fff;
+  background: #5a4bc4;
+  border-radius: 6px;
+  padding: 1px 4px;
+  letter-spacing: -0.02em;
+}
+
+/* 방장 메뉴의 AI 대행 전환 */
+.standin-box {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(120, 185, 255, 0.08);
+  border: 1px solid rgba(120, 185, 255, 0.24);
+}
+.standin-box h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.standin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+.standin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(11, 27, 46, 0.5);
+  border: 1px solid rgba(120, 185, 255, 0.16);
+}
+.standin-row.is-on {
+  border-color: rgba(140, 120, 245, 0.55);
+  background: rgba(90, 75, 196, 0.22);
+}
+.standin-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+.standin-who b {
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.standin-who em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.7;
+}
+.standin-btn {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  font-size: 11px;
+  border-radius: 9px;
+}

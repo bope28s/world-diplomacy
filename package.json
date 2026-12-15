@@ -22,7 +22,9 @@
     "sim:v80": "tsx scripts/sim-v80.ts",
     "states:v80": "tsx scripts/v80-states.ts",
     "verify:v80": "node scripts/v80-verify.mjs",
-    "online:v80": "node scripts/v80-online.mjs"
+    "online:v80": "node scripts/v80-online.mjs",
+    "online:v84": "node scripts/v84-online.mjs",
+    "guards:v84": "node scripts/v84-guards.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

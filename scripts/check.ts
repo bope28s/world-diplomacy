@@ -51,7 +51,8 @@ import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs } from '../src/data/goal
 import { goalProgressOf } from '../src/engine/game';
 import { aiAidVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, chooseAIAction, pickAIMission } from '../src/engine/ai';
 import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, mergeBacklog } from '../src/engine/events';
-import { mergeEvents, mergeOnlineState } from '../src/engine/online';
+import { mergeEvents, mergeOnlineState, setStandIn, standInCandidates } from '../src/engine/online';
+import { ROOM_STALE_MS, isStaleRoom, roomLastActiveAt } from '../src/net/cleanup';
 import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../src/lib/labels';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
@@ -2546,6 +2547,154 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
       'v8.1 남아공 Lv.3 영향력형 — 생산 증가 없음 · ⭐+2',
     );
   }
+}
+
+/* ═══════════ v8.4 — 방장 AI 대행 · 복귀 병합 · 오래된 방 정리 ═══════════ */
+
+/* 대행 켜기/끄기 — 원래 사람 좌석만, 자원·발전은 그대로 이어받는다 */
+{
+  const g = humanGame(421);
+  const before = clone(g);
+  const p2 = playerOf(g, 'p2');
+  const on = setStandIn(g, 'p2', true);
+  const onP = playerOf(on, 'p2');
+  eq([onP.isAI, onP.aiStandIn], [true, true], 'v8.4 AI 대행 켜기 — isAI·aiStandIn을 함께 세운다');
+  eq(playerOf(g, 'p2').isAI, false, 'v8.4 AI 대행은 원본을 바꾸지 않는다(순수 함수)');
+  eq(onP.res, p2.res, 'v8.4 대행을 켜도 자원은 그대로');
+  eq(onP.dev, p2.dev, 'v8.4 대행을 켜도 발전 단계는 그대로');
+  eq(
+    on.players.filter((p) => p.isAI && !p.aiStandIn).length,
+    before.players.filter((p) => p.isAI && !p.aiStandIn).length,
+    'v8.4 대행 중에도 진짜 AI 좌석 수는 그대로(사람 1석만 대행으로 바뀐다)',
+  );
+
+  const off = setStandIn(on, 'p2', false);
+  const offP = playerOf(off, 'p2');
+  eq([offP.isAI, !!offP.aiStandIn], [false, false], 'v8.4 복귀 — isAI·aiStandIn을 함께 내린다');
+  eq(offP.res, onP.res, 'v8.4 복귀해도 대행 중 쌓인 자원을 그대로 이어받는다');
+  eq(offP.dev, onP.dev, 'v8.4 복귀해도 대행 중 오른 발전 단계를 그대로 이어받는다');
+}
+
+/* 진짜 AI 좌석은 대행 대상이 아니다 — 켜고 끌 수 없다 */
+{
+  const g = humanGame(422);
+  const bots = g.players.filter((p) => p.isAI);
+  ok(bots.length > 0, 'v8.4 시험 상태에 AI 좌석이 있다');
+  ok(setStandIn(g, bots[0].id, true) === g, 'v8.4 진짜 AI 좌석은 대행을 켤 수 없다');
+  ok(setStandIn(g, bots[0].id, false) === g, 'v8.4 진짜 AI 좌석은 대행을 끌 수도 없다');
+  ok(setStandIn(g, 'nobody', true) === g, 'v8.4 없는 좌석은 건드리지 않는다');
+}
+
+/* 대행 후보 목록 — 나를 빼고, 사람 좌석 + 이미 대행 중인 좌석 */
+{
+  const g = setStandIn(humanGame(423), 'p2', true);
+  const ids = standInCandidates(g, 'p1').map((p) => p.id);
+  ok(ids.includes('p2'), 'v8.4 대행 중인 좌석은 다시 끌 수 있게 후보에 남는다');
+  ok(ids.includes('p3'), 'v8.4 사람 좌석은 대행 후보다');
+  ok(!ids.includes('p1'), 'v8.4 내 좌석은 대행 대상이 아니다');
+  ok(!ids.some((id) => g.players.find((p) => p.id === id)?.isAI && !g.players.find((p) => p.id === id)?.aiStandIn), 'v8.4 진짜 AI는 후보에서 빠진다');
+}
+
+/* 대행이 그 좌석의 턴을 실제로 진행한다 */
+{
+  const g = humanGame(424);
+  g.phase = 'play';
+  g.pendingDeal = null;
+  g.activeId = 'p2';
+  setRes(g, 'p2', { money: 24, food: 12, energy: 10, tech: 10 });
+  const p2Before = playerOf(g, 'p2');
+  ok(!p2Before.lastAction, 'v8.4 시험 전에는 p2가 아무 행동도 하지 않았다');
+  const on = setStandIn(g, 'p2', true);
+  const p2After = playerOf(on, 'p2');
+  ok(!!p2After.lastAction || on.activeId !== 'p2', 'v8.4 대행이 p2의 턴을 진행했다(직전 행동 기록/턴 넘김)');
+  ok(
+    on.activeId !== 'p2' || !!on.pendingDeal,
+    'v8.4 대행이 턴을 잡고 있지 않다(협상 응답 대기는 예외)',
+  );
+}
+
+/* 대행을 켤 때 걸려 있던 협상은 그 자리에서 AI가 판정한다 — 협상에서 판이 멈추지 않게 */
+{
+  const g = humanGame(425);
+  g.phase = 'play';
+  g.activeId = 'p1';
+  g.pendingDeal = {
+    fromId: 'p1',
+    toId: 'p2',
+    kind: 'trade',
+    give: { money: 6 },
+    want: { food: 1 },
+    chain: 0,
+    note: '시험용 제안',
+    counterLeft: 1,
+  };
+  const on = setStandIn(g, 'p2', true);
+  const stuck = !!on.pendingDeal && on.pendingDeal.fromId === 'p1' && on.pendingDeal.toId === 'p2';
+  ok(!stuck, 'v8.4 대행을 켜면 걸려 있던 p1→p2 협상이 정리된다');
+}
+
+/* 비밀임무를 고르지 않은 채 나간 좌석도 대행이 고른다 — 목표 선택에서 멈추지 않게 */
+{
+  const g = humanGame(426);
+  playerOf(g, 'p3').goal = null;
+  const on = setStandIn(g, 'p3', true);
+  ok(!!playerOf(on, 'p3').goal, 'v8.4 대행을 켜면 비어 있던 비밀임무를 AI가 고른다');
+}
+
+/* 복귀 병합 — 낡은 기기의 '대행 중' 표시가 되살아나지 않는다 */
+{
+  const g = humanGame(427);
+  const stood = setStandIn(g, 'p2', true); // 서버: 대행 중
+  const back = setStandIn(stood, 'p2', false); // 본인 복귀 → 서버: 직접 조작
+  const merged = mergeOnlineState(stood, back); // 낡은 로컬(대행 중) + 서버(복귀)
+  const p2 = playerOf(merged, 'p2');
+  eq([p2.isAI, !!p2.aiStandIn], [false, false], 'v8.4 복귀 병합 — 낡은 대행 표시가 되살아나지 않는다');
+
+  const merged2 = mergeOnlineState(back, stood); // 서버가 대행 중이면 화면도 대행 중
+  const p2b = playerOf(merged2, 'p2');
+  eq([p2b.isAI, !!p2b.aiStandIn], [true, true], 'v8.4 서버가 대행 중이면 화면도 대행 중으로 맞춘다');
+}
+
+/* 오래된 방 판정 — 48시간이 경계이고, 최근에 갱신된 방은 절대 건드리지 않는다 */
+{
+  const now = Date.UTC(2026, 11, 15, 12, 0, 0);
+  const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
+  const room = (createdAt: number) => ({ createdAt }) as unknown as { createdAt: number };
+
+  eq(
+    isStaleRoom({ state: null, updated_at: iso(ROOM_STALE_MS + 60_000), created_at: iso(ROOM_STALE_MS + 60_000) }, now),
+    true,
+    'v8.4 48시간 넘게 갱신 없는 방은 재사용 대상',
+  );
+  eq(
+    isStaleRoom({ state: null, updated_at: iso(ROOM_STALE_MS - 60_000), created_at: iso(ROOM_STALE_MS - 60_000) }, now),
+    false,
+    'v8.4 47시간 59분 전에 갱신된 방은 그대로 둔다',
+  );
+  eq(
+    isStaleRoom(
+      {
+        state: { createdAt: new Date(now - 5 * 24 * 60 * 60 * 1000).getTime() } as never,
+        updated_at: iso(60_000),
+        created_at: iso(5 * 24 * 60 * 60 * 1000),
+      },
+      now,
+    ),
+    false,
+    'v8.4 오래 전에 만든 방이라도 방금 갱신됐으면(진행 중) 건드리지 않는다',
+  );
+  eq(
+    isStaleRoom({ state: { createdAt: now - ROOM_STALE_MS - 1000 } as never, updated_at: null, created_at: null }, now),
+    true,
+    'v8.4 DB 시각이 비어도 state.createdAt으로 판정한다',
+  );
+  eq(isStaleRoom({ state: null, updated_at: null, created_at: null }, now), false, 'v8.4 시각을 알 수 없는 방은 건드리지 않는다');
+  eq(
+    roomLastActiveAt({ state: room(now - 2 * 60 * 60 * 1000) as never, updated_at: iso(60 * 60 * 1000), created_at: iso(9 * 60 * 60 * 1000) }),
+    now - 60 * 60 * 1000,
+    'v8.4 마지막 활동은 updated_at·created_at·state.createdAt 중 가장 최근',
+  );
+  void room;
 }
 
 /* 결과 */
