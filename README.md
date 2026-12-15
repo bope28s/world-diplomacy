@@ -56,6 +56,8 @@
   방장 AI 대행·복귀, 10라운드 완주·두 기기 최종 순위표 동일, 배포된 sw.js가 스스로 skipWaiting/clientsClaim하지 않음, 콘솔 오류 0건.
 - `scripts/v84-guards.mjs` 18/18 — 저장 실패 롤백, 오래된 방 재사용이 **새 판 ID**를 발급하고
   **옛 판 세션은 복귀하지 않음**(표식 삭제), 같은 판 세션은 정상 복귀.
+- 라이브 배포: <https://world-diplomacy.vercel.app> · 새 번들 **`index-CqVCTrN7.js`**(css `index-CXafeV8a.css`) ·
+  배포된 `sw.js`가 대기 방식(skipWaiting/클레임 없음)으로 생성됨을 라이브에서 확인.
 
 ## v8.4 — 온라인 안전장치 3종 · 방장 AI 대행 · 연결 상태 알림
 
