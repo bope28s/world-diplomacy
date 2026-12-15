@@ -452,7 +452,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         const aId = next.data?.aId;
         const bId = next.data?.bId;
         const other = aId === game.myId ? bId : bId === game.myId ? aId : undefined;
-        if (other) {
+        // v9.3 — 실제 사람 상대(온라인)에게는 AI 지도자 대사를 띄우지 않는다
+        const otherIsAI = !!game.players.find((p) => p.id === other)?.isAI;
+        if (other && otherIsAI) {
           const kind = next.kind === 'tradeDone' ? 'trade' : next.kind === 'aidDone' ? 'aid' : 'alliance';
           if (personaAcceptedLine(game, me, other, kind)) {
             const id = Date.now();

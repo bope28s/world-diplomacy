@@ -3312,6 +3312,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/persona-line/.test(aiLine), 'v9.3 AI 상대 — 대사 표시');
   ok(aiLine.includes(personaFor(aiTarget).label), 'v9.3 AI 상대 — style 라벨 표시');
   ok(/if \(!p\.isAI\) return null/.test(src('../src/components/ActionSheets.tsx')), 'v9.3 PersonaLine — 사람이면 null');
+  ok(/otherIsAI/.test(gs), 'v9.3 AI 상대 — 사람 상대 수락 대사 플래시도 막는다');
 
   /* (e) 칭호·서사 — 실제 데이터 근거만 */
   let fin = createGame({
