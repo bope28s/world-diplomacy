@@ -1475,7 +1475,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                   >
                     <span className="gm-top">
                       <b>{g.label}</b>
-                      <em className="gm-star">달성 ⭐+{goalBonus(g)}</em>
+                      <em className="gm-star">
+                        달성 <ResourceIcon k="star" size={11} />+{goalBonus(g)}
+                      </em>
                     </span>
                     <span className="gm-hint">{g.hint}</span>
                   </button>
@@ -1483,7 +1485,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               })}
             </div>
           )}
-          {!me.goal && <p className="tiny-note" style={{ marginTop: 10 }}>한 번 고르면 바꿀 수 없습니다. 🎯 버튼으로 진행 상황을 언제든 확인하세요.</p>}
+          {!me.goal && <p className="tiny-note" style={{ marginTop: 10 }}>한 번 고르면 바꿀 수 없습니다. 상단 <UIIcon k="goal" size={12} /> 버튼으로 진행 상황을 언제든 확인하세요.</p>}
         </Modal>
       )}
 
