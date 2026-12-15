@@ -26,7 +26,9 @@
     "online:v84": "node scripts/v84-online.mjs",
     "guards:v84": "node scripts/v84-guards.mjs",
     "states:v91": "tsx scripts/v91-states.ts",
-    "verify:v91": "node scripts/v91-verify.mjs"
+    "verify:v91": "node scripts/v91-verify.mjs",
+    "audit:v92": "node scripts/v92-audit.mjs",
+    "verify:v92": "node scripts/v92-verify.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

@@ -6,6 +6,7 @@ import { RULES, RESOURCE_LABEL } from '../data/rules';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
+import ResourceIcon from './ResourceIcon';
 import { sfx } from '../audio/sound';
 
 interface Props {
@@ -20,7 +21,6 @@ interface Props {
 /** 특화 자원별 4그룹 — 💰 자금 · 🌾 식량 · ⚡ 에너지 · 🔬 기술 */
 const SPECIALTY_GROUPS = (['money', 'food', 'energy', 'tech'] as const).map((key) => ({
   key,
-  icon: RESOURCE_LABEL[key].icon,
   label: RESOURCE_LABEL[key].name,
   ids: DEFAULT_POOL.filter((id) => COUNTRIES[id].specialty === key),
 }));
@@ -95,7 +95,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
             <div key={g.key} className="cg">
               <div className="cg-head">
                 <b>
-                  {g.icon} {g.label}
+                  <ResourceIcon k={g.key} size={15} /> {g.label}
                 </b>
                 <em>{g.ids.length}개국</em>
               </div>
@@ -119,9 +119,12 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
                       </span>
                       <span className="cc-ability">{c.ability}</span>
                       <span className="cc-produce">
-                        {(['money', 'food', 'energy', 'tech'] as const)
-                          .map((k) => `${RESOURCE_LABEL[k].icon}${c.produce[k]}`)
-                          .join(' ')}
+                        {(['money', 'food', 'energy', 'tech'] as const).map((k) => (
+                          <span key={k} className="hk-item">
+                            <ResourceIcon k={k} size={10} />
+                            {c.produce[k]}
+                          </span>
+                        ))}
                       </span>
                     </button>
                   );

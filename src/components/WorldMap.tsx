@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { GameState, Player, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import CountryFlag from './CountryFlag';
+import ResourceIcon from './ResourceIcon';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
 import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
 
@@ -353,7 +354,8 @@ export default function WorldMap({
                   {short && <span className="marker-warn">!</span>}
                 </span>
                 <span className="marker-score">
-                  ⭐{m.player.stars}
+                  <ResourceIcon k="star" size={10} />
+                  {m.player.stars}
                   {rel && rel.score >= 2 ? ' 😊' : rel && rel.score <= -2 ? ' 😠' : ''}
                   {(m.player.allyIds ?? []).length ? ' 🤝' : ''}
                 </span>

@@ -5,7 +5,7 @@ import GameScreen from './components/GameScreen';
 import OnlinePlay from './components/OnlinePlay';
 import { createGame } from './engine/game';
 import { clearGame, loadGame, saveGame } from './persist';
-import { isMuted, loadMuted, setMuted as applyMuted } from './audio/sound';
+import { isMuted, loadMuted, setMuted as applyMuted, unlock } from './audio/sound';
 import { loadOnlineSession } from './onlineSession';
 
 export default function App() {
@@ -35,6 +35,17 @@ export default function App() {
     if (game) saveGame(game);
   }, [game]);
 
+  // v9.2 — 첫 터치·키 입력에서 AudioContext를 깨워 둔다(모바일 자동재생 차단 회피)
+  useEffect(() => {
+    const wake = () => unlock();
+    window.addEventListener('pointerdown', wake, { once: true, passive: true });
+    window.addEventListener('keydown', wake, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('keydown', wake);
+    };
+  }, []);
+
   const start = useCallback((c: CountryId, rivals: CountryId[], support: boolean, advisor: boolean) => {
     const g = createGame({ myCountry: c, aiCountries: rivals, support, advisor });
     setGame(g);
@@ -45,6 +56,7 @@ export default function App() {
     const next = !isMuted();
     applyMuted(next);
     setMuted(next);
+    if (!next) unlock();
   }, []);
 
   const exit = useCallback(() => {

@@ -8746,3 +8746,1020 @@ button {
     animation: none !important;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v9.2 — 읽히는 글자 · 자체 SVG 아이콘 · 입체감 있는 톤
+   ───────────────────────────────────────────────────────────
+   · 본문 최소 12.5px. 9~10.5px은 배지 숫자만 11px로 남긴다.
+   · 카드 안쪽 여백·줄간격을 넓혀 360×700에서도 빼곡하지 않게.
+   · 지도는 남는 높이를 쓰고, 버튼 높이는 화면 높이별로만 조정한다
+     (글자 크기는 화면 높이와 무관하게 같은 값을 쓴다).
+   · 버튼·카드에 얇은 하단 보더 + 그림자로 보드게임 말판의 두께를 준다.
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── 자체 SVG 아이콘 ── */
+.ri {
+  display: inline-block;
+  vertical-align: -0.15em;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
+}
+.bd .ri {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.32));
+}
+.hk-item,
+.nu-item,
+.rtext {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.hk-item + .hk-item,
+.nu-item + .nu-item,
+.rtext + .rtext {
+  margin-left: 5px;
+}
+.ap-row .ri,
+.ap-upkeep .ri,
+.nego-up .ri,
+.tiny-note .ri {
+  vertical-align: -0.18em;
+}
+
+/* ── 공통 글자 크기 ── */
+.tiny-note {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #7b8f9b;
+}
+.hint-line {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.eyebrow {
+  font-size: 11.5px;
+  letter-spacing: 0.16em;
+}
+
+/* ── 보드 상단 ── */
+.bd.v51 .bd-id {
+  padding: 7px 11px;
+}
+.bd.v51 .bd-id b {
+  font-size: 13.5px;
+}
+.bd.v51 .bd-id em {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.bd.v51 .bd-round b {
+  font-size: 16px;
+}
+.bd.v51 .bd-round span {
+  font-size: 11.5px;
+}
+.bd.v51 .bd-round em.bd-ch {
+  font-size: 10.5px;
+  margin-top: 3px;
+  letter-spacing: 0.06em;
+}
+.bd.v51 .bd-stars b {
+  font-size: 14.5px;
+}
+.bd.v51 .bd-stars span {
+  font-size: 11.5px;
+}
+.bd.v51 .bd-stars em {
+  font-size: 11px;
+}
+.bd.v51 .icon-btn {
+  font-size: 15px;
+}
+
+/* ── 4개국 카드 ── */
+.bd.v51 .bd-rank .bc {
+  min-height: 62px;
+  padding: 8px 9px;
+  gap: 8px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 0 rgba(0, 0, 0, 0.28);
+}
+.bd.v51 .bc-n {
+  width: 13px;
+  font-size: 11.5px;
+}
+.bd.v51 .bc-main2 {
+  gap: 1px;
+}
+.bd.v51 .bc-main2 b {
+  font-size: 13.5px;
+  line-height: 1.2;
+  gap: 3px;
+}
+.bd.v51 .bc-main2 span {
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+.bd.v51 .bc-main2 .bc-last {
+  font-size: 11px;
+  line-height: 1.3;
+}
+.bd.v51 .bc-turn {
+  font-size: 10.5px;
+  padding: 2.5px 6px;
+}
+.bd.v51 .bc-ai {
+  font-size: 10.5px;
+}
+
+/* ── 자원 바 ── */
+.bd.v51 .brs,
+.bd.v51 .brs-dev {
+  height: 43px;
+  gap: 5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 0 rgba(0, 0, 0, 0.26);
+}
+.bd.v51 .brs b {
+  font-size: 16px;
+}
+.bd.v51 .brs span.brs-ic {
+  font-size: 15px;
+  line-height: 1;
+}
+.bd.v51 .brs .lock {
+  font-size: 11px;
+  margin-left: 1px;
+}
+.bd.v51 .brs .short {
+  font-size: 11px;
+}
+.bd.v51 .brs .upw {
+  font-size: 10.5px;
+}
+.bd.v51 .brs-dev span {
+  font-size: 15px;
+}
+.bd.v51 .brs-dev b {
+  font-size: 11.5px;
+}
+
+/* ── 속보 · 참모 · 턴 줄 ── */
+.bd.v51 .bd-news {
+  height: 32px;
+  font-size: 12.5px;
+  gap: 7px;
+  padding: 0 10px;
+}
+.bd.v51 .bd-news .bn-live {
+  font-size: 11.5px;
+}
+.bd.v51 .bd-news .bn-more {
+  font-size: 11.5px;
+}
+.bd.v51 .bd-advisor {
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 5px 9px;
+}
+.bd.v51 .bd-turn {
+  height: 41px;
+  padding: 4px 10px;
+}
+.bd.v51 .bt-text b {
+  font-size: 13.5px;
+}
+.bd.v51 .bt-text span {
+  font-size: 11.5px;
+}
+.bd.v51 .bt-food {
+  font-size: 11.5px;
+}
+.bd.v51 .bt-pass {
+  font-size: 13px;
+  padding: 6px 12px;
+}
+.bd.v51 .bt-room {
+  font-size: 11px;
+}
+
+/* ── 4대 행동 버튼 ── */
+.bd.v51 .bact {
+  padding: 0 12px;
+  gap: 10px;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0.05) 52%,
+    rgba(0, 0, 0, 0.08)
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 0 rgba(0, 0, 0, 0.34),
+    0 7px 14px rgba(0, 0, 0, 0.24);
+}
+.bd.v51 .bact-ico {
+  font-size: 24px;
+  line-height: 1;
+}
+.bd.v51 .bact-tx {
+  gap: 3px;
+}
+.bd.v51 .bact-tx b {
+  font-size: 15.5px;
+  line-height: 1.15;
+}
+.bd.v51 .bact-tx em {
+  font-size: 12px;
+  line-height: 1.3;
+  color: #b6cfe2;
+}
+.bd.v51 .bact-lack {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+@media (max-height: 780px) {
+  .bd.v51 .bact {
+    height: 66px;
+  }
+  .bd.v51 .bd-rank .bc {
+    min-height: 60px;
+  }
+}
+@media (max-height: 700px) {
+  .bd.v51 .bact {
+    height: 62px;
+  }
+  .bd.v51 .bd-rank .bc {
+    min-height: 58px;
+  }
+  .bd.v51 .bd-advisor {
+    font-size: 11.5px;
+    line-height: 1.3;
+    padding: 4px 8px;
+  }
+}
+@media (max-height: 600px) {
+  .bd.v51 .bact {
+    height: 56px;
+  }
+}
+
+/* 지도는 남는 높이를 그대로 쓴다 — 글자가 커진 만큼 지도가 먼저 줄어든다 */
+.bd.v51 .bd-map {
+  min-height: 132px;
+}
+
+/* ── 바텀시트 · 모달: 글자 크기와 여백 ── */
+.sheet,
+.modal,
+.overlay.center > .sheet {
+  font-size: 13px;
+}
+.sheet-head h3,
+.modal h3 {
+  font-size: 17.5px;
+  line-height: 1.3;
+}
+.sheet-head p {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #6d8390;
+}
+.sheet p {
+  line-height: 1.55;
+}
+.tabs button {
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.seg button {
+  font-size: 12.5px;
+}
+.field > label {
+  font-size: 12px;
+}
+
+/* 자원 묶음 보드(무역·원조·역제안) */
+.tb-head {
+  font-size: 13px;
+}
+.tb-head span {
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.tb-res {
+  font-size: 13.5px;
+  gap: 5px;
+}
+.tb-row {
+  padding: 6px 0;
+}
+.stp b {
+  font-size: 14px;
+  min-width: 20px;
+}
+.stp button {
+  font-size: 15px;
+}
+
+/* 추천 거래 · 간편 협상 */
+.rec-card b {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.rec-card em {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.rec-go {
+  font-size: 11.5px;
+}
+.sd-target b {
+  font-size: 14px;
+}
+.sd-target > span:not(.sd-tag):not(.sd-star) {
+  font-size: 11.5px;
+}
+.sd-tag,
+.sd-star {
+  font-size: 11px;
+  padding: 2.5px 7px;
+}
+.sd-col > span {
+  font-size: 11.5px;
+}
+.sd-step b {
+  font-size: 13.5px;
+}
+.sd-delta {
+  font-size: 12.5px;
+}
+.sd-note {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.sd-switch {
+  font-size: 12.5px;
+}
+
+/* 협상 전망 · AI 대사 */
+.nego-head b {
+  font-size: 13.5px;
+}
+.nego-out {
+  font-size: 11.5px;
+  padding: 3px 7px;
+}
+.nego-need .nn {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.nego-note {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.nego-up {
+  font-size: 12.5px;
+}
+.persona-line .pl-body b {
+  font-size: 12.5px;
+}
+.persona-line .pl-body b em {
+  font-size: 11px;
+}
+.persona-line .pl-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* 시장 */
+.mg-header {
+  font-size: 11.5px;
+}
+.mg-name b {
+  font-size: 13.5px;
+}
+.mg-name > span {
+  font-size: 11.5px;
+}
+.mg-cap {
+  font-size: 11.5px;
+}
+.mg-cap em {
+  font-size: 12px;
+}
+.market-total {
+  font-size: 13.5px;
+}
+
+/* 발전 · 분기 */
+.dev-cost span,
+.dev-reward span {
+  font-size: 12px;
+}
+.dev-cost b,
+.dev-reward b {
+  font-size: 14px;
+}
+.dev-cost em {
+  font-size: 11.5px;
+}
+.branch-lead {
+  font-size: 12px;
+}
+.branch-card b {
+  font-size: 14px;
+}
+.branch-card em {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.branch-card i {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+/* 입찰 */
+.contract-facts span {
+  font-size: 11.5px;
+}
+.contract-facts b {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.bid-tiebreak b {
+  font-size: 12.5px;
+}
+.bid-tiebreak li {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.bid-row b {
+  font-size: 12.5px;
+}
+.bid-row em {
+  font-size: 12px;
+}
+.bid-win b {
+  font-size: 14px;
+}
+.bb-label,
+.bb-stock {
+  font-size: 12px;
+}
+
+/* 외교 */
+.ally-card p {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.ally-card .ac-top b {
+  font-size: 14px;
+}
+.ally-card .ac-top em {
+  font-size: 11.5px;
+}
+.ally-slot b {
+  font-size: 13.5px;
+}
+.ally-slot em {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.as-badge {
+  font-size: 11px;
+}
+.target-card b {
+  font-size: 13.5px;
+}
+.target-card em {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.target-card .tc-why {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.target-card .btn {
+  font-size: 12.5px;
+  padding: 8px 10px;
+}
+.betray-box b {
+  font-size: 13px;
+}
+.betray-box > span {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* 원조 */
+.aid-counts span {
+  font-size: 11.5px;
+}
+.aid-pick-label {
+  font-size: 11.5px;
+}
+.aid-chip {
+  font-size: 12.5px;
+  padding: 6px 9px;
+}
+.aid-summary span {
+  font-size: 11.5px;
+}
+.aid-summary b {
+  font-size: 13px;
+}
+.aid-need-ally {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* 자원 상세 */
+.res-table {
+  font-size: 12.5px;
+}
+.rt-head span {
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.rt-row {
+  min-height: 34px;
+}
+.rt-name {
+  font-size: 13px;
+}
+.rt-row b {
+  font-size: 15px;
+}
+.rt-row em {
+  font-size: 12.5px;
+}
+.rt-gap {
+  font-size: 11.5px;
+}
+.res-summary span {
+  font-size: 11.5px;
+}
+.res-summary b {
+  font-size: 13px;
+}
+
+/* 별 내역 · 비밀임무 */
+.sb-row {
+  min-height: 42px;
+  padding: 8px 0;
+}
+.sb-row b {
+  font-size: 13.5px;
+}
+.sb-row em {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sb-row strong {
+  font-size: 15px;
+}
+.sl-row {
+  font-size: 12px;
+  padding: 5px 0;
+}
+.goal-live p {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.goal-live .gl-top b {
+  font-size: 14px;
+}
+.goal-live .gl-top em {
+  font-size: 12px;
+}
+.gl-now span {
+  font-size: 11.5px;
+}
+.gl-now b {
+  font-size: 13px;
+}
+.gl-state {
+  font-size: 12.5px;
+}
+.mission-card .gm-hint {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.gm-star {
+  font-size: 11.5px;
+}
+
+/* 공통 버튼 입체감 */
+.btn {
+  font-size: 15px;
+}
+.btn-primary {
+  background-image: linear-gradient(180deg, #eda86f, #c6673f);
+  border-bottom: 2px solid rgba(120, 55, 28, 0.55);
+  box-shadow: 0 5px 12px rgba(160, 82, 45, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+.btn-primary:active {
+  border-bottom-width: 1px;
+  transform: translateY(1px);
+}
+.btn-ghost {
+  border-bottom: 2px solid rgba(160, 148, 122, 0.4);
+  box-shadow: 0 2px 6px rgba(48, 68, 82, 0.08);
+}
+.btn-ghost:active {
+  border-bottom-width: 1px;
+  transform: translateY(1px);
+}
+.sheet-cta {
+  gap: 7px;
+}
+.sheet-cta .btn-primary {
+  min-height: 46px;
+}
+
+/* ── 결과 화면 ── */
+.result .rh-sub {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.result .eyebrow {
+  font-size: 11.5px;
+}
+.reveal-steps .rv-step {
+  font-size: 11.5px;
+}
+.reveal-steps .rv-step i {
+  font-size: 10.5px;
+}
+.rank-card .rank-row {
+  min-height: 52px;
+}
+.rank-row .rk {
+  font-size: 13px;
+}
+.rank-row .rname b {
+  font-size: 15px;
+}
+.rank-row .rname .rbreak em {
+  font-size: 11px;
+  padding: 2px 5px;
+}
+.rank-row .rscore {
+  font-size: 15.5px;
+}
+.goal-reveal .grow {
+  font-size: 12.5px;
+  padding: 6px 0;
+}
+.award-reveal .aw-row {
+  font-size: 12.5px;
+}
+.aw-row .aw-label {
+  font-size: 13px;
+}
+.aw-row .aw-metric {
+  font-size: 12px;
+}
+.aw-row .aw-star {
+  font-size: 12px;
+}
+.star-chart .sc-head b {
+  font-size: 13px;
+}
+.star-chart .sc-head em {
+  font-size: 11.5px;
+}
+.star-chart .sc-axis {
+  font-size: 10.5px;
+}
+.star-chart .sc-chapter-t {
+  font-size: 10.5px;
+}
+.star-chart .sc-legend span {
+  font-size: 11.5px;
+}
+.world-history .wh-row {
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 6px 0;
+}
+.world-history .wh-r {
+  font-size: 11px;
+}
+.title-chip {
+  font-size: 12px;
+  padding: 5px 10px;
+}
+.rh-score span {
+  font-size: 11.5px;
+}
+.rh-score b {
+  font-size: 14px;
+}
+.tiebreak-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.share-btn {
+  font-size: 13.5px;
+  min-height: 44px;
+}
+
+/* ── 홈 ── */
+.home .cc-ability {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.home .cc-produce {
+  font-size: 12px;
+}
+.home .cg-head b {
+  font-size: 13.5px;
+}
+.home .cg-head em {
+  font-size: 11.5px;
+}
+.home .mode-card b {
+  font-size: 14px;
+}
+.home .mode-card span:last-child {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.home .section-head h2 {
+  font-size: 16.5px;
+}
+.home .section-head .hint {
+  font-size: 11.5px;
+}
+
+/* ── v9.2 마무리: 남은 초소형 글자 정리(모두 11px 이상) ── */
+.bd.v51 .brs .lock {
+  font-size: 11px;
+}
+.bd.v51 .bc-turn {
+  font-size: 11.5px;
+}
+.bd.v51 .bd-round em.bd-ch {
+  font-size: 11px;
+}
+.worldmap .marker-score {
+  font-size: 11px;
+  gap: 2px;
+}
+.after-preview .ap-upkeep {
+  font-size: 11.5px;
+}
+.after-preview .ap-need {
+  font-size: 11.5px;
+}
+.after-preview .ap-row i {
+  font-size: 11px;
+}
+.after-preview .ap-head b {
+  font-size: 13px;
+}
+.market-grid .mg-cap em {
+  font-size: 12.5px;
+}
+.bid-tiebreak li > span {
+  font-size: 11.5px;
+}
+.aw-row .aw-metric i {
+  font-size: 11px;
+}
+.reveal-steps .rv-step i {
+  font-size: 11px;
+}
+
+/* v9.2 — 범례·속보·시장 단가의 남은 작은 글자(화면 높이와 무관하게 11px 이상) */
+.bd.v51 .bd-legend {
+  font-size: 11px;
+}
+.v51-map-wrap .bd-legend.is-below {
+  font-size: 11px;
+}
+.bd-legend .lg-awards {
+  font-size: 11px;
+}
+.bd-legend .lg-hint {
+  font-size: 11px;
+}
+.bd.v51 .v51-event {
+  font-size: 11px;
+}
+.bd.v51 .bd-news .bn-text {
+  font-size: 12.5px;
+}
+.market-grid.buy .mg-cap em,
+.market-grid.sell .mg-cap em {
+  font-size: 12.5px;
+}
+.sd-target .sd-star {
+  font-size: 11.5px;
+}
+
+/* v9.2 — 상단 바를 넓게: 내 국가 배지는 첫 화면에서만, 아이콘 버튼은 32px */
+.bd.v51 .bd-top {
+  gap: 4px;
+}
+.bd.v51 .bd-id {
+  gap: 5px;
+  padding: 6px 9px;
+}
+.bd.v51 .bd-id span {
+  font-size: 16px;
+}
+.bd.v51 .bd-id em {
+  display: none;
+}
+.bd.v51 .icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.bd.v51 .bd-stars {
+  gap: 3px;
+  padding: 5px 8px;
+}
+.bd.v51 .bd-stars b {
+  font-size: 15.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.bd.v51 .bd-stars em {
+  margin-left: auto;
+  font-size: 12px;
+  color: #ffe09a;
+}
+.bd.v51 .bd-stars i {
+  font-style: normal;
+  font-size: 11px;
+  color: #b9d3e6;
+  white-space: nowrap;
+}
+/* 원조 시트 — v7.x에서 숨겼던 설명 한 줄을 되살리고 버튼 글자를 키운다 */
+.sheet:has(.aid-board) .sheet-head p {
+  display: block;
+}
+.sheet:has(.aid-board) .seg.aid-seg button {
+  font-size: 12.5px;
+  padding: 8px 4px;
+}
+.sheet:has(.aid-board) .aid-summary > div {
+  padding: 7px 8px;
+}
+/* 보유량 칩이 블록으로 쌓이지 않게(부모 span의 display:block 상속 차단) */
+.tb-head .hk-item,
+.tb-head span.hk-item,
+.cc-produce .hk-item,
+.sd-deltas .hk-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* v9.2 — 결과 순위 카드: 내역을 알약 대신 한 줄 글자로(360px에서 4줄로 터지던 문제) */
+.rank-card .rank-row {
+  display: grid;
+  grid-template-columns: 18px 30px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 4px;
+  min-height: 0;
+}
+.rank-row .rname {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.rank-row .rname b {
+  font-size: 14.5px;
+  line-height: 1.2;
+}
+.rank-row .rname .rbreak {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 9px;
+  background: none;
+  border: none;
+  padding: 0;
+}
+.rank-row .rname .rbreak em {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #5d7482;
+  line-height: 1.5;
+}
+.rank-row .rname .rbreak em.is-minus {
+  color: #b4563c;
+}
+.rank-row .rname .rbreak em.is-goal,
+.rank-row .rname .rbreak em.is-econ {
+  color: #9a6a12;
+  font-weight: 900;
+}
+.rank-row .rname .rbreak em.is-dim {
+  color: #9fadb6;
+  font-weight: 600;
+}
+.rank-row .rname .rbreak em.is-locked {
+  color: #b08a52;
+  font-weight: 800;
+}
+.rank-row .rscore {
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+/* 지도 별 배지는 조금 더 크게 — 10px 별이 점처럼 보이던 문제 */
+.bd.v51 .marker-score {
+  font-size: 11.5px;
+  font-weight: 900;
+}
+
+/* v9.2 — 순위 카드: 이름·별을 한 줄에 두고 내역이 그 아래 폭을 다 쓴다 */
+.rank-card .rank-row {
+  grid-template-columns: 18px 30px 1fr;
+  padding: 8px 4px;
+}
+.rank-row .rname .rtop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rank-row .rname .rtop b {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rank-row .rname .rtop .rscore {
+  flex: 0 0 auto;
+}
+
+/* v9.2 — 넓은 화면: 보드를 가운데로 모으고 4개국·4행동을 한 줄로 */
+@media (min-width: 900px) {
+  .bd.v51 {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+    border-radius: 0 0 20px 20px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 22px 60px rgba(6, 20, 32, 0.32);
+  }
+  .bd.v51 .bd-rank {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .bd.v51 .bd-actions {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .bd.v51 .bd-rank .bc {
+    min-height: 64px;
+  }
+  .bd.v51 .bact {
+    height: 84px;
+  }
+  .app {
+    padding: 0 12px;
+  }
+}
+
+/* v9.2 — 설명문은 12px 이상: 추천 이유·미리보기 수치·동맹 이유·구역 제목 */
+.inbox-head {
+  font-size: 12px;
+}
+.rec-card em {
+  font-size: 12px;
+}
+.after-preview .ap-row {
+  font-size: 12px;
+}
+.after-preview .ap-row i {
+  font-size: 11.5px;
+}
+.target-card .tc-why {
+  font-size: 12px;
+}
+.aid-need-ally {
+  font-size: 12.5px;
+}
+
+/* v9.2 — 미리보기 유지비 줄도 12px */
+.after-preview .ap-need {
+  font-size: 12px;
+}
+
+/* v9.2 — 원조 시트 안내문도 12px (v7.x 압축 규칙 덮어쓰기) */
+.sheet:has(.aid-board) .tiny-note {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* v9.2 — 유지비 주의 배지는 10.5px까지 허용(그 이하는 쓰지 않는다) */
+.bd.v51 .brs .upw {
+  font-size: 10.5px;
+}

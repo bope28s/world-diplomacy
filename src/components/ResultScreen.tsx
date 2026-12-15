@@ -8,6 +8,7 @@ import { CHAPTERS } from '../data/chapters';
 import { keyBeats, starSeries } from '../lib/history';
 import { sfx } from '../audio/sound';
 import CountryFlag from './CountryFlag';
+import ResourceIcon from './ResourceIcon';
 
 interface Props {
   game: GameState;
@@ -50,7 +51,9 @@ function StarChart({ game }: { game: GameState }) {
   return (
     <div className="star-chart">
       <div className="sc-head">
-        <b>📈 라운드별 ⭐ 추이</b>
+        <b>
+          라운드별 <ResourceIcon k="star" size={12} /> 추이
+        </b>
         <em>R{series[0].round}–R{series[series.length - 1].round} · 마지막은 최종</em>
       </div>
       <svg className="sc-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="라운드별 별 추이 선 그래프">
@@ -99,7 +102,9 @@ function StarChart({ game }: { game: GameState }) {
           .map((pl) => (
             <span key={pl.id} className={pl.id === game.myId ? 'is-me' : ''}>
               <i style={{ background: country(pl.country).color }} />
-              <CountryFlag id={pl.country} /> {country(pl.country).short} ⭐{pl.stars}
+              <CountryFlag id={pl.country} /> {country(pl.country).short}{' '}
+              <ResourceIcon k="star" size={10} />
+              {pl.stars}
             </span>
           ))}
       </div>
@@ -268,10 +273,16 @@ export default function ResultScreen({ game, onRestart }: Props) {
                 <CountryFlag id={p.country} title={`${d.short} 국기`} />
               </span>
               <span className="rname">
-                <b>{d.name}</b>
+                <span className="rtop">
+                  <b>{d.name}</b>
+                  <span className="rscore" key={`${p.id}-${stars}`} data-stars={stars}>
+                    <ResourceIcon k="star" size={13} />
+                    {stars}
+                  </span>
+                </span>
                 <span className="rbreak">
-                  {SOURCES.map((s) => (
-                    <em key={s.key}>
+                  {SOURCES.filter((s) => (p.starBreak[s.key] ?? 0) !== 0).map((s) => (
+                    <em key={s.key} className={(p.starBreak[s.key] ?? 0) < 0 ? 'is-minus' : ''}>
                       {s.label} {(p.starBreak[s.key] ?? 0) > 0 ? '+' : ''}
                       {p.starBreak[s.key] ?? 0}
                     </em>
@@ -296,9 +307,6 @@ export default function ResultScreen({ game, onRestart }: Props) {
                     <em className="is-locked">공개상 ?</em>
                   )}
                 </span>
-              </span>
-              <span className="rscore" key={`${p.id}-${stars}`} data-stars={stars}>
-                ⭐{stars}
               </span>
             </div>
           );
@@ -360,7 +368,9 @@ export default function ResultScreen({ game, onRestart }: Props) {
                     {row.key === 'economy' ? `${top}` : `${top}회`}
                     {a.tie && <i>공동 1위</i>}
                   </span>
-                  <em className="aw-star">⭐+{a.star}</em>
+                  <em className="aw-star">
+                    <ResourceIcon k="star" size={11} />+{a.star}
+                  </em>
                 </>
               ) : (
                 <span className="dim" style={{ marginLeft: 'auto' }}>
@@ -407,7 +417,10 @@ export default function ResultScreen({ game, onRestart }: Props) {
           <div className="rh-score">
             <div>
               <span>내 별</span>
-              <b>⭐{meRow?.total ?? 0}</b>
+              <b>
+                <ResourceIcon k="star" size={14} />
+                {meRow?.total ?? 0}
+              </b>
             </div>
             <div>
               <span>1위와 차이</span>
@@ -425,10 +438,10 @@ export default function ResultScreen({ game, onRestart }: Props) {
 
           {/* v8.1 — 중복 통계 정리: 위 요약(별·경제력·발전)과 겹치지 않게 활동 내역만 남긴다 */}
           <div className="title-chips">
-            <span className="title-chip">🏆 계약 {meRow?.contracts ?? 0}회</span>
-            <span className="title-chip">🤝 무역 {meRow?.trades ?? 0}회</span>
-            <span className="title-chip">🌐 동맹 {meRow?.alliances ?? 0}회</span>
-            <span className="title-chip">🎁 원조 {meRow?.aid ?? 0}/{RULES.aid.maxGive}회</span>
+            <span className="title-chip">계약 {meRow?.contracts ?? 0}회</span>
+            <span className="title-chip">무역 {meRow?.trades ?? 0}회</span>
+            <span className="title-chip">동맹 {meRow?.alliances ?? 0}회</span>
+            <span className="title-chip">원조 {meRow?.aid ?? 0}/{RULES.aid.maxGive}회</span>
           </div>
         </>
       )}

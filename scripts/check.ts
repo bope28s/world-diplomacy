@@ -61,6 +61,9 @@ import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../src/lib/labels'
 import { PERSONA, personaLine, personaOf, worldBrief } from '../src/data/aiPersona';
 import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
 import { previewRows, previewText } from '../src/lib/preview';
+import ResourceIcon, { ResText, iconName } from '../src/components/ResourceIcon';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { keyBeats, starSeries } from '../src/lib/history';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
@@ -3122,6 +3125,67 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const css = src('../src/index.css');
   ok(/prefers-reduced-motion/.test(css), 'v9.1 모션 최소화 대응');
   ok(/@keyframes crownDrop/.test(css) && /@keyframes crisisRing/.test(css), 'v9.1 지도 키프레임');
+}
+
+/* 9) v9.2 — 자체 SVG 아이콘 · 가독성 규칙 · 통일된 효과음 */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  // 아이콘 컴포넌트가 5종을 모두 그리고, 이모지 없이 SVG로 그린다
+  eq(iconName('money'), '자금', 'v9.2 아이콘 이름 — money');
+  eq(iconName('star'), '별', 'v9.2 아이콘 이름 — star');
+  for (const k of ['money', 'food', 'energy', 'tech', 'star'] as const) {
+    const html = renderToStaticMarkup(createElement(ResourceIcon, { k, title: iconName(k) }));
+    ok(/<svg/.test(html) && html.includes(`data-icon="${k}"`), `v9.2 ${k} SVG 아이콘 렌더`);
+    ok(!/[💰🌾⚡🔬⭐]/u.test(html), `v9.2 ${k} 아이콘에 이모지 없음`);
+    ok(html.includes(`aria-label="${iconName(k)}"`), `v9.2 ${k} 아이콘 접근성 이름`);
+  }
+  const bunch = renderToStaticMarkup(createElement(ResText, { r: { money: 3, food: 2, energy: 0, tech: 1 } }));
+  ok((bunch.match(/<svg/g) ?? []).length === 3, 'v9.2 자원 묶음 — 0은 빼고 3개만 그린다');
+  ok(renderToStaticMarkup(createElement(ResText, { r: {} })) === '없음', 'v9.2 자원 묶음 — 빈 값');
+
+  // 화면이 아이콘 컴포넌트를 쓰고, 자원 이모지 문자열을 직접 찍지 않는다
+  const gs = src('../src/components/GameScreen.tsx');
+  const sheets = src('../src/components/ActionSheets.tsx');
+  const res = src('../src/components/ResultScreen.tsx');
+  const map = src('../src/components/WorldMap.tsx');
+  const home = src('../src/components/Home.tsx');
+  for (const [name, body] of Object.entries({ GameScreen: gs, ActionSheets: sheets, ResultScreen: res, WorldMap: map, Home: home })) {
+    ok(/from '\.\/ResourceIcon'/.test(body), `v9.2 ${name} — ResourceIcon 배선`);
+  }
+  // JSX에서 아이콘을 문자열로 찍지 않는다 — 토스트·title 같은 순수 텍스트만 이모지 허용
+  const iconAsText = [
+    ...sheets.matchAll(/(?<!\$)\{RESOURCE_LABEL\[[^\]]+\]\.icon\}/g),
+    ...gs.matchAll(/(?<!\$)\{RESOURCE_LABEL\[[^\]]+\]\.icon\}/g),
+  ];
+  ok(iconAsText.length === 0, 'v9.2 JSX에서 자원 아이콘을 문자열로 찍지 않는다', `${iconAsText.length}곳`);
+  ok((sheets.match(/<ResourceIcon/g) ?? []).length >= 25, 'v9.2 시트 — 아이콘 적용', `${(sheets.match(/<ResourceIcon/g) ?? []).length}곳`);
+  ok(/data-icon/.test(src('../src/components/ResourceIcon.tsx')), 'v9.2 아이콘 — data-icon 표식(검증용)');
+
+  // 효과음 — 통일된 큐 목록과 배선
+  const sound = src('../src/audio/sound.ts');
+  for (const cue of ['coin', 'dev', 'trade', 'alliance', 'betray', 'event', 'contract', 'leader', 'champion', 'aid', 'market', 'turn']) {
+    ok(new RegExp(`\\n  ${cue}\\(\\)`).test(sound), `v9.2 효과음 — ${cue}`);
+  }
+  ok(/if \(muted\) return null/.test(sound), 'v9.2 효과음 — 음소거면 소리를 만들지 않는다');
+  ok(/export function unlock/.test(sound), 'v9.2 효과음 — 사용자 제스처 잠금 해제');
+  ok(/unlock\(\)/.test(src('../src/App.tsx')), 'v9.2 효과음 — 첫 터치에서 AudioContext 준비');
+  ok(/sfx\.contract\(\)/.test(gs) && /sfx\.leader\(\)/.test(gs), 'v9.2 효과음 — 계약 수주·선두 탈환 배선');
+  ok(/sfx\.coin\(\)/.test(gs), 'v9.2 효과음 — 자원 획득 배선');
+
+  // 가독성 — v9.2 규칙 안에 10.5px 미만 글자가 없다
+  const css = src('../src/index.css');
+  const at = css.indexOf('v9.2 — 읽히는 글자');
+  ok(at > 0, 'v9.2 CSS 구역 존재');
+  const block = css.slice(at);
+  const sizes = [...block.matchAll(/font-size:\s([\d.]+)px/g)].map((m) => Number(m[1]));
+  ok(sizes.length > 40, 'v9.2 글자 크기 규칙 수', `${sizes.length}개`);
+  const tooSmall = sizes.filter((v) => v < 10.5);
+  ok(tooSmall.length === 0, 'v9.2 초소형 글자(10.5px 미만) 없음', tooSmall.join(','));
+  ok(/(\.bd\.v51 \.bact-tx em\s*\{[^}]*font-size: 12px)/.test(block), 'v9.2 행동 버튼 부제 12px');
+  ok(/(\.tiny-note\s*\{[^}]*font-size: 12px)/.test(block), 'v9.2 안내문 12px');
+  ok(/\.ri \{[^}]*vertical-align/.test(block), 'v9.2 아이콘 — 글자 기준선 정렬');
+  ok(/@media \(max-height: 700px\)[\s\S]{0,260}\.bd\.v51 \.bact \{\s*height: 62px/.test(block), 'v9.2 360×700 행동 버튼 높이 62px');
+  ok(/@media \(min-width: 900px\)/.test(block), 'v9.2 넓은 화면 — 4개국·4행동 한 줄');
 }
 
 /* 결과 */

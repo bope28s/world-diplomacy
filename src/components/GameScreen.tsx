@@ -30,6 +30,7 @@ import Modal from './Modal';
 import CountryFlag, { cleanFlags } from './CountryFlag';
 import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
+import ResourceIcon from './ResourceIcon';
 import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, PersonaLine, ResourceSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
 import { setPlaying } from '../pwa';
@@ -244,7 +245,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         push({ kind: 'market', id: p.id });
         playSfx('market', () => sfx.market());
       }
-      if (b.contract > a.contract) mapOut.push({ kind: 'contract', a: p.id });
+      if (b.contract > a.contract) {
+        mapOut.push({ kind: 'contract', a: p.id });
+        // v9.2 — 계약 수주: 트로피 반짝임과 함께 짧은 상승 3음
+        playSfx('contract', () => sfx.contract());
+      }
       if (!settle) {
         if (b.stars !== a.stars) push({ kind: 'star', id: p.id });
         if (RES_ORDER.some((k) => b.res[k] !== a.res[k])) push({ kind: 'res', id: p.id });
@@ -267,6 +272,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (cur.leaderId && prev.leaderId && cur.leaderId !== prev.leaderId) {
       push({ kind: 'leader', id: cur.leaderId });
       mapOut.push({ kind: 'crown', a: cur.leaderId });
+      // v9.2 — 선두 탈환: 관이 내려앉는 순간의 짧은 팡파르
+      playSfx('leader', () => sfx.leader());
       const lp = game.players.find((p) => p.id === cur.leaderId);
       if (lp) showNotice(`👑 ${country(lp.country).short} 선두`, LEADER_FLASH_MS);
     }
@@ -275,6 +282,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (mineBefore && mineAfter && !settle) {
       const v = { money: 1, food: 2, energy: 3, tech: 4 } as const;
       const delta = RES_ORDER.reduce((s, k) => s + (mineAfter.res[k] - mineBefore.res[k]) * v[k], 0);
+      if (delta > 0) {
+        // v9.2 — 자원 획득: 동전 한 닢(같은 판에서 연속으로 얻어도 320ms 안엔 한 번)
+        playSfx('gain', () => sfx.coin());
+      }
       if (Math.abs(delta) >= 5) {
         const chips = RES_ORDER.filter((k) => mineAfter.res[k] !== mineBefore.res[k])
           .map((k) => `${RESOURCE_LABEL[k].icon}${mineAfter.res[k] - mineBefore.res[k] > 0 ? '+' : ''}${mineAfter.res[k] - mineBefore.res[k]}`)
@@ -587,11 +598,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   // 발전 버튼 — 자원 부족을 구체적으로 (💰3 ⚡1 부족), 최고 단계는 '발전 완료'
   const devNeed = devCost(game, me);
   const devMaxed = me.dev >= RULES.dev.max;
-  const devLack = [
-    devNeed.money > me.res.money ? `💰${devNeed.money - me.res.money}` : '',
-    devNeed.energy > me.res.energy ? `⚡${devNeed.energy - me.res.energy}` : '',
-    devNeed.tech > me.res.tech ? `🔬${devNeed.tech - me.res.tech}` : '',
-  ].filter(Boolean);
+  const devLack: { k: ResourceKey; n: number }[] = [
+    ...(devNeed.money > me.res.money ? [{ k: 'money' as const, n: devNeed.money - me.res.money }] : []),
+    ...(devNeed.energy > me.res.energy ? [{ k: 'energy' as const, n: devNeed.energy - me.res.energy }] : []),
+    ...(devNeed.tech > me.res.tech ? [{ k: 'tech' as const, n: devNeed.tech - me.res.tech }] : []),
+  ];
   const myAllies = alliesOf(game, me);
   // 자원 바 — 이번 라운드 유지비를 내고 나면 1개 이하로 남는 칸은 '유지비 주의'
   // (정확히 맞아 0개가 남는 경우도 경고, 이미 모자란 칸은 기존 빨강 '−n' 표시)
@@ -721,17 +732,25 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <b>{country(me.country).short}</b>
           <em>내 국가</em>
         </div>
-        <div className="bd-round">
+        <div className="bd-round" title={`${game.round} / ${game.maxRounds} 라운드`}>
           <b>R{game.round}</b>
           <span>/{game.maxRounds}</span>
           <em className="bd-ch" title={chapterLabel(game.round)}>
             CH.{chapterOf(game.round).roman}
           </em>
         </div>
-        <button type="button" className="bd-stars" onClick={() => setSheet('star')} aria-label="내 별 내역">
-          <b>★ {me.stars}</b>
-          <span>{info.gap ? `−${info.gap}` : '선두'}</span>
-          <em>{info.rank}위</em>
+        <button
+          type="button"
+          className="bd-stars"
+          onClick={() => setSheet('star')}
+          aria-label={`내 별 ${me.stars} · ${info.rank}위${info.gap ? ` · 선두와 ${info.gap}별 차` : ' · 선두'}`}
+          title={`내 별 ${me.stars} · ${info.rank}위${info.gap ? ` (선두와 ${info.gap}별 차)` : ' (선두)'}`}
+        >
+          <b>
+            <ResourceIcon k="star" size={13} /> {me.stars}
+          </b>
+          <em>{info.gap ? `−${info.gap}` : '선두'}</em>
+          {info.rank > 1 && <i>{info.rank}위</i>}
         </button>
         <button
           type="button"
@@ -772,12 +791,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <span className="bc-main2">
                 <b>
                   <i className="bc-spec" aria-hidden>
-                    {RESOURCE_LABEL[d.specialty].icon}
+                    <ResourceIcon k={d.specialty} size={12} />
                   </i>
                   {d.short}
                 </b>
                 <span>
-                  ★{p.stars} · Lv{p.dev}
+                  <ResourceIcon k="star" size={11} /> {p.stars} · Lv{p.dev}
                   {(p.allyIds ?? []).length ? ` ·🤝${p.allyIds.length}` : ''}
                   {(p.retaliationChoices ?? []).length ? ' ·⚔️' : ''}
                 </span>
@@ -802,9 +821,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         <button type="button" className="bd-contract is-open bid-loud" onClick={() => setSheet('bid')}>
           <span className="bc-ico">{c.icon}</span>
           <span className="bc-main">
-            <b>🏆 지금 입찰 — {c.title}</b>
+            <b>지금 입찰 — {c.title}</b>
             <span>
-              {RESOURCE_LABEL[c.resource].icon} 최소 {c.minBid}개 · 수주 <em>★+{c.reward}</em>
+              <ResourceIcon k={c.resource} size={12} /> 최소 {c.minBid}개 · 수주 <em>+{c.reward}</em>
             </span>
           </span>
           <span className="bc-lead">
@@ -843,7 +862,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               }
               aria-label={`${RESOURCE_LABEL[k].name} ${me.res[k]}${short ? ' — 유지비 부족' : !short && watch !== null ? ' — 유지비 주의' : ''} — 자원 상세 보기`}
             >
-              <span>{RESOURCE_LABEL[k].icon}</span>
+              <span className="brs-ic">
+                <ResourceIcon k={k} size={16} />
+              </span>
               <b>{me.res[k]}</b>
               {prod && <i className="lock">+{prod[k]}</i>}
               {short && <em className="short">−{up[k]}</em>}
@@ -851,8 +872,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </button>
           );
         })}
-        <button type="button" className="brs-dev" onClick={() => setSheet('dev')} aria-label="국가 발전 시트 열기">
-          <span>🏭</span>
+        <button type="button" className="brs-dev" onClick={() => setSheet('dev')} aria-label={`국가 발전 Lv.${me.dev} — 발전 시트 열기`}>
+          <span className="brs-ic">🏭</span>
           <b>Lv{me.dev}</b>
         </button>
       </div>
@@ -964,7 +985,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </div>
           {up.any && (
             <div className="bt-food is-short">
-              {up.short.map((k) => RESOURCE_LABEL[k].icon).join('')} 부족 ⭐−1
+              {up.short.map((k) => (
+                <ResourceIcon key={k} k={k} size={12} />
+              ))}{' '}
+              부족 ⭐−1
             </div>
           )}
           {online?.code && (
@@ -996,13 +1020,25 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <span className="bact-tx">
               <b>발전</b>
               <em className={devMaxed ? 'is-done' : devLack.length ? 'is-lack' : ''}>
-                {devMaxed
-                  ? '발전 완료'
-                  : devLack.length
-                    ? `${devLack.join(' ')} 부족`
-                    : me.dev + 1 === 3
-                      ? '★+1 · 🌐 분기 선택'
-                      : `★+${devStarReward(me.dev + 1)} · Lv${me.dev + 1}`}
+                {devMaxed ? (
+                  '발전 완료'
+                ) : devLack.length ? (
+                  <>
+                    {devLack.map((x, i) => (
+                      <span key={x.k} className="bact-lack">
+                        {i > 0 ? ' ' : ''}
+                        <ResourceIcon k={x.k} size={11} /> {x.n}
+                      </span>
+                    ))}{' '}
+                    부족
+                  </>
+                ) : me.dev + 1 === 3 ? (
+                  '분기 선택 · 1턴'
+                ) : (
+                  <>
+                    <ResourceIcon k="star" size={11} />+{devStarReward(me.dev + 1)} · Lv{me.dev + 1}
+                  </>
+                )}
               </em>
             </span>
           </button>
@@ -1034,7 +1070,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 {!myAllies.length
                   ? '동맹 필요'
                   : aidGiveLeft > 0
-                    ? `⭐+1 · ${me.aidGiven}/${RULES.aid.maxGive}`
+                    ? `+1 · ${me.aidGiven}/${RULES.aid.maxGive}`
                     : '제공 완료'}
               </em>
             </span>
@@ -1141,7 +1177,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                           <i style={{ width: `${Math.min(100, (row.metric[p.id] / top) * 100)}%` }} />
                         </span>
                         <em>{row.metric[p.id]}</em>
-                        {lead && <i className="awstar">⭐+1</i>}
+                        {lead && (
+                          <i className="awstar">
+                            <ResourceIcon k="star" size={11} />+1
+                          </i>
+                        )}
                       </div>
                     );
                   })}
@@ -1150,7 +1190,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             })}
           </div>
           <p className="tiny-note">
-            경제 = 보유 자원 환산(💰1 🌾2 ⚡3 🔬3) · 무역 = 교역 성사 횟수 · 원조 = <b>원조 제공 성공</b> 횟수(받은 횟수 제외).
+            경제 = 자원 환산(
+            <ResourceIcon k="money" size={11} />1 <ResourceIcon k="food" size={11} />2{' '}
+            <ResourceIcon k="energy" size={11} />3 <ResourceIcon k="tech" size={11} />3) · 무역 = 교역 횟수 · 원조 ={' '}
+            <b>제공 성공</b> 횟수.
           </p>
         </Modal>
       )}
@@ -1160,7 +1203,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <div className="sheet-head">
             <div>
               <h3>
-                ⭐ {me.stars} <em className="dim">{info.rank}위 · {game.maxRounds}R 완주 뒤 최다 별</em>
+                <ResourceIcon k="star" size={18} /> {me.stars}{' '}
+                <em className="dim">
+                  {info.rank}위 · {game.maxRounds}라운드 뒤 최다 별
+                </em>
               </h3>
               <p>
                 {info.rank === 1
@@ -1178,7 +1224,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               { k: 'trade' as const, label: '신규 교역', hint: '새 나라와 첫 거래 +2 (최대 3개국)' },
               { k: 'contract' as const, label: '특별 계약', hint: '수주 +3 (3·6·9R)' },
               { k: 'alliance' as const, label: '첫 동맹', hint: `양국 +${RULES.alliance.firstStar} (게임당 1회)` },
-              { k: 'aid' as const, label: '🎁 원조', hint: `제공 성사 +1 (최대 ${RULES.aid.maxGive}회)` },
+              { k: 'aid' as const, label: '원조', hint: `제공 성사 +1 (최대 ${RULES.aid.maxGive}회)` },
               { k: 'betray' as const, label: '배신 페널티', hint: `2번째 배신부터 ${RULES.betray.penalty}` },
               { k: 'upkeep' as const, label: '유지비', hint: '라운드마다 4자원 점진 상승 · 부족 −1' },
               { k: 'economy' as const, label: '경제력', hint: `종료 시 환산 가치 1위 +${RULES.economy.bonus}` },
@@ -1196,22 +1242,25 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             ))}
             <button type="button" className="sb-row sb-goal" onClick={() => setSheet('goal')}>
               <span>
-                <b>🎯 비밀임무</b>
-                <em>{me.goal ? '진행 상황 확인 · 나에게만' : '종료 시 공개'}</em>
+                <b>비밀임무</b>
+                <em>{me.goal ? '진행 상황 · 나에게만' : '종료 시 공개'}</em>
               </span>
               <strong>{me.goal ? '진행 ›' : '—'}</strong>
             </button>
             <button type="button" className="sb-row sb-goal" onClick={() => setSheet('awards')}>
               <span>
-                <b>🏅 공개상 3종</b>
-                <em>경제·무역·원조 1위 — 지금 선두 확인</em>
+                <b>공개상 3종</b>
+                <em>경제·무역·원조 1위</em>
               </span>
               <strong>현황 ›</strong>
             </button>
             <div className="sb-row">
               <span>
-                <b>💠 내 경제력</b>
-                <em>💰1 🌾2 ⚡3 🔬3 환산 · 지금 {econRank}위</em>
+                <b>내 경제력</b>
+                <em>
+                  <ResourceIcon k="money" size={10} />1 <ResourceIcon k="food" size={10} />2{' '}
+                  <ResourceIcon k="energy" size={10} />3 <ResourceIcon k="tech" size={10} />3 환산 · {econRank}위
+                </em>
               </span>
               <strong>{economyWorth(me.res)}</strong>
             </div>
@@ -1228,9 +1277,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 </em>
               </span>
               <strong className={up.any ? 'minus' : ''}>
-                {RES_ORDER.filter((k) => upkeepNeed[k] > 0)
-                  .map((k) => `${RESOURCE_LABEL[k].icon}${upkeepNeed[k]}`)
-                  .join(' ')}
+                {RES_ORDER.filter((k) => upkeepNeed[k] > 0).map((k) => (
+                  <span key={k} className="nu-item">
+                    <ResourceIcon k={k} size={11} />
+                    {upkeepNeed[k]}
+                  </span>
+                ))}
               </strong>
             </div>
             <div className="sb-row total">
@@ -1239,7 +1291,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 <em>{game.maxRounds}라운드 완주 후 최다 별 · 동점은 경제력 우위</em>
               </span>
               <strong>
-                ⭐{me.stars} · {info.rank}위
+                <ResourceIcon k="star" size={12} />
+                {me.stars} · {info.rank}위
               </strong>
             </div>
           </div>
@@ -1392,7 +1445,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <div>
               <span>요구 자원</span>
               <b>
-                {RESOURCE_LABEL[activeEvent.data?.resource ?? 'food'].icon}{' '}
+                <ResourceIcon k={activeEvent.data?.resource ?? 'food'} size={12} />{' '}
                 {RESOURCE_LABEL[activeEvent.data?.resource ?? 'food'].name} · 최소 {activeEvent.data?.minBid}개
               </b>
             </div>
@@ -1442,7 +1495,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </h3>
           <p>동맹이 깨졌습니다 — 내 특화 자원을 빼앗겼습니다.</p>
           <div className="betray-plunder">
-            <span>{RESOURCE_LABEL[activeEvent.data?.resource ?? 'money'].icon}</span>
+            <span>
+              <ResourceIcon k={activeEvent.data?.resource ?? 'money'} size={26} />
+            </span>
             <b>
               {RESOURCE_LABEL[activeEvent.data?.resource ?? 'money'].name} −{activeEvent.data?.amount ?? 0}
             </b>
@@ -1492,7 +1547,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <div key={k}>
                 <span>{RESOURCE_LABEL[k].name}</span>
                 <b className="bad">
-                  {RESOURCE_LABEL[k].icon} 부족
+                  <ResourceIcon k={k} size={12} /> 부족
                 </b>
               </div>
             ))}
@@ -1571,7 +1626,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
 
       {starFloat !== null && (
         <div className={`star-float ${starFloat < 0 ? 'is-minus' : ''}`}>
-          ⭐ {starFloat > 0 ? '+' : ''}
+          <ResourceIcon k="star" size={16} /> {starFloat > 0 ? '+' : ''}
           {starFloat}
         </div>
       )}
@@ -1684,7 +1739,16 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
               <span className="bid-bar">
                 <i style={{ width: open ? `${Math.min(100, (r.qty / top) * 100)}%` : '0%' }} />
               </span>
-              <em>{open ? `${res.icon}${r.qty} · ${won ? `수주 ⭐+${e.data?.reward}` : '환불'}` : '비공개'}</em>
+              <em>
+                {open ? (
+                  <>
+                    <ResourceIcon k={e.data?.resource ?? 'food'} size={12} />
+                    {r.qty} · {won ? `수주 ⭐+${e.data?.reward}` : '환불'}
+                  </>
+                ) : (
+                  '비공개'
+                )}
+              </em>
             </div>
           );
         })}
