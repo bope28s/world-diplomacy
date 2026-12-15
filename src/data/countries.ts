@@ -10,7 +10,8 @@ import { BALANCE } from './rules';
  *   BR 4/6/1/0 · SA 5/3/2/0 · ZA 2/4/2/1 · AU 5/5/1/0
  * 1라운드 시작 때 기본 생산이 한 번 들어가므로, 생산 후에도 에너지나 기술 한쪽이 2 미만이거나
  * (CN·ZA는) 자금이 발전비에 못 미치도록 맞췄다 — 8개국 모두 1턴 발전 불가.
- * 기본 생산은 v6.1과 같고, 국가마다 고유 능력 1개(US 시장 구매 −1, AU 에너지 구매 −1).
+ * 기본 생산은 v6.1과 같고, 국가마다 고유 능력 1개(미국 시장 구매 −1, 중국 발전 자금 −1, 독일 유지비 절감,
+ * 사우디 에너지 계약 보너스, 호주 원조 보너스, 브라질 곡물 수출국, 남아공 발전 보너스 선택).
  * v7.0 호주만 BALANCE.auVariant에 따라 생산·시작 자원이 바뀐다(A 원본 / B 기본 · C 식량).
  */
 export const COUNTRIES: Record<CountryId, CountryDef> = {
@@ -28,8 +29,8 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     tagline: '기술은 넘치고 밥상은 비는 나라',
     produce: { money: 3, food: 1, energy: 1, tech: 3 },
     start: { money: 8, food: 4, energy: 0, tech: 2 },
-    ability: '기술 판매 +1',
-    abilityDetail: '국제시장에서 기술 1개를 팔 때마다 자금 +1. 기술 4 생산으로 세계 최대 기술 수출국.',
+    ability: '기술 수출 자금 +1',
+    abilityDetail: '다른 나라에 기술 2개 이상을 주는 직접 무역이 성사되면 자금 +1. 기술 3 생산으로 세계 최대 기술 수출국.',
     labelDx: -14,
     labelDy: -30,
   },
@@ -85,9 +86,10 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     tagline: '기술로 밥상을 사 오는 산업 강국',
     produce: { money: 3, food: 1, energy: 1, tech: 3 },
     /** v7.1 — 독일 시작 식량 3 → 5 (기술 생산 3의 높은 초반 비용을 완화) */
-    start: { money: 9, food: 5, energy: 0, tech: 2 },
-    ability: '발전 기술 −1',
-    abilityDetail: '국가 발전에 드는 기술이 1 줄어든다. 기술 생산 3에 식량 생산 1 — 발전과 수출을 함께 노리는 산업 강국.',
+    /** v8.0 — 시작 기술 2 → 3 (능력 재설계로 잃은 초반 발전력을 보완) */
+    start: { money: 9, food: 5, energy: 0, tech: 3 },
+    ability: '산업 유지비 절감',
+    abilityDetail: '발전 Lv.2 이상이면 라운드 유지비의 기술이 1 줄어든다. 기술 3·식량 1 생산의 산업 강국.',
     labelDx: -8,
     labelDy: -26,
   },
@@ -124,8 +126,8 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     tagline: '기름값을 흔드는 나라',
     produce: { money: 2, food: 1, energy: 5, tech: 1 },
     start: { money: 5, food: 3, energy: 2, tech: 0 },
-    ability: '에너지 판매 +1',
-    abilityDetail: '국제시장에서 에너지 1개를 팔 때마다 자금 +1. 식량은 없어 무역선이 목숨줄, 기술 1 생산이 발전을 받친다.',
+    ability: '에너지 계약 보너스',
+    abilityDetail: '에너지 특별 계약(3·6·9R)을 수주하면 자금 +3. 식량은 없어 무역선이 목숨줄, 기술 1 생산이 발전을 받친다.',
     labelDx: 10,
     labelDy: 28,
   },
@@ -143,8 +145,8 @@ export const COUNTRIES: Record<CountryId, CountryDef> = {
     tagline: '넓은 땅, 적은 사람 — 남반구의 밥상',
     produce: { money: 2, food: 3, energy: 2, tech: 1 },
     start: { money: 5, food: 5, energy: 1, tech: 0 },
-    ability: '에너지 구매 −1',
-    abilityDetail: '국제시장에서 에너지 1개를 살 때마다 1 자금을 덜 낸다(⚡5→4). 식량 4 생산으로 브라질과 함께 세계의 밥상을 나눠 진다.',
+    ability: '원조 중개국',
+    abilityDetail: '동맹국에 원조를 보내 성사시키면 자금 +3. 식량 4 생산으로 브라질과 함께 세계의 밥상을 나누 진다.',
     labelDx: 0,
     labelDy: 26,
   },
@@ -191,9 +193,9 @@ export function applyAuVariant(v: 'A' | 'B' | 'C' = BALANCE.auVariant) {
   COUNTRIES.AU.produce = { ...stock.produce };
   COUNTRIES.AU.start = { ...stock.start };
   COUNTRIES.AU.abilityDetail =
-    '국제시장에서 에너지 1개를 살 때마다 1 자금을 덜 낸다(⚡5→4). ' +
+    '동맹국에 원조를 보내 성사시키면 자금 +3. ' +
     `💰${stock.produce.money} 🌾${stock.produce.food} ⚡${stock.produce.energy} 🔬${stock.produce.tech} 생산으로 ` +
-    '브라질과는 다른 결의 남반구 자원국 — 기술·에너지를 팔아 식량을 지킨다.';
+    '브라질과는 다른 결의 남반구 자원국 — 동맹을 맺고 원조로 판을 잇는다.';
 }
 
 /** 브라질 미세 보정 — AI 개선 뒤 밴드(20~30%)를 넘지 않게 하는 스위치 */
@@ -207,6 +209,8 @@ export function applyBrTweaks(opts: { food?: number; money?: number; produceFood
 
 applyAuVariant(BALANCE.auVariant);
 applyBrTweaks();
+
+
 
 
 

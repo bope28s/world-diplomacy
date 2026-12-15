@@ -31,7 +31,7 @@ const STAGE_LABEL = ['기본 별', '🎯 비밀임무', '🏅 공개상 3종'];
 const AWARD_ROWS = [
   { key: 'economy', icon: '💠', label: '경제 1위', unit: '자원 환산' },
   { key: 'trade', icon: '🤝', label: '무역 1위', unit: '교역 성사' },
-  { key: 'aid', icon: '🎁', label: '원조 1위', unit: '제공+요청' },
+  { key: 'aid', icon: '🎁', label: '원조 1위', unit: '원조 제공' },
 ] as const;
 
 /**

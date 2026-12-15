@@ -10,6 +10,7 @@ import {
   bidOpen,
   devCost,
   economyWorth,
+  liveAwards,
   myPlayer,
   playerOf,
   rankInfo,
@@ -57,7 +58,8 @@ type Sheet =
   | 'menu'
   | 'country'
   | 'res'
-  | 'goal';
+  | 'goal'
+  | 'awards';
 
 const RES_ORDER = ['money', 'food', 'energy', 'tech'] as const;
 /** 자동으로 사라지는 배너 종류 — engine/events의 BANNER_KINDS를 쓴다 */
@@ -716,6 +718,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <span>
               <i className="blg lg-betray" /> 배신
             </span>
+            <button type="button" className="lg-awards" onClick={() => setSheet('awards')} aria-label="공개상 실시간 현황">
+              🏅 공개상
+            </button>
             <span className="lg-hint">나라를 누르면 전황</span>
           </div>
         </div>
@@ -793,7 +798,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                   ? '발전 완료'
                   : devLack.length
                     ? `${devLack.join(' ')} 부족`
-                    : `★+${devStarReward(me.dev + 1)} · Lv${me.dev + 1}`}
+                    : me.dev + 1 === 3
+                      ? '★+1 · 🌐 분기 선택'
+                      : `★+${devStarReward(me.dev + 1)} · Lv${me.dev + 1}`}
               </em>
             </span>
           </button>
@@ -895,6 +902,57 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </Modal>
       )}
 
+      {sheet === 'awards' && (
+        <Modal onClose={() => setSheet(null)} title="공개상 현황" center={false}>
+          <div className="sheet-head">
+            <div>
+              <h3>🏅 공개상 3종 — 지금 선두</h3>
+              <p>10라운드가 끝날 때 이 순위 그대로면 각 ⭐+1 · 동률이면 해당 나라 모두.</p>
+            </div>
+            <button type="button" className="icon-btn" onClick={() => setSheet(null)} aria-label="닫기">
+              ✕
+            </button>
+          </div>
+          <div className="awlive">
+            {liveAwards(game).map((row) => {
+              const list = [...game.players].sort(
+                (a, b) => row.metric[b.id] - row.metric[a.id] || b.stars - a.stars || a.id.localeCompare(b.id),
+              );
+              const top = Math.max(1, row.top);
+              return (
+                <div key={row.key} className={`awcard ${row.key}`}>
+                  <div className="awhead">
+                    <b>
+                      {row.icon} {row.label}
+                    </b>
+                    <em>
+                      {row.hint} · {row.top <= 0 ? '아직 없음' : row.tie ? '공동 1위' : '1위'}
+                    </em>
+                  </div>
+                  {list.map((p) => {
+                    const lead = row.ids.includes(p.id);
+                    return (
+                      <div key={p.id} className={`awrow ${lead ? 'is-lead' : ''} ${p.id === game.myId ? 'is-me' : ''}`}>
+                        <CountryFlag id={p.country} title={`${country(p.country).short} 국기`} />
+                        <b>{country(p.country).short}</b>
+                        <span className="awbar">
+                          <i style={{ width: `${Math.min(100, (row.metric[p.id] / top) * 100)}%` }} />
+                        </span>
+                        <em>{row.metric[p.id]}</em>
+                        {lead && <i className="awstar">⭐+1</i>}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+          <p className="tiny-note">
+            경제 = 보유 자원 환산(💰1 🌾2 ⚡3 🔬3) · 무역 = 교역 성사 횟수 · 원조 = <b>원조 제공 성공</b> 횟수(받은 횟수 제외).
+          </p>
+        </Modal>
+      )}
+
       {sheet === 'star' && (
         <Modal onClose={() => setSheet(null)} title="성장 별" center={false}>
           <div className="sheet-head">
@@ -914,7 +972,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </div>
           <div className="star-break">
             {[
-              { k: 'dev' as const, label: '국가 발전', hint: 'Lv.2~4 +2 · Lv.5 +3' },
+              { k: 'dev' as const, label: '국가 발전', hint: 'Lv.2 +1 · Lv.3 +1 · Lv.4 +2 · Lv.5 +2' },
               { k: 'trade' as const, label: '신규 교역', hint: '새 나라와 첫 거래 +2 (최대 3개국)' },
               { k: 'contract' as const, label: '특별 계약', hint: '수주 +3 (3·6·9R)' },
               { k: 'alliance' as const, label: '첫 동맹', hint: `양국 +${RULES.alliance.firstStar} (게임당 1회)` },
@@ -940,6 +998,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 <em>{me.goal ? '진행 상황 확인 · 나에게만' : '종료 시 공개'}</em>
               </span>
               <strong>{me.goal ? '진행 ›' : '—'}</strong>
+            </button>
+            <button type="button" className="sb-row sb-goal" onClick={() => setSheet('awards')}>
+              <span>
+                <b>🏅 공개상 3종</b>
+                <em>경제·무역·원조 1위 — 지금 선두 확인</em>
+              </span>
+              <strong>현황 ›</strong>
             </button>
             <div className="sb-row">
               <span>

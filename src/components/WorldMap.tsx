@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { GameState, Player } from '../types';
+import type { GameState, Player, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import CountryFlag from './CountryFlag';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
@@ -52,38 +52,100 @@ function curve(a: [number, number], b: [number, number], bend: number, shift = 0
   return `M${x1.toFixed(1)} ${y1.toFixed(1)}Q${(mx + nx * off).toFixed(1)} ${(my + ny * off).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
-function Building({ stage, color }: { stage: number; color: string }) {
+/**
+ * 지도 위 특화 산업 건물 — 발전 Lv.1~5에 따라 단계별로 자라난다(v8.0).
+ * 나라 특화 자원마다 실루엣이 다르고(금융가·농장·발전소·연구소), 단계가 오르면
+ * 부속 건물·탑·연기·안테나가 더해진다. 360px 폭에서도 국기·국가명·별 배지와 겹치지 않게
+ * 지도 마커 위쪽에만 그린다(아래 CSS의 translate 참고).
+ */
+function Building({ stage, color, specialty }: { stage: number; color: string; specialty: ResourceKey }) {
+  const lv = Math.min(5, Math.max(1, stage));
+  const width = 22 + lv * 3.6; // Lv1 26px → Lv5 40px — 단계 차이가 한눈에 보이게 (모바일은 CSS에서 축소)
+  // 어두운 외곽선 + 국가색 — 밝은 지도 위에서도 실루엣이 또렷하게 읽힌다
+  const body = { fill: color, stroke: '#132a3d', strokeWidth: 1.3, strokeLinejoin: 'round' as const };
+  const win = (x: number, y: number, w = 1.8, h = 2.4) => <rect key={`w${x}-${y}`} x={x} y={y} width={w} height={h} fill="#fff" opacity={0.82} />;
+
   return (
-    <svg width={32} height={28} viewBox="0 0 32 28" aria-hidden>
-      <ellipse cx="16" cy="26" rx="12" ry="1.9" fill="#000" opacity="0.2" />
-      <g stroke="#ffffff" strokeWidth="1.2" strokeLinejoin="round">
-        {stage === 1 && (
+    <svg width={width} height={Math.round((width * 34) / 44)} viewBox="0 0 44 34" aria-hidden>
+      <ellipse cx="22" cy="31" rx="16" ry="2" fill="#000" opacity="0.18" />
+      <g {...body}>
+        {specialty === 'money' && (
           <>
-            <rect x="10" y="14" width="13" height="10" rx="1.6" fill={color} />
-            <path d="M8 14 L16.5 6.5 L25 14 Z" fill={color} />
-            <rect x="14.5" y="18" width="4" height="6" fill="#fff" opacity="0.85" />
+            {/* 금융가 — 중앙 탑이 자라고 좌우에 부속 건물이 붙는다 */}
+            {lv >= 3 && <rect x="18.5" y={lv >= 4 ? 6 : 10} width="7" height="14" rx="1" />}
+            {lv >= 5 && (
+              <>
+                <rect x="6" y="18" width="6" height="8" rx="1" />
+                <rect x="32" y="18" width="6" height="8" rx="1" />
+              </>
+            )}
+            <path d="M7 22 L22 13.5 L37 22 Z" />
+            <rect x="9" y="22" width="26" height="7" rx="1" />
+            {lv >= 3 ? win(20.8, 9) : null}
+            {lv >= 4 ? [win(20.8, 13), win(20.8, 17)].map((x) => x) : null}
+            {lv >= 2 && [13, 19.5, 26].map((x) => <rect key={`c${x}`} x={x} y="23" width="2" height="6" fill="#fff" opacity="0.75" />)}
+            {lv >= 5 && <path d="M22 6 L22 2.5" stroke="#fff" strokeWidth="1.2" fill="none" />}
           </>
         )}
-        {stage === 2 && (
+        {specialty === 'food' && (
           <>
-            <rect x="3" y="15" width="12" height="9" rx="1.4" fill={color} />
-            <path d="M2 15 L9 8.5 L16 15 Z" fill={color} />
-            <rect x="15" y="10" width="7" height="14" rx="1.4" fill={color} />
-            <rect x="23" y="16" width="7" height="8" rx="1.4" fill={color} />
-            <rect x="17" y="12.5" width="2.2" height="3" fill="#fff" opacity="0.8" />
-            <rect x="6" y="18" width="3" height="3" fill="#fff" opacity="0.8" />
+            {/* 농장 — 곳간과 사일로, 단계가 오르면 사일로가 늘고 이랑이 생긴다 */}
+            <rect x="7" y={lv >= 2 ? 19 : 20} width="14" height="11" rx="1" />
+            <path d="M5 20 L14 12.5 L23 20 Z" />
+            {win(11, 24, 2.4, 4)}
+            {lv >= 2 && <rect x="23.5" y={lv >= 4 ? 11 : 15} width="7" height={lv >= 4 ? 15 : 11} rx="3" />}
+            {lv >= 3 && <rect x="32" y="18" width="6" height="12" rx="2.6" />}
+            {lv >= 4 && win(25, 14, 1.6, 2)}
+            {lv >= 5 && (
+              <g fill="none" stroke="#fff" strokeWidth="1.1" opacity="0.85">
+                <path d="M3 29.5 L3 27" />
+                <path d="M6 29.5 L6 27.5" />
+                <path d="M9 29.5 L9 27" />
+              </g>
+            )}
           </>
         )}
-        {stage >= 3 && (
+        {specialty === 'energy' && (
           <>
-            <rect x="2" y="16" width="28" height="8" rx="1.6" fill={color} />
-            <rect x="5" y="6" width="6" height="11" rx="1.4" fill={color} />
-            <rect x="13" y="9" width="6" height="8" rx="1.4" fill={color} />
-            <rect x="21" y="11" width="6" height="6" rx="1.2" fill={color} />
-            <path d="M8 3 L8 6 M8 3 L12 3" stroke={color} strokeWidth="1.6" fill="none" />
-            <rect x="6" y="18" width="3" height="2.6" fill="#fff" opacity="0.85" />
-            <rect x="14" y="18" width="3" height="2.6" fill="#fff" opacity="0.85" />
-            <rect x="22" y="18" width="3" height="2.6" fill="#fff" opacity="0.85" />
+            {/* 발전소 — 굴뚝과 연기, 단계가 오르면 설비가 늘어난다 */}
+            <rect x={lv >= 3 ? 5 : 7} y="22" width={lv >= 3 ? 26 : 20} height="8" rx="1" />
+            <rect x="11" y={lv >= 2 ? 11 : 13} width="4" height="11" rx="0.8" />
+            {lv >= 2 && <rect x="18" y="14" width="4" height="8" rx="0.8" />}
+            {lv >= 3 && <circle cx="30" cy="19" r="4.6" />}
+            {lv >= 4 && (
+              <g fill="#fff" opacity="0.55">
+                <circle cx="13" cy="8.5" r="1.6" />
+                <circle cx="16" cy="6" r="1.2" />
+                <circle cx="20" cy="11" r="1.4" />
+              </g>
+            )}
+            {lv >= 5 && (
+              <>
+                <rect x="24" y="12" width="3.4" height="10" rx="0.8" />
+                <path d="M36 22 L36 10" stroke="#fff" strokeWidth="1.2" fill="none" />
+              </>
+            )}
+            {lv >= 3 && win(9, 24, 2, 2.4)}
+            {lv >= 3 && win(25, 24, 2, 2.4)}
+          </>
+        )}
+        {specialty === 'tech' && (
+          <>
+            {/* 연구소 — 돔과 안테나, 단계가 오르면 위성 접시와 고층 탑이 붙는다 */}
+            {lv >= 4 && <rect x="16" y={5} width="4.5" height="16" rx="1" />}
+            <rect x={lv >= 3 ? 8 : 10} y="21" width={lv >= 3 ? 18 : 16} height="9" rx="1" />
+            <path d="M11.5 21 A6.5 6.5 0 0 1 24.5 21" />
+            {lv >= 2 && <path d="M18 14.5 L18 8" stroke="#fff" strokeWidth="1.2" fill="none" />}
+            {lv >= 3 && <rect x="27" y="23" width="9" height="7" rx="1" />}
+            {lv >= 4 && <ellipse cx="31.5" cy="19.5" rx="4.6" ry="2.4" transform="rotate(-18 31.5 19.5)" />}
+            {lv >= 5 && (
+              <g fill="none" stroke="#fff" strokeWidth="1.1" opacity="0.85">
+                <path d="M20.5 5.5 A7 7 0 0 1 24 4" />
+                <path d="M22 3.2 A9 9 0 0 1 25.5 2" />
+              </g>
+            )}
+            {win(13, 24, 2, 2.4)}
+            {lv >= 3 && win(30, 25, 2, 2.2)}
           </>
         )}
       </g>
@@ -285,7 +347,7 @@ export default function WorldMap({
               }}
               aria-hidden
             >
-              <Building stage={m.player.dev >= 4 ? 3 : m.player.dev >= 3 ? 2 : 1} color={m.color} />
+              <Building stage={m.player.dev} color={m.color} specialty={country(m.player.country).specialty} />
             </div>
           ))}
 

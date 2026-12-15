@@ -130,20 +130,19 @@ export const RULES = {
   },
 
   /**
-   * 동맹 — v6.4 최대 2개국, 배신·해제 전까지 영구.
-   * 첫 동맹: 체결 즉시·매 라운드 상대 특화(자금 3, 나머지 1).
-   * 두 번째 동맹: 체결 즉시는 절반(자금 2/나머지 1)이지만, v6.4부터 매 라운드 생산 보상도 받는다
-   * (자금 특화 +3 · 식량/에너지/기술 +1) — 두 번째 동맹의 경제적 가치를 살린다.
+   * 동맹 — 최대 2개국, 배신·해제 전까지 영구.
+   * 체결 즉시·매 라운드 모두 상대 특화 자원(자금 3, 나머지 1)을 받는다.
+   * v8.0: 1번째·2번째 동맹의 즉시 보상을 같게 통일 — '두 번째 동맹이 손해'라는 인식을 없앴다.
    * 체결 즉시 보상은 국가 쌍별 최초 1회만 — 해제·재체결로 중복 획득할 수 없다.
    */
   alliance: {
     max: 2,
-    /** 식량·에너지·기술 특화 첫 동맹의 체결 즉시·매 라운드 보너스 */
+    /** 식량·에너지·기술 특화 동맹의 체결 즉시·매 라운드 보너스 */
     productionBonus: 1,
-    /** 자금 특화(미국·중국) 첫 동맹의 체결 즉시·매 라운드 보너스 */
+    /** 자금 특화(미국·중국) 동맹의 체결 즉시·매 라운드 보너스 */
     moneyBonus: 3,
-    /** 두 번째 동맹 — 체결 즉시 (자금 2 / 나머지 1) */
-    secondImmediate: { money: 2, other: 1 },
+    /** 두 번째 동맹 — v8.0부터 첫 동맹과 같은 값(자금 3 / 나머지 1) */
+    secondImmediate: { money: 3, other: 1 },
     /** 두 번째 동맹의 매 라운드 생산 보너스 — 기본값(1)이고 BALANCE로 A/B 비교한다 */
     secondPerRound: 1,
     /** 게임 첫 동맹 체결 양국 ⭐+1 (게임당 1회) */
@@ -174,13 +173,13 @@ export const RULES = {
    *  · v7.3: **동맹국끼리만** 주고받을 수 있고(allyOnly), 같은 나라와는 **3라운드 뒤** 재원조
    *    (cooldownRounds, `state.round - 마지막 원조 라운드 >= 3` — R2 성사 → R5부터)
    *  · 제안 1턴 · 응답 턴 무료
-   *  · "1개 주고 별 복사"를 막기 위해 시장 매도가 기준 최소 가치·수량을 둔다
+   *  · v8.0: "1개 주고 별 복사"를 막는 기준은 **환산 가치 7 이상** 하나만 둔다(총수량 조건 폐지)
    */
   aid: {
     /** 시장 매도가 기준 합계 최소 가치 — v7.1 통일 가치표(💰1 🌾2 ⚡3 🔬3)에서 🔬3 = 9점 */
     minValue: 7,
-    /** 최소 수량 — 자원 하나만 1개 주는 꼼수 방지 */
-    minQty: 2,
+    /** (v8.0 폐지) 예전 최소 수량 — 환산 가치 기준만 쓴다 */
+    minQty: 1,
     /** 원조 제공 성공 최대 횟수 (최대 ⭐+2) */
     maxGive: 2,
     /** 원조 요청 성공 최대 횟수 */
@@ -270,7 +269,7 @@ export function allianceBonusFor(specialty: ResourceKey, slot = 0): number {
   return specialty === 'money' ? RULES.alliance.moneyBonus : RULES.alliance.productionBonus;
 }
 
-/** 동맹 체결 즉시 지급 — 두 번째 동맹은 자금 2 / 나머지 1 */
+/** 동맹 체결 즉시 지급 — v8.0은 1번째/2번째가 같다(자금 3 / 나머지 1) */
 export function allianceSignBonus(specialty: ResourceKey, slot = 0): number {
   if (slot > 0) return specialty === 'money' ? RULES.alliance.secondImmediate.money : RULES.alliance.secondImmediate.other;
   return allianceBonusFor(specialty, 0);
@@ -323,10 +322,9 @@ export function aidWorth(bundle: Partial<Record<ResourceKey, number>>): number {
   return sum;
 }
 
-/** 원조 최소 기준(가치 7 이상 + 수량 2개 이상)을 넘는가 */
+/** 원조 최소 기준(환산 가치 7 이상)을 넘는가 — v8.0은 총수량 조건을 없앴다 */
 export function aidEligible(bundle: Partial<Record<ResourceKey, number>>): boolean {
-  const qty = RES_ORDER.reduce((s, k) => s + (bundle[k] ?? 0), 0);
-  return qty >= RULES.aid.minQty && aidWorth(bundle) >= RULES.aid.minValue;
+  return aidWorth(bundle) >= RULES.aid.minValue;
 }
 
 /** 원조 묶음의 추천 기본값 — 기준을 넘는 가장 작은 구성(급한 자원부터) */
@@ -334,9 +332,9 @@ export function suggestedAidBundle(order: ResourceKey[], give: boolean): Partial
   const out: Partial<Record<ResourceKey, number>> = {};
   for (const k of order) {
     const unit = resourceValueBase(k);
-    const qty = Math.max(2, Math.ceil(RULES.aid.minValue / Math.max(1, unit)));
+    const qty = Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, unit)));
     out[k] = qty;
-    if (aidWorth(out) >= RULES.aid.minValue && (out[k] ?? 0) >= 2) break;
+    if (aidWorth(out) >= RULES.aid.minValue) break;
   }
   void give;
   return out;

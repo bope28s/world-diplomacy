@@ -9,7 +9,6 @@ import {
   playerOf,
   productionOf,
   rankInfo,
-  relationOf,
   relationship,
   REL_ICON,
   tradeDemand,
@@ -57,7 +56,6 @@ export default function CountrySheet({
   const up = upkeepGap(game, p);
   const need = upkeepForRound(game.round);
   const rel = isMe ? null : relationship(game, game.myId, p.id);
-  const score = isMe ? 0 : relationOf(game, game.myId, p.id).score;
   const allies = alliesOf(game, p);
   const cost = devCost(game, p);
   const canTrade = !isMe && game.phase === 'play';
@@ -75,7 +73,7 @@ export default function CountrySheet({
             {!isMe && p.isAI && <em className="cs-tag">{STYLE_LABEL[p.style]}</em>}
           </h3>
           <p>
-            {d.capital} · 특화 {RESOURCE_LABEL[d.specialty].icon} {d.specialtyLabel}
+            {d.capital} · 특화 {RESOURCE_LABEL[d.specialty].icon} {d.specialtyLabel} · {d.ability}
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -94,7 +92,13 @@ export default function CountrySheet({
         <div className="cs-stat">
           <span>🏭 발전</span>
           <b>Lv{p.dev}</b>
-          <em>{p.dev >= RULES.dev.max ? '최대' : `다음 ⭐+${devStarReward(p.dev + 1)}`}</em>
+          <em>
+            {p.dev >= RULES.dev.max
+              ? '최대'
+              : p.dev + 1 === 3
+                ? `다음 ⭐+1 · 분기`
+                : `다음 ⭐+${devStarReward(p.dev + 1)}`}
+          </em>
         </div>
         <div className="cs-stat">
           <span>🏆 수주</span>
@@ -183,8 +187,7 @@ export default function CountrySheet({
         ) : (
           <div className="cs-rel">
             <span className={`cs-rel-main rel-${rel}`}>
-              {rel ? REL_ICON[rel] : ''} {rel ? REL_LABEL[rel] : ''} ({score > 0 ? '+' : ''}
-              {score})
+              {rel ? REL_ICON[rel] : ''} {rel ? REL_LABEL[rel] : ''}
             </span>
             {allies.some((a) => a.id === game.myId) && <span className="cs-rel-main">🤝 나와 동맹 중</span>}
             {allies

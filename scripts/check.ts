@@ -26,7 +26,13 @@ import {
   resultStandings,
   standingStars,
   stepAITurn,
+  contractForRound,
+  KR_TECH_TRADE_MONEY,
+  AU_AID_MONEY,
+  SA_ENERGY_CONTRACT_MONEY,
+  upkeepFor,
 } from '../src/engine/game';
+import { EVENT_POOL } from '../src/data/events';
 import {
   BALANCE,
   RULES,
@@ -106,7 +112,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 11, '버전 11 (v7.3)');
+  eq(g.version, 12, '버전 12 (v8.0)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -144,7 +150,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(cost.tech, 2, 'Lv.1→2 기술 2');
   const next = startRound(clone(r.state), 2);
   eq(playerOf(next, 'me').prodBonus.tech, 1, '다음 라운드부터 적용');
-  eq(next.production.me.tech, country('KR').produce.tech + 1, '생산량에 반영');
+  // v8.0부터 R2 세계 이벤트(기술 혁명 등)가 생산에 얹힌다 — 이벤트 몫을 더해 비교한다
+  eq(
+    next.production.me.tech,
+    country('KR').produce.tech + 1 + (next.event?.produce?.tech ?? 0),
+    '생산량에 반영',
+  );
 }
 
 /* 3b. 발전 계단식 난이도 — Lv.4→5는 💰15 ⚡5 🔬5 · ⭐+3 (발전 별 합계 9) */
@@ -357,7 +368,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const over = run(g2, { type: 'market', buys: { food: marketLimitFor('food') + 1 }, sells: {} });
   ok(!over.ok, '식량 매수 라운드 한도 초과 차단', over.message);
   eq(marketBuyPrice(g2, playerOf(g2, 'me'), 'food'), 4, '식량 매수 4');
-  eq(marketSellPrice(g2, playerOf(g2, 'me'), 'tech'), 4, '한국 기술 판매 3+1');
+  eq(marketSellPrice(g2, playerOf(g2, 'me'), 'tech'), 3, '한국 기술 판매 3(시장가 — v8.0 능력은 직접 무역 보너스)');
 }
 
 /* 10. 입찰 — 3·6·9R에만, 1회 한정, 비공개·잠금 */
@@ -622,7 +633,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 11, '세이브 버전 11');
+  eq(g.version, 12, '세이브 버전 12');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -1200,13 +1211,13 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(au.produce, { money: 2, food: 4, energy: 2, tech: 1 }, '호주 C안 생산 2/4/2/1');
   eq(au.start, { money: 5, food: 5, energy: 1, tech: 0 }, '호주 C안 시작 5/5/1/0');
   eq(COUNTRIES.BR.start.money, 4, '브라질 시작 자금 보정 4(AI 개선 뒤 밴드 유지)');
-  ok(au.ability.includes('에너지'), '고유 능력 — 에너지 구매 할인');
+  ok(au.ability.includes('원조'), '고유 능력 — 원조 보너스(v8.0)');
 
   const g = createGame({ myCountry: 'AU', aiCountries: ['US', 'CN', 'BR'], seed: 90 });
   g.phase = 'play';
   const auP = playerOf(g, g.myId);
   eq(auP.country, 'AU', '호주로 시작');
-  eq(marketBuyPrice(g, auP, 'energy'), 4, '호주 에너지 매수 5→4');
+  eq(marketBuyPrice(g, auP, 'energy'), 5, '호주 에너지 매수 5(v8.0 시장 할인 폐지)');
   eq(marketBuyPrice(g, auP, 'food'), 4, '호주 식량 매수 할인 없음');
   eq(marketBuyPrice(g, auP, 'tech'), 5, '호주 기술 매수 5');
   const cnP = g.players.find((p) => p.country === 'CN')!;
@@ -1217,7 +1228,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const r = run(g, { type: 'market', buys: { energy: 2 }, sells: {} }, g.myId);
   ok(r.ok, '호주 에너지 2개 매수', r.message);
   if (r.ok) {
-    eq(playerOf(r.state, g.myId).res.money, 12, '에너지 2개 = 자금 8(개당 4)');
+    eq(playerOf(r.state, g.myId).res.money, 10, '에너지 2개 = 자금 10(개당 5)');
     eq(playerOf(r.state, g.myId).res.energy, 6, '에너지 6');
   }
 }
@@ -1918,7 +1929,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(au.start.money, 2, '호주 B안 시작 자금 2');
   applyAuVariant('C');
   eq(au.produce.food, 4, '호주 C안(기본) 식량 생산 4');
-  ok(au.abilityDetail.includes('에너지'), '호주 능력 설명 유지');
+  ok(au.abilityDetail.includes('원조'), '호주 능력 설명 유지(v8.0 원조 보너스)');
   // 8개국 모두 1턴 발전 불가 — 시작 + R1 생산 후에도 발전 비용을 못 낸다
   for (const c of DEFAULT_POOL) {
     const g = createGame({ simulation: true, countries: [c, 'KR', 'US', 'DE'], strategies: ['balance', 'economy', 'grow', 'rival'], seed: 770 + DEFAULT_POOL.indexOf(c) });
@@ -2027,6 +2038,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const ai = g.players[1];
   g.round = 4;
   ai.dev = 1;
+  ai.style = 'grow'; // 발전형 — 경제형은 v8.0부터 시장 판매를 더 선호한다
   const cost = devCost(g, ai);
   setRes(g, ai.id, { money: cost.money, food: 4, energy: cost.energy, tech: cost.tech });
   ai.partners = g.players.map((p) => p.id);
@@ -2106,7 +2118,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 11, '세이브 버전 11');
+  eq(SAVE_VERSION, 12, '세이브 버전 12');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2114,7 +2126,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 11, '마이그레이션 후 버전 11');
+  eq(m?.version, 12, '마이그레이션 후 버전 12');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');
@@ -2164,12 +2176,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   );
   const bal = goalDef('balanceDev')!;
   ok(
-    !bal.done({ ...p, dev: 4, res: { money: 3, food: 3, energy: 3, tech: 2 } } as Player, ctx),
-    '균형 발전국 — 4종 모두 3개 필요(기술 2는 미달)',
+    !bal.done({ ...p, dev: 4, res: { money: 2, food: 2, energy: 2, tech: 1 } } as Player, ctx),
+    '균형 발전국 — v8.0은 4종 모두 2개 필요(기술 1은 미달)',
   );
   ok(
-    bal.done({ ...p, dev: 4, res: { money: 3, food: 3, energy: 3, tech: 3 } } as Player, ctx),
-    '균형 발전국 — Lv.4 + 4종 모두 3개',
+    bal.done({ ...p, dev: 4, res: { money: 2, food: 2, energy: 2, tech: 2 } } as Player, ctx),
+    '균형 발전국 — Lv.4 + 4종 모두 2개',
   );
   ok(
     !bal.done({ ...p, dev: 3, res: { money: 9, food: 9, energy: 9, tech: 9 } } as Player, ctx),
@@ -2249,6 +2261,161 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(nfin.awards?.trade.ids, [], '교역 0회면 무역 1위 없음');
   eq(nfin.awards?.trade.star, 0, '수상국이 없으면 별 0');
   eq(nfin.awards?.aid.ids, [], '원조 0회면 원조 1위 없음');
+}
+
+
+/* 66. v8.0 — 국가 능력 · Lv.3 분기 · 규칙 정비 (시뮬레이션 Arm 3 확정값) */
+{
+  const mk4 = (seed: number) =>
+    createGame({ simulation: true, countries: ['KR', 'US', 'SA', 'AU'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed });
+  const pOf10 = (g: GameState, c: string) => g.players.find((p) => p.country === c)!;
+
+  // (a) 한국 — 기술 2개 이상을 주는 직접 무역 성사 시 자금 +1
+  {
+    const g = mk4(801);
+    const kr = pOf10(g, 'KR');
+    const us = pOf10(g, 'US');
+    g.activeId = kr.id;
+    kr.res = { money: 10, food: 4, energy: 4, tech: 6 };
+    us.res = { money: 10, food: 6, energy: 4, tech: 4 };
+    const before = kr.res.money;
+    const r = run(g, { type: 'tradeOffer', target: us.id, give: { tech: 2 }, want: { food: 2 } }, kr.id);
+    eq(pOf10(r.state, 'KR').res.money, before + KR_TECH_TRADE_MONEY, '한국 — 기술 2개 무역 → 자금 +1');
+
+    const g2 = mk4(802);
+    const kr2 = pOf10(g2, 'KR');
+    const us2 = pOf10(g2, 'US');
+    g2.activeId = kr2.id;
+    kr2.res = { money: 10, food: 4, energy: 4, tech: 6 };
+    us2.res = { money: 10, food: 6, energy: 4, tech: 4 };
+    const b2 = kr2.res.money;
+    const r2 = run(g2, { type: 'tradeOffer', target: us2.id, give: { tech: 1 }, want: { food: 1 } }, kr2.id);
+    eq(pOf10(r2.state, 'KR').res.money, b2, '한국 — 기술 1개 무역은 보너스 없음');
+  }
+
+  // (b) 호주 — 원조 제공 성사 시 자금 +3
+  {
+    const g = mk4(803);
+    const au = pOf10(g, 'AU');
+    const kr = pOf10(g, 'KR');
+    g.activeId = au.id;
+    au.res = { money: 5, food: 8, energy: 3, tech: 3 };
+    kr.res = { money: 5, food: 1, energy: 2, tech: 2 };
+    au.allyIds = [kr.id];
+    kr.allyIds = [au.id];
+    const before = au.res.money;
+    const r = run(g, { type: 'aidOffer', target: kr.id, give: { food: 4 } }, au.id);
+    eq(pOf10(r.state, 'AU').res.money, before + AU_AID_MONEY, '호주 — 원조 성사 → 자금 +3');
+  }
+
+  // (c) 사우디 — 에너지 특별 계약 수주 시 자금 +3
+  {
+    const g = mk4(804);
+    const sa = pOf10(g, 'SA');
+    g.round = 3;
+    g.contract = { ...contractForRound(g.seed, 3), resource: 'energy', minBid: RULES.contract.minBid.energy, resolved: false };
+    g.turnOrder = g.players.map((p) => p.id);
+    sa.res = { money: 5, food: 5, energy: 6, tech: 2 };
+    g.activeId = sa.id;
+    const bid = run(g, { type: 'bid', qty: RULES.contract.minBid.energy }, sa.id);
+    const before = pOf10(bid.state, 'SA').res.money;
+    const settled = settleRound(bid.state);
+    const expected = before - upkeepForRound(3).money + SA_ENERGY_CONTRACT_MONEY + COUNTRIES.SA.produce.money;
+    ok(
+      settled.roundReport?.contractWinnerId === sa.id && pOf10(settled, 'SA').res.money === expected,
+      '사우디 — 에너지 계약 수주 → 자금 +3',
+      `💰${before}→${pOf10(settled, 'SA').res.money} (기대 ${expected})`,
+    );
+  }
+
+  // (d) 독일 — 발전 Lv.2부터 유지비 기술 −1 (그 전에는 그대로), 발전 기술 할인은 폐지
+  {
+    const g = mk4(805);
+    const de = pOf10(g, 'KR');
+    const atLv = (lv: number) => ({ ...de, country: 'DE' as const, dev: lv }) as Player;
+    const r9 = upkeepForRound(9);
+    eq(upkeepFor(g, atLv(2), 9).tech, r9.tech - 1, '독일 — Lv.2 유지비 기술 −1');
+    eq(upkeepFor(g, atLv(1), 9).tech, r9.tech, '독일 — Lv.1은 유지비 기술 그대로');
+    eq(devCost(g, atLv(1)).tech, RULES.dev.cost[2].tech, '독일 — 발전 기술 할인 폐지');
+    eq(COUNTRIES.DE.start.tech, 3, '독일 시작 기술 3 (v8.0 +1)');
+  }
+
+  // (e) Lv.3 전략 분기 — A 성장형(⭐+1 · 특화 생산 +1) / B 영향력형(⭐+2 · 생산 없음)
+  {
+    for (const branch of ['growth', 'influence'] as const) {
+      const g = mk4(branch === 'growth' ? 806 : 807);
+      const kr = pOf10(g, 'KR');
+      g.activeId = kr.id;
+      kr.dev = 2;
+      kr.res = { money: 20, food: 10, energy: 10, tech: 10 };
+      const before = kr.stars;
+      const r = run(g, { type: 'dev', branch }, kr.id);
+      const after = pOf10(r.state, 'KR');
+      const gain = after.stars - before;
+      const bonus = after.pendingBonus[COUNTRIES.KR.specialty] ?? 0;
+      if (branch === 'growth') {
+        eq([gain, bonus, after.branchChoice], [1, 1, 'growth'], '분기 A — ⭐+1 · 특화 생산 +1');
+      } else {
+        eq([gain, bonus, after.branchChoice], [2, 0, 'influence'], '분기 B — ⭐+2 · 생산 증가 없음');
+      }
+    }
+  }
+
+  // (f) 원조 최소 조건 — 수량 조건 없이 환산 가치 7 이상
+  ok(aidEligible({ energy: 3 }), '원조 — ⚡3 가치 9 통과');
+  ok(aidEligible({ tech: 2, money: 1 }), '원조 — 🔬2+💰1 = 가치 7 통과');
+  ok(!aidEligible({ energy: 2 }), '원조 — 가치 6은 미달');
+  ok(!aidEligible({}), '원조 — 빈 묶음 불가');
+
+  // (g) 동맹 즉시 보상 — 1·2번째 동일(자금 3 / 나머지 1)
+  eq([allianceSignBonus('money', 0), allianceSignBonus('money', 1)], [3, 3], '동맹 즉시 보상 — 자금 특화 1·2번째 모두 +3');
+  eq([allianceSignBonus('tech', 0), allianceSignBonus('tech', 1)], [1, 1], '동맹 즉시 보상 — 나머지 1·2번째 모두 +1');
+
+  // (h) v8.0 시장가 — 한국 기술·사우디 에너지 판매 보너스 폐지, 호주 에너지 구매 할인 폐지
+  {
+    const g = mk4(808);
+    const kr = pOf10(g, 'KR');
+    const sa = pOf10(g, 'SA');
+    const au = pOf10(g, 'AU');
+    eq(marketSellPrice(g, kr, 'tech'), 3, '한국 기술 판매 3 (능력은 직접 무역 보너스)');
+    eq(marketSellPrice(g, sa, 'energy'), 3, '사우디 에너지 판매 3 (능력은 계약 보너스)');
+    eq(marketBuyPrice(g, au, 'energy'), 5, '호주 에너지 매수 5 (능력은 원조 보너스)');
+  }
+
+  // (i) 세계 이벤트 — v8.0 10종 세트
+  eq(EVENT_POOL.length, 10, '세계 이벤트 10종');
+  eq(new Set(EVENT_POOL.map((e) => e.id)).size, 10, '이벤트 id 중복 없음');
+  ok(EVENT_POOL.every((e) => !!e.detail && !!e.icon), '이벤트 문구·아이콘 채움');
+
+  // (j) 원조 1위 공개상 — 제공 성공만 센다(받은 횟수는 제외)
+  {
+    const g = createGame({ simulation: true, countries: ['KR', 'US', 'SA', 'AU'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed: 809 });
+    g.phase = 'play';
+    g.round = 10;
+    const [a, b, c, d] = g.players;
+    a.aidGiven = 1;
+    a.aidTaken = 3; // 받은 횟수는 지표에 들어가지 않는다
+    b.aidGiven = 2;
+    const fin = finishGame(g, 'rounds');
+    eq(fin.awards?.aid.ids, [b.id], '원조 1위 — 제공 성공 횟수만');
+    eq(fin.awards?.aid.metric[a.id], 1, '원조 지표에 받은 횟수 미포함');
+    void c;
+    void d;
+  }
+
+  // (k) tradeCounts — 실질 교역만 집계(같은 구성 맞바꿈은 제외)
+  {
+    const g = createGame({ simulation: true, countries: ['KR', 'US', 'SA', 'AU'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed: 810 });
+    const kr = pOf10(g, 'KR');
+    const us = pOf10(g, 'US');
+    g.activeId = kr.id;
+    kr.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    us.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    const r = run(g, { type: 'tradeOffer', target: us.id, give: { food: 1 }, want: { food: 1 } }, kr.id);
+    // 같은 구성 맞바꿈은 거절되거나, 성사돼도 tradeCounts에 들어가지 않는다
+    const after = pOf10(r.state, 'KR');
+    ok((after.tradeCounts ?? {})[us.id] === undefined, 'tradeCounts — 같은 구성 맞바꿈은 미집계', r.message);
+  }
 }
 
 /* 결과 */

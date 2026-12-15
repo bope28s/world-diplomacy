@@ -2,15 +2,16 @@ import type { GameState, Player } from '../types';
 import { goalDefs } from '../data/goals';
 
 /**
- * 세이브 형식 v7.3 — version 11.
- * v6.x(version 8)·v7.0(version 9)·v7.1~7.2(version 10) 세이브는 구조가 같아 필드 기본값만 채워 그대로 이어할 수 있다.
- *  · version 11에서 늘어난 필드: `aidLastRound`(상대별 마지막 원조 라운드 — v7.3 재원조 3R 쿨타임)
- *    기록이 없는 예전 원조는 '이미 주고받은 상대'로 보아 남은 판 동안 다시 허용하지 않는다.
- *  · version 10에서 늘어난 필드: `marketSold`(라운드 매도 한도), `tradeCounts`(상대별 교역 횟수)
+ * 세이브 형식 v8.0 — version 12.
+ * v7.x(version 10·11)·v6.x(version 8)·v7.0(version 9) 세이브는 구조가 같아 필드 기본값만 채워 그대로 이어할 수 있다.
+ *  · version 12에서 늘어난 필드: `branchChoice`(v8.0 Lv.3 전략 분기). 이미 Lv.3 이상인 예전 세이브는
+ *    v7.3까지 매 발전마다 생산 +1을 받았으므로 '경제 성장형(growth)'으로 채운다.
+ *  · version 11: `aidLastRound`(상대별 마지막 원조 라운드 — 재원조 3R 쿨타임)
+ *  · version 10: `marketSold`(라운드 매도 한도), `tradeCounts`(상대별 교역 횟수)
  *  · v7.0 세이브가 아직 임무를 고르기 전(`phase: 'goal'`)이면 후보를 v7.1 4장으로 바꿔 준다.
  * 그보다 오래된 형식은 규칙이 달라 초기화한다(화면에서 '이어하기'가 사라진다).
  */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 export const SAVE_KEY = 'wd.game.v7';
 /** v6.x 시절 키 — 마이그레이션 뒤 지운다 */
@@ -63,6 +64,8 @@ function fillPlayer(p: Player): Player {
     noAllyUntil: p.noAllyUntil ?? 0,
     retaliationChoices: p.retaliationChoices ?? [],
     tradePartners: p.tradePartners ?? [],
+    // v8.0 — 이전 세이브는 발전마다 생산 +1을 받았으므로 Lv.3 이상은 성장형으로 본다
+    branchChoice: p.branchChoice ?? (p.dev >= 3 ? 'growth' : undefined),
     tradeCounts: p.tradeCounts ?? {},
     alliedEver: p.alliedEver ?? [],
     alliancePaidPairs: p.alliancePaidPairs ?? [],

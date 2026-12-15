@@ -18,7 +18,11 @@
     "states:v65": "tsx scripts/v65-states.ts",
     "verify:v65": "node scripts/v65-verify.mjs",
     "live:v65": "node scripts/live-v65.mjs",
-    "sim:v71": "tsx scripts/sim-v71.ts"
+    "sim:v71": "tsx scripts/sim-v71.ts",
+    "sim:v80": "tsx scripts/sim-v80.ts",
+    "states:v80": "tsx scripts/v80-states.ts",
+    "verify:v80": "node scripts/v80-verify.mjs",
+    "online:v80": "node scripts/v80-online.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

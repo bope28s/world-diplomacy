@@ -52,6 +52,22 @@ export const RES_KEYS: ResourceKey[] = RES_ORDER;
 export const RES_ICON: Record<ResourceKey, string> = { money: '💰', food: '🌾', energy: '⚡', tech: '🔬' };
 export const RES_NAME: Record<ResourceKey, string> = { money: '자금', food: '식량', energy: '에너지', tech: '기술' };
 
+/* ───────────── v8.0 확정 상수 (시뮬레이션 Arm 3 `v80-tuned` 값) ───────────── */
+/** 🇰🇷 한국 — 기술을 몇 개 이상 주면 자금 보너스인가 */
+export const KR_TECH_TRADE_MIN_QTY = 2;
+/** 🇰🇷 한국 — 기술 수출 무역 성사 시 자금 */
+export const KR_TECH_TRADE_MONEY = 1;
+/** 🇸🇦 사우디 — 에너지 특별 계약 수주 시 자금 */
+export const SA_ENERGY_CONTRACT_MONEY = 3;
+/** 🇦🇺 호주 — 원조 제공 성사 시 자금 */
+export const AU_AID_MONEY = 3;
+/** 🇩🇪 독일 — 이 발전 레벨부터 라운드 유지비 기술이 줄어든다 */
+export const DE_UPKEEP_TECH_LV = 2;
+/** 🇩🇪 독일 — 라운드 유지비 기술 절감량 */
+export const DE_UPKEEP_TECH_CUT = 1;
+/** Lv.3 분기 B(국제 영향력형) 즉시 추가 별 */
+export const BRANCH_INFLUENCE_STAR = 1;
+
 export function zeroRes(): Resources {
   return { money: 0, food: 0, energy: 0, tech: 0 };
 }
@@ -120,6 +136,16 @@ export function foodNeed(round = 1): number {
   return upkeepForRound(round).food;
 }
 
+/**
+ * 나라별 이번 라운드 유지비 — v8.0 독일 능력: 발전 Lv.2 이상이면 기술 요구가 1 줄어든다.
+ * 그 밖의 나라는 라운드 표(upkeepForRound)와 같다.
+ */
+export function upkeepFor(state: GameState, p: Player, round = state.round): UpkeepCost {
+  const need = upkeepForRound(round);
+  if (p.country === 'DE' && p.dev >= DE_UPKEEP_TECH_LV) need.tech = Math.max(0, need.tech - DE_UPKEEP_TECH_CUT);
+  return need;
+}
+
 export function foodGap(state: GameState, p: Player): number {
   return Math.max(0, upkeepForRound(state.round).food - p.res.food);
 }
@@ -136,7 +162,7 @@ export interface UpkeepGap {
 }
 
 export function upkeepGap(state: GameState, p: Player): UpkeepGap {
-  const need = upkeepForRound(state.round);
+  const need = upkeepFor(state, p);
   const money = Math.max(0, need.money - p.res.money);
   const food = Math.max(0, need.food - p.res.food);
   const energy = Math.max(0, need.energy - p.res.energy);
@@ -158,7 +184,7 @@ export function upkeepAfter(
   p: Player,
   delta: Partial<Resources>,
 ): { ok: boolean; short: ResourceKey[]; need: UpkeepCost; after: Resources } {
-  const need = upkeepForRound(state.round);
+  const need = upkeepFor(state, p);
   const after: Resources = { money: 0, food: 0, energy: 0, tech: 0 };
   for (const k of RES_KEYS) after[k] = Math.max(0, p.res[k] + (delta[k] ?? 0));
   const short = RES_KEYS.filter((k) => after[k] < need[k]);
@@ -177,7 +203,7 @@ export function upkeepPreview(
   value: number;
   nextValue: number;
 } {
-  const need = upkeepForRound(state.round);
+  const need = upkeepFor(state, p);
   const next = upkeepNextRound(state.round, state.maxRounds);
   const prod = state.production[p.id] ?? productionOf(state, p);
   const rows = RES_KEYS.map((key) => ({
@@ -200,6 +226,41 @@ export function economyWorth(r: Resources): number {
   let sum = 0;
   for (const k of RES_KEYS) sum += (r[k] ?? 0) * resourceValueBase(k);
   return sum;
+}
+
+/** 공개상 실시간 현황판 한 줄 — 지금 순위 그대로 판이 끝나면 이 나라가 ⭐+1 */
+export interface LiveAwardRow {
+  key: 'economy' | 'trade' | 'aid';
+  label: string;
+  icon: string;
+  /** 무엇을 세는지 한 줄 */
+  hint: string;
+  /** 참가자별 지표값 */
+  metric: Record<string, number>;
+  /** 1위 지표값 */
+  top: number;
+  /** 지금 1위(동률이면 여러 나라) */
+  ids: string[];
+  tie: boolean;
+}
+
+/**
+ * v8.0 🏅 공개상 실시간 현황 — 종료 정산(finishGame)과 같은 지표·같은 기준(최소 1)을 쓴다.
+ *  · 경제 1위 = 보유 자원 환산 가치 · 무역 1위 = 교역 성사 횟수 · 원조 1위 = 원조 제공 성공 횟수
+ */
+export function liveAwards(state: GameState): LiveAwardRow[] {
+  const spec: { key: 'economy' | 'trade' | 'aid'; label: string; icon: string; hint: string; of: (p: Player) => number }[] = [
+    { key: 'economy', label: '경제 1위', icon: '💠', hint: '보유 자원 환산 가치', of: (p) => economyWorth(p.res) },
+    { key: 'trade', label: '무역 1위', icon: '🤝', hint: '교역 성사 횟수', of: (p) => p.stats.trades },
+    { key: 'aid', label: '원조 1위', icon: '🎁', hint: '원조 제공 성공 횟수', of: (p) => p.aidGiven },
+  ];
+  return spec.map((row) => {
+    const metric: Record<string, number> = {};
+    for (const p of state.players) metric[p.id] = row.of(p);
+    const top = Math.max(...Object.values(metric));
+    const ids = top >= 1 ? state.players.filter((p) => metric[p.id] === top).map((p) => p.id) : [];
+    return { key: row.key, label: row.label, icon: row.icon, hint: row.hint, metric, top, ids, tie: ids.length > 1 };
+  });
 }
 
 export function starRank(state: GameState): Player[] {
@@ -325,17 +386,15 @@ export function devCost(state: GameState, p: Player): DevCost {
   if (p.country === 'CN') money -= 1;
   if (p.support) money = Math.ceil(money * RULES.support.devCost);
   if (state.event?.devCostRate) money = Math.ceil(money * state.event.devCostRate);
-  // DE: 발전에 드는 기술 1이 줄어든다(최소 0)
-  let tech = base.tech;
-  if (p.country === 'DE') tech -= 1;
+  // DE: v8.0부터 발전 기술 할인은 폐지 — 대신 라운드 유지비 기술 −1(upkeepFor)
+  const tech = base.tech;
   return { money: Math.max(1, money), energy: base.energy, tech: Math.max(0, tech) };
 }
 
 export function marketBuyPrice(state: GameState, p: Player, r: ResourceKey): number {
   if (r === 'money') return 1;
   let price = marketBuyBase(r) + (state.event?.buyMod?.[r] ?? 0);
-  // AU: 국제시장 에너지 구매 −1 자금 (⚡5→4)
-  if (p.country === 'AU' && r === 'energy') price -= 1;
+  // AU: v8.0부터 시장 에너지 구매 할인 폐지 — 대신 원조 보너스
   if (p.country === 'US') price -= 1;
   return Math.max(1, Math.round(price));
 }
@@ -343,8 +402,7 @@ export function marketBuyPrice(state: GameState, p: Player, r: ResourceKey): num
 export function marketSellPrice(state: GameState, p: Player, r: ResourceKey): number {
   if (r === 'money') return 1;
   let price = resourceValueBase(r) + (state.event?.sellMod?.[r] ?? 0);
-  if (p.country === 'KR' && r === 'tech') price += 1;
-  if (p.country === 'SA' && r === 'energy') price += 1;
+  // v8.0 — 한국 기술 판매 +1·사우디 에너지 판매 +1 폐지(직접 무역·계약 보너스로 대체)
   if (p.country === 'BR' && r === 'food') price += 1;
   return Math.max(1, Math.round(price));
 }
@@ -786,8 +844,14 @@ export function settleRound(state: GameState): GameState {
       if (p.id === winnerId) {
         addStars(next, p, 'contract', c.reward, `${c.title} 수주`);
         p.stats.contracts += 1;
-        lines.push(`${country(p.country).flag}${country(p.country).short} ${c.title} 수주 ⭐+${c.reward}`);
-        news(next, '🏆', `${country(p.country).flag} ${country(p.country).short}, ${c.title} 수주 ⭐+${c.reward}`, 'good', undefined, 2);
+        // v8.0 사우디 능력 — 에너지 특별 계약 수주 시 추가 자금
+        let saNote = '';
+        if (p.country === 'SA' && c.resource === 'energy') {
+          p.res.money += SA_ENERGY_CONTRACT_MONEY;
+          saNote = ` · 에너지 계약 보너스 💰+${SA_ENERGY_CONTRACT_MONEY}`;
+        }
+        lines.push(`${country(p.country).flag}${country(p.country).short} ${c.title} 수주 ⭐+${c.reward}${saNote}`);
+        news(next, '🏆', `${country(p.country).flag} ${country(p.country).short}, ${c.title} 수주 ⭐+${c.reward}${saNote}`, 'good', undefined, 2);
       } else if (locked > 0) {
         p.res[c.resource] += locked;
       }
@@ -803,8 +867,8 @@ export function settleRound(state: GameState): GameState {
   // 2) 국민 유지비 — v6.4 점진적 4자원 표.
   //    하나라도 부족하면 부족 자원은 0으로 차감되고 이번 라운드 ⭐−1 (부족 항목 수와 무관)
   const upkeep: Record<string, boolean> = {};
-  const need = upkeepForRound(next.round);
   for (const p of next.players) {
+    const need = upkeepFor(next, p);
     const short = RES_KEYS.filter((k) => p.res[k] < need[k]);
     const ok = short.length === 0;
     upkeep[p.id] = ok;
@@ -898,7 +962,8 @@ export function finishGame(state: GameState, reason: 'stars' | 'rounds'): GameSt
           ? next.economyFinal?.[p.id] ?? 0
           : row.key === 'trade'
             ? p.stats.trades
-            : p.aidGiven + p.aidTaken;
+            : /* v8.0 — 원조 1위는 '제공 성공'만 센다 */
+              p.aidGiven;
     }
     const top = Math.max(...Object.values(metric));
     const ids = top >= row.min ? next.players.filter((p) => metric[p.id] === top).map((p) => p.id) : [];
@@ -1105,19 +1170,31 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       const specialty: ResourceKey =
         actor.country === 'ZA' ? action.bonusPick ?? zaBonusPick(actor) : country(actor.country).specialty;
       const qty = country(actor.country).devQty ?? 1;
-      actor.pendingBonus[specialty] = (actor.pendingBonus[specialty] ?? 0) + qty;
 
-      const reward = devStarReward(actor.dev);
+      // v8.0 — Lv.3 도달 시 전략 분기: A 경제 성장형(특화 생산 +1) / B 국제 영향력형(별 +1 추가, 생산 증가 없음)
+      const branch: 'growth' | 'influence' | null =
+        actor.dev === 3 ? (action.branch ?? 'growth') : null;
+      if (branch !== 'influence') actor.pendingBonus[specialty] = (actor.pendingBonus[specialty] ?? 0) + qty;
+      if (branch) actor.branchChoice = branch;
+
+      let reward = devStarReward(actor.dev);
+      if (branch === 'influence') reward += BRANCH_INFLUENCE_STAR;
       addStars(s, actor, 'dev', reward, `국가 발전 Lv.${actor.dev}`);
       log(
         s,
         'dev',
-        `${actor.name} 국가 발전 → Lv.${actor.dev} ⭐+${reward} · 다음 라운드부터 ${RES_NAME[specialty]} 생산 +${qty}`,
+        `${actor.name} 국가 발전 → Lv.${actor.dev} ⭐+${reward}${
+          branch === 'influence'
+            ? ' · 국제 영향력형(별 +1, 생산 +1 없음)'
+            : ` · 다음 라운드부터 ${RES_NAME[specialty]} 생산 +${qty}`
+        }`,
       );
       news(
         s,
         '🏭',
-        `${country(actor.country).flag} ${country(actor.country).short}, 발전 Lv.${actor.dev} ⭐+${reward}`,
+        `${country(actor.country).flag} ${country(actor.country).short}, 발전 Lv.${actor.dev} ⭐+${reward}${
+          branch === 'influence' ? ' · 🌐 영향력형' : ''
+        }`,
         'good',
       );
       return { ok: true, state: s, message: `국가 발전 Lv.${actor.dev} · ⭐+${reward}`, major: true };
@@ -1857,6 +1934,10 @@ function finalizeTrade(
     to.res.money += bonus;
   }
 
+  // v8.0 한국 능력 — 기술을 2개 이상 주는 직접 무역이 성사되면 자금 +1 (받는 쪽이 한국이면 want 기준)
+  if (from.country === 'KR' && (give.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) from.res.money += KR_TECH_TRADE_MONEY;
+  if (to.country === 'KR' && (want.tech ?? 0) >= KR_TECH_TRADE_MIN_QTY) to.res.money += KR_TECH_TRADE_MONEY;
+
   // 신규 교역 상대 — 최초 실질 교환 1회만 양국 ⭐+2
   const fresh: string[] = [];
   if (substantiveTrade(give, want)) {
@@ -1874,7 +1955,8 @@ function finalizeTrade(
   }
 
   // 무역왕 목표 — 실질 교역한 상대를 전부 기억한다(별 보너스 상한과 무관)
-  if (sumPartial(give) > 0 && sumPartial(want) > 0) {
+  // v8.0 — 무의미한 반복 무역으로 다자 협력국을 채우지 못하게 실질 교역만 집계
+  if (substantiveTrade(give, want)) {
     if (!from.tradePartners.includes(to.id)) from.tradePartners.push(to.id);
     if (!to.tradePartners.includes(from.id)) to.tradePartners.push(from.id);
     from.tradeCounts = from.tradeCounts ?? {};
@@ -2040,15 +2122,21 @@ function completeAid(s: GameState, giver: Player, receiver: Player, bundle: Part
   const rel = relationOf(s, giver.id, receiver.id);
   rel.score = Math.min(6, rel.score + 2);
   addStars(s, giver, 'aid', RULES.aid.star, `${country(receiver.country).short} 원조`);
+  // v8.0 호주 능력 — 원조 제공이 성사되면 추가 자금
+  let auNote = '';
+  if (giver.country === 'AU') {
+    giver.res.money += AU_AID_MONEY;
+    auNote = ` · 원조 보너스 💰+${AU_AID_MONEY}`;
+  }
   log(
     s,
     'trade',
-    `🎁 ${giver.name} → ${receiver.name} 원조 ${resToText(bundle)} — ${giver.name} ⭐+${RULES.aid.star}`,
+    `🎁 ${giver.name} → ${receiver.name} 원조 ${resToText(bundle)} — ${giver.name} ⭐+${RULES.aid.star}${auNote}`,
   );
   news(
     s,
     '🎁',
-    `${country(giver.country).flag}${country(giver.country).short} → ${country(receiver.country).flag}${country(receiver.country).short} 원조 완료 · ${country(giver.country).short} ⭐+${RULES.aid.star}`,
+    `${country(giver.country).flag}${country(giver.country).short} → ${country(receiver.country).flag}${country(receiver.country).short} 원조 완료 · ${country(giver.country).short} ⭐+${RULES.aid.star}${auNote}`,
     'good',
   );
   const last = s.news[s.news.length - 1];

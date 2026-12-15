@@ -2,6 +2,9 @@ import type { CountryId, Player, ResourceKey } from '../types';
 import { BALANCE } from './rules';
 import { COUNTRIES } from './countries';
 
+/** v8.0 `균형 발전국` 기준 — 종료 시 4종 자원 각 2개 이상 (엔진·화면 문구 공용) */
+export const BALANCE_DEV_NEED = 2;
+
 /** 특화 자원 — 6.4 산업왕 판정용(v7.0은 특화 조건을 없앴다) */
 const SPECIALTY_OF: Record<CountryId, ResourceKey> = {
   KR: COUNTRIES.KR.specialty,
@@ -312,7 +315,7 @@ export const GOALS_V70: GoalDef[] = [
  * (v7.0까지의 국가별 8종 2장 배정을 없앴다.)
  *  · ⭐1 평화주의자   : 배신 없이 최종 동맹 2개국
  *  · ⭐2 다자 협력국 : 모든 상대국(3개국)과 각 3회 이상 교역 + 원조 제공 1회 이상
- *  · ⭐2 균형 발전국 : 발전 Lv.4 이상 + 종료 시 4종 자원 모두 3개 이상 보유
+ *  · ⭐2 균형 발전국 : 발전 Lv.4 이상 + 종료 시 4종 자원 모두 2개 이상 보유(v8.0)
  *  · ⭐3 산업 강국    : 발전 Lv.5 + 특별 계약 1회 이상 수주 + 종료 시 특화 자원 8개 이상
  */
 export const GOALS_V71: GoalDef[] = [
@@ -354,17 +357,18 @@ export const GOALS_V71: GoalDef[] = [
   {
     id: 'balanceDev',
     label: '균형 발전국',
-    hint: '발전 Lv.4 이상 + 종료 시 4종 자원 모두 3개 이상 보유',
+    hint: '발전 Lv.4 이상 + 종료 시 4종 자원 모두 2개 이상 보유',
     bonus: 2,
     exclude: [],
-    done: (p) => p.dev >= 4 && [p.res.money, p.res.food, p.res.energy, p.res.tech].every((v) => v >= 3),
+    done: (p) => p.dev >= 4 && [p.res.money, p.res.food, p.res.energy, p.res.tech].every((v) => v >= BALANCE_DEV_NEED),
     progress: (p) => {
-      const got = [p.res.money, p.res.food, p.res.energy, p.res.tech].filter((v) => v >= 3).length;
+      const need = BALANCE_DEV_NEED;
+      const got = [p.res.money, p.res.food, p.res.energy, p.res.tech].filter((v) => v >= need).length;
       const lv = p.dev >= 4 ? 1 : 0;
       return {
         now: lv + got,
         need: 5,
-        text: `발전 Lv.${p.dev}/4 · 자원 3개 이상 ${got}/4종`,
+        text: `발전 Lv.${p.dev}/4 · 자원 ${need}개 이상 ${got}/4종`,
         done: p.dev >= 4 && got === 4,
       };
     },

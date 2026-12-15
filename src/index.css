@@ -7783,3 +7783,182 @@ button {
   opacity: 0.55;
   cursor: default;
 }
+
+/* ═══════════════ v8.0 — Lv.3 전략 분기 · 공개상 현황 · 건물 단계 ═══════════════ */
+
+/* 지도 위 건물 — 화면이 좁으면 함께 줄여 국기·국가명·별 배지를 가리지 않는다 */
+.building svg {
+  display: block;
+}
+@media (max-width: 560px) {
+  .building svg {
+    transform: scale(0.95);
+    transform-origin: bottom center;
+  }
+}
+@media (max-width: 420px) {
+  .building svg {
+    transform: scale(0.76);
+    transform-origin: bottom center;
+  }
+}
+@media (max-width: 350px) {
+  .building svg {
+    transform: scale(0.76);
+    transform-origin: bottom center;
+  }
+}
+
+/* Lv.3 전략 분기 — 카드 두 장, 한 번 고르면 되돌릴 수 없다 */
+.branch-pick {
+  display: grid;
+  gap: 6px;
+  margin: 9px 0 3px;
+}
+.branch-lead {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #8a5a12;
+  letter-spacing: -0.01em;
+}
+.branch-card {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: 9px;
+  align-items: center;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1.5px solid #e3d9c6;
+  background: #fffdf7;
+  box-shadow: 0 1px 3px rgba(70, 60, 40, 0.06);
+}
+.branch-card .bp-ico {
+  grid-row: span 3;
+  font-size: 19px;
+  line-height: 1;
+  text-align: center;
+}
+.branch-card b {
+  font-size: 12.5px;
+  color: #2d3542;
+}
+.branch-card em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4f6a53;
+}
+.branch-card i {
+  font-style: normal;
+  font-size: 9.5px;
+  color: #8a8474;
+}
+.branch-card.is-on {
+  border-color: var(--gold-2);
+  background: #fff8e4;
+  box-shadow: 0 0 0 2px rgba(220, 169, 78, 0.28), 0 2px 8px rgba(120, 90, 30, 0.12);
+}
+.branch-card.is-on b {
+  color: #6a4610;
+}
+
+/* 지도 아래 범례의 🏅 공개상 버튼 */
+.bd-legend .lg-awards {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 215, 122, 0.16);
+  border: 1px solid rgba(255, 215, 122, 0.46);
+  color: #ffe09a;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1.5;
+}
+.bd-legend .lg-awards:hover {
+  background: rgba(255, 215, 122, 0.26);
+}
+
+/* 🏅 공개상 실시간 현황 */
+.awlive {
+  display: grid;
+  gap: 8px;
+  margin: 2px 0 8px;
+}
+.awcard {
+  border: 1px solid #e7dfd1;
+  border-radius: 12px;
+  padding: 8px 10px 6px;
+  background: #fffefb;
+}
+.awhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+.awhead b {
+  font-size: 12.5px;
+  color: #2d3542;
+}
+.awhead em {
+  font-style: normal;
+  font-size: 9.5px;
+  color: #8b8577;
+}
+.awrow {
+  display: grid;
+  grid-template-columns: 17px 44px 1fr 28px auto;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  font-size: 11px;
+  color: #4c5561;
+}
+.awrow b {
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.awbar {
+  height: 6px;
+  border-radius: 999px;
+  background: #eee9df;
+  overflow: hidden;
+}
+.awbar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #c9d3dd;
+}
+.awrow em {
+  font-style: normal;
+  text-align: right;
+  font-weight: 900;
+  color: #5a6572;
+}
+.awrow.is-lead .awbar i {
+  background: linear-gradient(90deg, #f0c96b, #dca94e);
+}
+.awrow.is-lead b {
+  color: #7a5518;
+}
+.awrow.is-me {
+  background: #f2f7ff;
+  border-radius: 6px;
+}
+.awstar {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 900;
+  color: #8a5a12;
+  background: #fff3d9;
+  border-radius: 999px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}

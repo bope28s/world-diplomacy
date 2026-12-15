@@ -665,10 +665,9 @@ export function TradeSheet({
 
 /* ───────────── 🎁 원조 ───────────── */
 
-/** 원조 기본 묶음 — 기준(가치 7)을 넘는 가장 작은 구성 */
+/** 원조 기본 묶음 — 기준(환산 가치 7)을 넘는 가장 작은 구성 */
 function aidBundleFor(k: ResourceKey): Resources {
-  const qty = Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))));
-  return { ...zero(), [k]: qty };
+  return { ...zero(), [k]: Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k)))) };
 }
 
 export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
@@ -707,7 +706,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const partnerMaxed = target ? target.aidGiven >= RULES.aid.maxGive : false;
   const pickOne = (k: ResourceKey) => {
     sfx.tap();
-    const q = Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))));
+    const q = Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))));
     // 빠른 선택은 그 자원만 기본 수량으로 채운다 — 다른 자원에 담아 둔 수량은 그대로 둔다(v7.0)
     setBundle((prev) => ({ ...prev, [k]: Math.min(q, capFor(k)) }));
   };
@@ -725,7 +724,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             : mode === 'request' && partnerMaxed
               ? `${country(target!.country).short}이(가) 이미 원조 제공 한도를 다 썼습니다.`
               : !eligible
-                ? `가치 ${RULES.aid.minValue} 이상·${RULES.aid.minQty}개 이상이어야 합니다 (지금 가치 ${worth}).`
+                ? `환산 가치 ${RULES.aid.minValue} 이상이어야 합니다 (지금 가치 ${worth}).`
                 : ORDER.some((k) => bundle[k] > capFor(k))
                   ? '보유한 것보다 많이 담았습니다.'
                   : '';
@@ -828,11 +827,11 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             key={k}
             type="button"
             className={`aid-chip ${bundle[k] > 0 ? 'is-on' : ''}`}
-            disabled={capFor(k) < RULES.aid.minQty}
+            disabled={capFor(k) < Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k)))}
             onClick={() => pickOne(k)}
-            aria-label={`${RESOURCE_LABEL[k].name} 원조 기본값`}
+            aria-label={`${RESOURCE_LABEL[k].name} 원조 추천 수량`}
           >
-            {RESOURCE_LABEL[k].icon} {Math.max(RULES.aid.minQty, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))))}
+            {RESOURCE_LABEL[k].icon} {Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))))}
           </button>
         ))}
       </div>
@@ -881,7 +880,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       </div>
 
       <p className="tiny-note">
-        {qty}개 · 가치 {worth} — <b>합계 {RULES.aid.minValue} 이상·{RULES.aid.minQty}개 이상</b> (🌾4 · ⚡3 · 🔬3 · 💰7). 여러 자원을 섞어도 됩니다.
+        {qty}개 · 가치 {worth} — <b>환산 가치 {RULES.aid.minValue} 이상</b>이면 됩니다(🌾4 · ⚡3 · 🔬3 · 💰7). 여러 자원을 섞어도 됩니다.
       </p>
       <UpkeepAfter
         game={game}
@@ -920,8 +919,12 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const canPay = me.res.money >= cost.money && me.res.energy >= cost.energy && me.res.tech >= cost.tech;
   const def = country(me.country);
   const [pick, setPick] = useState<'energy' | 'tech'>(zaBonusPick(me));
+  /** v8.0 Lv.3 전략 분기 — 다음 발전이 Lv.3이면 A/B를 고른다(기본 A) */
+  const [branch, setBranch] = useState<'growth' | 'influence'>('growth');
+  const atBranch = !maxed && me.dev + 1 === 3;
   const specialty: ResourceKey = me.country === 'ZA' ? pick : def.specialty;
   const qty = def.devQty ?? 1;
+  const starGain = devStarReward(me.dev + 1) + (atBranch && branch === 'influence' ? 1 : 0);
   return (
     <Modal onClose={onClose} title="국가 발전">
       <span className="eyebrow">Development</span>
@@ -933,10 +936,14 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
           <>
             이미 최고 단계입니다. 발전 별 합계는 최대 <b>⭐{RULES.dev.maxStars}</b>(Lv.5 +{devStarReward(5)})로 끝납니다.
           </>
+        ) : atBranch ? (
+          <>
+            이번 발전은 <b>Lv.3</b> — 별과 함께 <b>전략 분기</b>를 고릅니다. 성공 여부와 무관하게 <b>1턴</b>을 씁니다.
+          </>
         ) : (
           <>
-            발전 1회 = <b>즉시 ⭐+{devStarReward(me.dev + 1)}</b> + 다음 라운드부터 특화 생산 증가. 성공 여부와 무관하게{' '}
-            <b>1턴</b>을 씁니다. 단계별 즉시 별은 Lv.2 +1 · Lv.3 +1 · Lv.4 +2 · Lv.5 +2(합계 최대 ⭐{RULES.dev.maxStars}).
+            <b>즉시 ⭐+{devStarReward(me.dev + 1)}</b> + 다음 라운드부터 특화 생산 증가, 턴 <b>1회</b> 소모.
+            단계별 별은 Lv.2 +1 · Lv.3 +1 · Lv.4 +2 · Lv.5 +2(최대 ⭐{RULES.dev.maxStars}).
           </>
         )}
       </p>
@@ -956,14 +963,51 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
               </b>
               <em className={canPay ? 'ok' : 'bad'}>{canPay ? '지불 가능' : '자원 부족'}</em>
             </div>
-            <div className="dev-reward">
-              <span>보상</span>
-              <b>⭐ +{devStarReward(me.dev + 1)}</b>
-              <span>
-                다음 라운드부터 {RESOURCE_LABEL[specialty].icon} 생산 +{qty}
-              </span>
-            </div>
-            {me.country === 'ZA' && (
+            {!atBranch && (
+              <div className="dev-reward">
+                <span>보상</span>
+                <b>⭐ +{starGain}</b>
+                <span>다음 라운드부터 {RESOURCE_LABEL[specialty].icon} 생산 +{qty}</span>
+              </div>
+            )}
+            {atBranch && (
+              <div className="branch-pick" role="radiogroup" aria-label="Lv.3 전략 분기 선택">
+                <p className="branch-lead">Lv.3 전략 분기 — 한 번만 고를 수 있습니다</p>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={branch === 'growth'}
+                  className={`branch-card ${branch === 'growth' ? 'is-on' : ''}`}
+                  onClick={() => {
+                    sfx.tap();
+                    setBranch('growth');
+                  }}
+                >
+                  <span className="bp-ico">🏗</span>
+                  <b>경제 성장형</b>
+                  <em>
+                    ⭐+{devStarReward(3)} · 다음 라운드부터 {RESOURCE_LABEL[specialty].icon} 생산 +{qty}
+                  </em>
+                  <i>{Math.max(0, RULES.maxRounds - game.round + 1)}라운드 남음 — 길게 볼수록 유리</i>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={branch === 'influence'}
+                  className={`branch-card ${branch === 'influence' ? 'is-on' : ''}`}
+                  onClick={() => {
+                    sfx.tap();
+                    setBranch('influence');
+                  }}
+                >
+                  <span className="bp-ico">🌐</span>
+                  <b>국제 영향력형</b>
+                  <em>⭐+{devStarReward(3) + 1} · 생산 증가 없음</em>
+                  <i>막판·추격일 때 — 즉시 별 1개</i>
+                </button>
+              </div>
+            )}
+            {me.country === 'ZA' && !atBranch && (
               <div className="seg">
                 <button type="button" className={pick === 'energy' ? 'on' : ''} onClick={() => setPick('energy')}>
                   ⚡ 에너지 +1
@@ -973,9 +1017,11 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                 </button>
               </div>
             )}
-            <p className="tiny-note">
-              {def.ability} — {def.abilityDetail}
-            </p>
+            {!atBranch && (
+              <p className="tiny-note">
+                {def.ability} — {def.abilityDetail}
+              </p>
+            )}
           </>
         )}
         {maxed && <p className="hint-line">이미 최고 단계입니다. 이제 무역·입찰·동맹으로 별을 쌓으세요.</p>}
@@ -997,9 +1043,15 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
           type="button"
           className="btn btn-primary"
           disabled={!myTurn || maxed || !canPay}
-          onClick={() => onAction({ type: 'dev', bonusPick: me.country === 'ZA' ? pick : undefined })}
+          onClick={() =>
+            onAction({
+              type: 'dev',
+              bonusPick: me.country === 'ZA' && !atBranch ? pick : undefined,
+              branch: atBranch ? branch : undefined,
+            })
+          }
         >
-          발전하기 (턴 소모)
+          {atBranch ? `${branch === 'growth' ? '경제 성장형' : '국제 영향력형'}으로 발전 (턴 소모)` : '발전하기 (턴 소모)'}
         </button>
       </div>
     </Modal>
@@ -1163,10 +1215,9 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
         <div>
           <h3>🌐 외교 — 동맹 · 배신</h3>
           <p>
-            동맹은 최대 {RULES.alliance.max}개국, 배신·해제 전까지 영구. 첫 동맹은 체결 즉시 서로 특화 +
-            {RULES.alliance.productionBonus}(자금 특화 +{RULES.alliance.moneyBonus})·매 라운드 같은 값. 두 번째 동맹도 매 라운드
-            생산 보상은 같고 체결 즉시만 절반(자금 {RULES.alliance.secondImmediate.money}/나머지 {RULES.alliance.secondImmediate.other})입니다.
-            체결 즉시 보상은 같은 나라와 최초 1회, 첫 동맹은 양국 ⭐+{RULES.alliance.firstStar}.
+            동맹은 최대 {RULES.alliance.max}개국, 배신·해제 전까지 영구. 체결 즉시·매 라운드 서로 특화 +
+            {RULES.alliance.productionBonus}(자금 특화 +{RULES.alliance.moneyBonus}). <b>1·2번째 동맹이 같은 값</b>이고,
+            체결 즉시 보상은 같은 나라와 최초 1회. 첫 동맹은 양국 ⭐+{RULES.alliance.firstStar}.
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -1219,7 +1270,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               <div key={`slot-${i}`} className="ally-slot is-empty">
                 <span className="as-badge">{i + 1}</span>
                 <b>빈 동맹 자리</b>
-                <em>{i === 0 ? `특화 +${RULES.alliance.productionBonus} (자금 +${RULES.alliance.moneyBonus})` : `체결 즉시 절반 · 매 라운드 +${RULES.alliance.secondPerRound}`}</em>
+                <em>{`특화 +${RULES.alliance.productionBonus} · 자금 특화 +${RULES.alliance.moneyBonus}`}</em>
               </div>
             );
           }

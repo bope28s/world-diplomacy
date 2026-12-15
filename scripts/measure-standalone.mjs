@@ -74,7 +74,7 @@ const MIN_BOTTOM = Number(process.env.MIN_BOTTOM ?? 40);
 fs.mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({
-  executablePath: '/workspace/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell',
+  executablePath: process.env.CHROME_PATH ?? '/workspace/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell',
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
 });
 

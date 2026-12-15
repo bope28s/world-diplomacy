@@ -8,7 +8,7 @@ const OUT = 'screens/live';
 const errors = [];
 
 const b = await chromium.launch({
-  executablePath: '/workspace/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell',
+  executablePath: process.env.CHROME_PATH ?? '/workspace/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell',
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
 });
 const make = async () => {

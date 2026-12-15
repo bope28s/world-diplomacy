@@ -133,6 +133,8 @@ export interface Player {
   tradedThisRound: string[];
   /** 직전 턴에 한 주요 행동 — 국가 카드에 '직전 🏭 발전'처럼 표시 */
   lastAction?: string;
+  /** v8.0 Lv.3 전략 분기 선택 — growth(생산 +1) / influence(별 +1) */
+  branchChoice?: 'growth' | 'influence';
   /** 같은 조건 재제안 금지용 */
   rejectedOffers: { key: string; round: number }[];
   foodShort?: boolean;
@@ -345,7 +347,7 @@ export type Phase = 'goal' | 'play' | 'finished';
 
 export type Action =
   | { type: 'setGoal'; goal: string }
-  | { type: 'dev'; bonusPick?: 'energy' | 'tech' }
+  | { type: 'dev'; bonusPick?: 'energy' | 'tech'; branch?: 'growth' | 'influence' }
   | { type: 'tradeOffer'; target: string; give: Partial<Resources>; want: Partial<Resources> }
   | { type: 'market'; buys: Partial<Resources>; sells: Partial<Resources> }
   | { type: 'bid'; qty: number }

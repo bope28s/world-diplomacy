@@ -11,11 +11,11 @@ import {
   marketLimitFor,
   resourceValueBase,
   sellLeftFor,
-  upkeepForRound,
   upkeepNextRound,
 } from '../data/rules';
 import { country } from '../data/countries';
 import {
+  BRANCH_INFLUENCE_STAR,
   alliesOf,
   bidOpen,
   canPay,
@@ -32,6 +32,7 @@ import {
   starRank,
   sumPartial,
   tradeDemand,
+  upkeepFor,
   upkeepGap,
   valueOfRes,
   zaBonusPick,
@@ -47,11 +48,15 @@ interface Weights {
   aid: number;
 }
 
+/**
+ * v8.0 AI 성향 가중치 — 성향 차이를 행동 선택에서 더 분명히 한다.
+ * 경제=시장·무역 / 발전=발전 / 경쟁=배신·계약 / 외교=동맹·원조.
+ */
 const STYLE_W: Record<Strategy, Weights> = {
-  economy: { dev: 1.0, trade: 1.35, contract: 1.0, alliance: 1.0, betray: 0.7, market: 1.15, aid: 1.05 },
-  grow: { dev: 1.4, trade: 1.32, contract: 1.25, alliance: 1.0, betray: 0.8, market: 1.05, aid: 0.9 },
-  rival: { dev: 0.9, trade: 0.85, contract: 1.12, alliance: 0.85, betray: 1.15, market: 1.0, aid: 0.85 },
-  diplomacy: { dev: 1.0, trade: 1.05, contract: 0.92, alliance: 1.0, betray: 0.28, market: 0.9, aid: 1.2 },
+  economy: { dev: 0.95, trade: 1.5, contract: 1.0, alliance: 1.0, betray: 0.6, market: 1.3, aid: 1.0 },
+  grow: { dev: 1.55, trade: 1.25, contract: 1.3, alliance: 0.95, betray: 0.8, market: 1.0, aid: 0.85 },
+  rival: { dev: 0.85, trade: 0.78, contract: 1.15, alliance: 0.8, betray: 1.35, market: 0.95, aid: 0.75 },
+  diplomacy: { dev: 0.95, trade: 1.0, contract: 0.85, alliance: 1.2, betray: 0.15, market: 0.85, aid: 1.4 },
   balance: { dev: 1.08, trade: 1.08, contract: 1.08, alliance: 1.02, betray: 0.7, market: 1.02, aid: 1.02 },
 };
 
@@ -73,7 +78,7 @@ function chance(state: GameState, key: string, p: number): boolean {
  * 유지비 부족으로 별을 잃지 않도록 자금·식량·기술·에너지를 각각 남긴다.
  */
 function reserveOf(state: GameState, p: Player, k: ResourceKey): number {
-  const up = upkeepForRound(state.round);
+  const up = upkeepFor(state, p);
   const next = upkeepNextRound(state.round, state.maxRounds);
   const keep = Math.max(up[k], next ? next[k] : up[k]);
   if (k === 'money') return Math.max(keep + 1, p.dev < RULES.dev.max ? devCost(state, p).money : 6);
@@ -104,7 +109,7 @@ function spareWorth(state: GameState, p: Player): number {
 
 /** 이번·다음 유지비와 발전 비용을 합친 자금 수요 — 예상 생산량을 빼고 남은 부족분 */
 function moneyShortfall(state: GameState, ai: Player): number {
-  const up = upkeepForRound(state.round);
+  const up = upkeepFor(state, ai);
   const next = upkeepNextRound(state.round, state.maxRounds);
   const dev = ai.dev < RULES.dev.max ? devCost(state, ai).money : 0;
   const prod = (state.production[ai.id]?.money ?? country(ai.country).produce.money) + (ai.pendingBonus.money ?? 0);
@@ -137,7 +142,7 @@ function sellPlan(state: GameState, ai: Player, needMoney: number): Partial<Reso
  *  그 밖의 잉여는 경제력 가치로 환산한다(가치 10 ≈ ⭐1).
  */
 export function bundleBenefit(state: GameState, p: Player, bundle: Partial<Resources>): number {
-  const up = upkeepForRound(state.round);
+  const up = upkeepFor(state, p);
   let benefit = 0;
   const gaps = RES_ORDER.map((k) => Math.max(0, up[k] - p.res[k]));
   const gapTotal = gaps.reduce((s, v) => s + v, 0);
@@ -163,7 +168,7 @@ export function bundleBenefit(state: GameState, p: Player, bundle: Partial<Resou
 
 /** 남을 도울 때 내가 잃는 별 환산 — 유지비·발전 재료를 깨면 크다 */
 function grantCost(state: GameState, p: Player, bundle: Partial<Resources>): number {
-  const up = upkeepForRound(state.round);
+  const up = upkeepFor(state, p);
   const after = { ...p.res };
   for (const k of RES_ORDER) after[k] -= bundle[k] ?? 0;
   let cost = 0;
@@ -180,7 +185,7 @@ function grantCost(state: GameState, p: Player, bundle: Partial<Resources>): num
 
 /** 이 나라가 지금 아쉬워하는 자원 — 이번·다음 유지비 · 발전 비용 · 입찰 재료 */
 function needsOf(state: GameState, p: Player): { key: ResourceKey; gap: number; weight: number }[] {
-  const up = upkeepForRound(state.round);
+  const up = upkeepFor(state, p);
   const next = upkeepNextRound(state.round, state.maxRounds);
   const cost = p.dev < RULES.dev.max ? devCost(state, p) : null;
   const rows = RES_ORDER.map((k) => {
@@ -341,7 +346,7 @@ function likelyAccepted(
   const inValue = valueOfRes(state, other, give);
   const outValue = valueOfRes(state, other, want);
   if (outValue <= 0) return false;
-  const up = upkeepForRound(state.round);
+  const up = upkeepFor(state, other);
   if (other.res.food - (want.food ?? 0) < up.food && !(give.food ?? 0)) return false;
   if (up.money > 0 && other.res.money - (want.money ?? 0) < up.money && !(give.money ?? 0)) return false;
   const rel = relationOf(state, other.id, ai.id).score;
@@ -399,7 +404,7 @@ function bidQty(state: GameState, ai: Player, risk = false): number {
   const c = state.contract;
   const stock = ai.res[c.resource];
   if (stock < c.minBid) return 0;
-  const hardReserve = c.resource === 'food' ? upkeepForRound(state.round).food : 0;
+  const hardReserve = c.resource === 'food' ? upkeepFor(state, ai).food : 0;
   if (stock - hardReserve < c.minBid) {
     // v7.0: 유지비 별 1개를 잃더라도 계약 ⭐3이 더 크면 최소 입찰은 한다(자원은 남아 있어야 함)
     if (risk && stock >= c.minBid) return c.minBid;
@@ -407,9 +412,9 @@ function bidQty(state: GameState, ai: Player, risk = false): number {
   }
   const reserve =
     c.resource === 'food'
-      ? upkeepForRound(state.round).food + 1
+      ? upkeepFor(state, ai).food + 1
       : c.resource === 'money'
-        ? (ai.dev < RULES.dev.max ? devCost(state, ai).money : 4) + upkeepForRound(state.round).money
+        ? (ai.dev < RULES.dev.max ? devCost(state, ai).money : 4) + upkeepFor(state, ai).money
         : 1;
   const spare = Math.max(0, stock - reserve);
   const aggressive = ai.style === 'rival' ? 0.5 : ai.style === 'grow' ? 0.42 : ai.style === 'economy' ? 0.35 : 0.4;
@@ -447,6 +452,22 @@ function allyCandidateScore(state: GameState, ai: Player, candidate: Player, slo
   // 선두가 이미 2개 동맹으로 뭉쳤다면 나머지와 손잡아 균형을 만든다
   if ((leader?.allyIds ?? []).length >= 2 && candidate.id !== leader?.id) score += 0.3;
   return score;
+}
+
+/**
+ * v8.0 — 발전 Lv.3 분기 선택.
+ *  · A 경제 성장형: 다음 라운드부터 특화 생산 +1 (라운드가 남을수록 값지다)
+ *  · B 국제 영향력형: 즉시 별 +1 (막판·선두 추격일수록 값지다)
+ */
+export function aiDevBranch(state: GameState, ai: Player): 'growth' | 'influence' {
+  const left = Math.max(1, state.maxRounds - state.round + 1);
+  const leader = starRank(state)[0];
+  const behind = ai.stars + 1 <= (leader?.stars ?? 0);
+  // 생산 +1의 잔여 가치 — 남은 라운드만큼 특화 생산이 늘고, 매도가 3(기술·에너지)·2(식량) 기준 대략 0.2별/라운드
+  const prodValue = Math.min(left, 6) * 0.2;
+  const starValue = BRANCH_INFLUENCE_STAR * (behind ? 1.15 : 1.0) + (state.round >= 8 ? 0.15 : 0);
+  const styleBias = ai.style === 'grow' || ai.style === 'economy' ? 0.15 : ai.style === 'rival' ? -0.1 : 0;
+  return starValue > prodValue + styleBias ? 'influence' : 'growth';
 }
 
 /**
@@ -607,7 +628,11 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       if (risky) score -= 1.15;
       cands.push({
         score,
-        action: { type: 'dev', bonusPick: ai.country === 'ZA' ? zaBonusPick(ai) : undefined },
+        action: {
+          type: 'dev',
+          bonusPick: ai.country === 'ZA' ? zaBonusPick(ai) : undefined,
+          branch: ai.dev === 2 ? aiDevBranch(state, ai) : undefined,
+        },
       });
     } else if (ai.res.money >= cost.money + up.money) {
       const score = (2.3 + reward * 0.3 + Math.min(3, leftRounds) * 0.1) * style.dev - (gap > 0 ? 2.2 : 0);
@@ -626,7 +651,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       const second = ranks[1]?.stars ?? 0;
       const runaway = ai.stars - second >= 3 ? 0.85 : 1;
       // 유지비를 깨고 입찰하는 경우 별 1개 손실을 감안해도 계약 ⭐3이 크다
-      const risky = c.resource !== 'money' && ai.res[c.resource] - qty < upkeepForRound(state.round)[c.resource];
+      const risky = c.resource !== 'money' && ai.res[c.resource] - qty < upkeepFor(state, ai)[c.resource];
       const score = (4.9 + c.reward * 0.25) * style.contract * runaway - (gap > 0 ? 1.4 : 0) - (risky ? 1.05 : 0);
       cands.push({ score, action: { type: 'bid', qty } });
     }
@@ -857,7 +882,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       state.round >= 3 &&
       state.round < state.maxRounds &&
       (ahead || behind || hungry) &&
-      chance(state, `betray-${ai.id}-${state.round}`, 0.45)
+      chance(state, `betray-${ai.id}-${state.round}`, betrayRate(ai.style))
     ) {
       cands.push({
         score: (2.5 + best.value * 0.065 - penalty * 1.3) * style.betray,
@@ -894,6 +919,11 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
   if (!bestCand || bestCand.score < 1.4) return null;
   return bestCand.action;}
 
+/** v8.0 — 배신 성향 확률 (경쟁형은 쉽게, 외교형은 거의 안 한다) */
+function betrayRate(style: Strategy): number {
+  return style === 'rival' ? 0.58 : style === 'diplomacy' ? 0.16 : style === 'economy' ? 0.34 : 0.4;
+}
+
 function wasRejected(
   state: GameState,
   ai: Player,
@@ -926,10 +956,10 @@ export function aiTradeVerdict(
   const rel = relationOf(state, ai.id, proposer.id);
   const leader = starRank(state)[0];
   const thresholdByStyle: Record<Strategy, number> = {
-    economy: 1.02,
-    grow: 1.06,
-    rival: 1.12,
-    diplomacy: 0.95,
+    economy: 0.97,
+    grow: 1.1,
+    rival: 1.22,
+    diplomacy: 0.88,
     balance: 1.06,
   };
   let threshold = thresholdByStyle[ai.style] ?? 1;
@@ -952,7 +982,7 @@ export function aiTradeVerdict(
   }
 
   // 굶게 되는 거래는 거절
-  const upNeed = upkeepForRound(state.round);
+  const upNeed = upkeepFor(state, ai);
   const foodAfter = ai.res.food - (want.food ?? 0);
   if (foodAfter < upNeed.food && (give.food ?? 0) === 0) {
     return { verdict: 'reject', reason: '식량을 내주면 유지비를 못 냅니다.' };
@@ -1007,8 +1037,9 @@ export function aiAllianceVerdict(state: GameState, ai: Player, proposer: Player
   if (proposer.id === leader?.id && gap >= 3 && (ai.style === 'rival' || ai.style === 'balance')) {
     return { ok: false, reason: '선두와는 손잡지 않습니다.' };
   }
-  // 외교형은 거의 수락, 나머지는 대체로 수락
-  const p = ai.style === 'diplomacy' ? 0.94 : ai.style === 'rival' ? 0.6 : 0.78;
+  // 외교형은 거의 수락, 경쟁형은 까다롭다 — v8.0은 성향 차이를 더 크게
+  const p =
+    ai.style === 'diplomacy' ? 0.97 : ai.style === 'rival' ? 0.45 : ai.style === 'economy' ? 0.7 : ai.style === 'grow' ? 0.78 : 0.75;
   return chance(state, `ally-${ai.id}-${proposer.id}`, p)
     ? { ok: true, reason: '' }
     : { ok: false, reason: '지금은 동맹할 때가 아닙니다.' };
@@ -1054,6 +1085,9 @@ export function aiAidVerdict(
       const mine = bundleBenefit(state, ai, bundle);
       const theirGain = RULES.aid.star;
       if (mine >= theirGain) return { ok: true, reason: '' };
+      // v8.0 — 원조를 받는 태도도 성향을 탄다(외교형은 쉽게 받고, 경쟁형은 까다롭다)
+      const acceptAt = ai.style === 'diplomacy' ? 0.3 : ai.style === 'rival' ? 0.75 : ai.style === 'economy' ? 0.6 : 0.5;
+      if (mine >= theirGain * acceptAt) return { ok: true, reason: '' };
       // 막판에 선두를 도우면 순위가 굳는다 — 이익이 확실히 클 때만
       if (state.round >= state.maxRounds - 1 && other.id === leader?.id && mine < theirGain + 0.8) {
         return { ok: false, reason: '막판 선두를 도울 수는 없습니다.' };
@@ -1064,7 +1098,9 @@ export function aiAidVerdict(
     // request — 내가 준다. 내 유지비·발전을 깨지 않으면 받아 준다
     if (ai.aidGiven >= RULES.aid.maxGive) return { ok: false, reason: `원조 제공은 게임당 ${RULES.aid.maxGive}회까지입니다.` };
     const cost = grantCost(state, ai, want);
-    if (cost >= 1.1) return { ok: false, reason: '내 유지비·발전 재료가 부족해집니다.' };
+    const giveTolerance =
+      ai.style === 'diplomacy' ? 1.5 : ai.style === 'rival' ? 0.7 : ai.style === 'economy' ? 1.0 : ai.style === 'grow' ? 1.0 : 1.1;
+    if (cost >= giveTolerance) return { ok: false, reason: '내 유지비·발전 재료가 부족해집니다.' };
     if (state.round >= state.maxRounds - 1 && other.stars >= ai.stars) {
       return { ok: false, reason: '막판에 경쟁자를 도울 수는 없습니다.' };
     }
@@ -1076,7 +1112,7 @@ export function aiAidVerdict(
     if (other.id === leader?.id && gap >= 1) {
       return { ok: false, reason: '선두를 더 강하게 만들 수는 없습니다.' };
     }
-    const foodNeed = Math.max(0, upkeepForRound(state.round).food - ai.res.food);
+    const foodNeed = Math.max(0, upkeepFor(state, ai).food - ai.res.food);
     const urgentFood = (bundle.food ?? 0) >= Math.max(2, foodNeed) && foodNeed > 0;
     const devNeed = ai.dev < RULES.dev.max ? devCost(state, ai) : null;
     const urgentDev =
