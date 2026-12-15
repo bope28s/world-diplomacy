@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
-import type { GameState, Player, ResourceKey } from '../types';
+import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
 import CountryFlag from './CountryFlag';
-import ResourceIcon from './ResourceIcon';
+import ResourceIcon, { UIIcon } from './ResourceIcon';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
 import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
+import { BUILDING_H, buildingAsset } from '../lib/buildings';
+
+export { BUILDING_H, buildingStage, buildingAsset } from '../lib/buildings';
 
 export const MAP_BG_W = 1600;
 export const MAP_BG_H = 667;
@@ -71,32 +74,20 @@ function curve(a: [number, number], b: [number, number], bend: number, shift = 0
 }
 
 /**
- * 지도 위 특화 산업 건물 — 3D 아이소메트릭 미니어처 이미지(v8.2, 크기 v8.3).
- * 나라 특화 자원마다 다른 모델(금융가·농장·발전소·연구소)이고, 발전 단계에 따라
- * 초기(농가·지점)·중기(사일로·발전 설비)·완성(캠퍼스·스카이라인) 세 가지 모델로 자란다.
- * 같은 모델 안에서도 높이가 Lv.1 25px → Lv.5 38px로 커지고(17→27px의 약 1.4~1.5배), Lv.5에는 금빛 빛무리를 준다.
+ * 지도 위 3D 아이소메트릭 미니어처 건물(v8.2, 크기 v8.3, 나라별 24장 v9.3).
+ * v9.3부터 같은 특화라도 나라마다 다른 모델을 쓴다 — 한국은 반도체 팹 → 첨단 타워,
+ * 브라질은 농가 → 바이오 돔처럼 그 나라의 산업이 자라는 모습이다.
+ * 같은 나라 안에서도 높이가 Lv.1 25px → Lv.5 38px로 커지고(Lv.5에는 금빛 빛무리),
  * 360px 폭에서도 국기·국가명·별 배지와 겹치지 않게 지도 마커 위쪽에만 그린다(CSS의 translate).
  * 위쪽 경계(독일 27.2% 지점)에 닿지 않도록 모바일 지도 높이를 함께 올렸다(index.css의 `.bd-map` 높이 규칙).
  */
-export const BUILDING_H = [25, 29, 32, 35, 38];
 
-/** 발전 Lv.(1~5) → 이미지 단계(1 초기 · 2 중기 · 3 완성) */
-export function buildingStage(lv: number): 1 | 2 | 3 {
-  if (lv >= 5) return 3;
-  if (lv >= 3) return 2;
-  return 1;
-}
-
-export function buildingAsset(specialty: ResourceKey, lv: number): string {
-  return `/buildings/${specialty}-${buildingStage(lv)}.webp`;
-}
-
-function Building({ stage, specialty }: { stage: number; specialty: ResourceKey }) {
+function Building({ stage, countryId }: { stage: number; countryId: Player['country'] }) {
   const lv = Math.min(5, Math.max(1, stage));
   return (
     <img
       className={`building-img ${lv >= 5 ? 'is-max' : ''}`}
-      src={buildingAsset(specialty, lv)}
+      src={buildingAsset(countryId, lv)}
       height={BUILDING_H[lv - 1]}
       style={{ ['--bh' as string]: BUILDING_H[lv - 1] }}
       alt=""
@@ -320,7 +311,7 @@ export default function WorldMap({
               }}
               aria-hidden
             >
-              <Building stage={m.player.dev} specialty={country(m.player.country).specialty} />
+              <Building stage={m.player.dev} countryId={m.player.country} />
               {fx?.some((f) => f.kind === 'dev' && f.a === m.player.id) && <span className="fx-dev-ring" aria-hidden />}
             </div>
           ))}
@@ -377,14 +368,14 @@ export default function WorldMap({
             if (f.kind === 'contract') {
               return (
                 <span key={`ct-${f.key}`} className="mapfx is-contract" style={style}>
-                  <i>🏆</i>
+                  <UIIcon k="trophy" size={20} />
                 </span>
               );
             }
             if (f.kind === 'crown') {
               return (
                 <span key={`cr-${f.key}`} className="mapfx is-crown" style={style}>
-                  👑
+                  <UIIcon k="crown" size={20} />
                 </span>
               );
             }

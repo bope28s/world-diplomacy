@@ -133,6 +133,187 @@ export function iconName(k: IconKind): string {
   return NAME[k];
 }
 
+/* ───────────── v9.3 — 자원이 아닌 UI 아이콘까지 같은 SVG 체계로 ───────────── */
+
+/**
+ * v9.3 — 남아 있던 이모지(🏭🤝🌐🎁🧭🏅🏆👑🎯🔊🔇)를 같은 24×24 SVG 체계로.
+ * 자원 아이콘과 같은 몸통·테두리 규칙(중간 밝기 몸통 + 진한 테두리)을 써서
+ * 다크 보드와 아이보리 시트 양쪽에서 같은 무게로 보인다.
+ */
+export type UiIconKind =
+  | 'dev'
+  | 'trade'
+  | 'diplomacy'
+  | 'aid'
+  | 'compass'
+  | 'medal'
+  | 'trophy'
+  | 'crown'
+  | 'goal'
+  | 'sound'
+  | 'mute';
+
+const UI_NAME: Record<UiIconKind, string> = {
+  dev: '발전',
+  trade: '무역',
+  diplomacy: '외교',
+  aid: '원조',
+  compass: '참모',
+  medal: '공개상',
+  trophy: '특별 계약',
+  crown: '선두',
+  goal: '비밀임무',
+  sound: '소리 켜짐',
+  mute: '소리 꺼짐',
+};
+
+function UiBody({ k }: { k: UiIconKind }) {
+  if (k === 'dev') {
+    // 공장 — 톱니 지붕 + 굴뚝 두 개(발전 단계가 오르는 느낌으로 금빛)
+    return (
+      <>
+        <path d="M3.4 19.6V10.2l4.6 2.6V10l4.6 2.6V8.4l7.9 4.4v6.8z" fill="#F6C94E" stroke="#A9761D" strokeWidth="1.4" strokeLinejoin="round" />
+        <path d="M5.4 19.4v-2.6h2.8v2.6M10.6 19.4v-2.6h2.8v2.6" stroke="#8A5D14" strokeWidth="1.1" />
+        <path d="M15.9 8V4.2h2.1V9.7" fill="#E7B23B" stroke="#A9761D" strokeWidth="1.2" strokeLinejoin="round" />
+        <circle cx="6.8" cy="6.6" r="1.5" fill="#FFE9A8" stroke="#C08F31" strokeWidth="0.9" />
+      </>
+    );
+  }
+  if (k === 'trade') {
+    // 교환 — 위아래로 도는 두 화살표(수출·수입)
+    return (
+      <>
+        <path d="M4.1 9.3h12.6l-2.6-2.8" fill="none" stroke="#3FA97A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M19.9 14.7H7.3l2.6 2.8" fill="none" stroke="#2F8A61" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="12" cy="12" r="9.4" fill="none" stroke="#4CB985" strokeWidth="1.1" opacity="0.5" />
+      </>
+    );
+  }
+  if (k === 'diplomacy') {
+    // 외교 — 지구본(경선·위선)과 궤도 점
+    return (
+      <>
+        <circle cx="12" cy="12" r="8.6" fill="#DCEBFA" stroke="#3D7FB8" strokeWidth="1.5" />
+        <path d="M12 3.4c2.9 2.4 2.9 14.8 0 17.2M12 3.4c-2.9 2.4-2.9 14.8 0 17.2" fill="none" stroke="#5A97CB" strokeWidth="1.1" />
+        <path d="M3.6 12h16.8M4.7 8.2h14.6M4.7 15.8h14.6" fill="none" stroke="#5A97CB" strokeWidth="1" />
+        <circle cx="18.4" cy="5.9" r="1.7" fill="#F6C94E" stroke="#C08F31" strokeWidth="0.8" />
+      </>
+    );
+  }
+  if (k === 'aid') {
+    // 원조 — 리본을 맨 선물 상자
+    return (
+      <>
+        <rect x="3.9" y="10.2" width="16.2" height="9.6" rx="1.8" fill="#F0857A" stroke="#B25048" strokeWidth="1.4" />
+        <rect x="3.2" y="6.5" width="17.6" height="4.3" rx="1.4" fill="#F7A79D" stroke="#B25048" strokeWidth="1.3" />
+        <path d="M12 6.5v13.3" stroke="#F6C94E" strokeWidth="2.1" />
+        <path d="M12 6.2c-1.6-2.7-4.5-2.5-4.4-.7.1 1.4 2.4 1.6 4.4.7zm0 0c1.6-2.7 4.5-2.5 4.4-.7-.1 1.4-2.4 1.6-4.4.7z" fill="#F6C94E" stroke="#B9853A" strokeWidth="1" strokeLinejoin="round" />
+      </>
+    );
+  }
+  if (k === 'compass') {
+    // 참모 — 나침반
+    return (
+      <>
+        <circle cx="12" cy="12" r="8.8" fill="#EAF2FB" stroke="#3D7FB8" strokeWidth="1.6" />
+        <path d="M15.6 8.4l-2.2 5.1-5 2.1 2.2-5.1z" fill="#F0857A" stroke="#B25048" strokeWidth="1" strokeLinejoin="round" />
+        <path d="M12 2.2v1.6M12 20.2v1.6M2.2 12h1.6M20.2 12h1.6" stroke="#3D7FB8" strokeWidth="1.2" strokeLinecap="round" />
+        <circle cx="12" cy="12" r="1.2" fill="#3D7FB8" />
+      </>
+    );
+  }
+  if (k === 'medal') {
+    // 공개상 — 리본을 단 메달
+    return (
+      <>
+        <path d="M8.2 2.8h3.2l1.4 5.2h-3.2zM15.8 2.8h-3.2l-1.4 5.2h3.2z" fill="#5A97CB" stroke="#2F6C9E" strokeWidth="1" strokeLinejoin="round" />
+        <circle cx="12" cy="15.1" r="5.9" fill="#F6C94E" stroke="#A9761D" strokeWidth="1.6" />
+        <circle cx="12" cy="15.1" r="3.5" fill="#FFE9A8" stroke="#D9A63A" strokeWidth="1" />
+        <path d="M12 12.7l.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3z" fill="#D9A63A" />
+      </>
+    );
+  }
+  if (k === 'trophy') {
+    // 특별 계약 — 트로피
+    return (
+      <>
+        <path d="M7 4h10v4.4a5 5 0 0 1-10 0z" fill="#F6C94E" stroke="#A9761D" strokeWidth="1.4" strokeLinejoin="round" />
+        <path d="M7 5.4H4.3v1.7A3.4 3.4 0 0 0 7.6 10.4M17 5.4h2.7v1.7a3.4 3.4 0 0 1-3.3 3.3" fill="none" stroke="#C08F31" strokeWidth="1.2" />
+        <path d="M12 13.4v3.4M8.6 20.4h6.8M9.8 16.8h4.4" fill="none" stroke="#A9761D" strokeWidth="1.7" strokeLinecap="round" />
+      </>
+    );
+  }
+  if (k === 'crown') {
+    return (
+      <>
+        <path d="M3.4 7.2l4.1 3.1L12 4l4.5 6.3 4.1-3.1-2 11H5.4z" fill="#F6C94E" stroke="#A9761D" strokeWidth="1.4" strokeLinejoin="round" />
+        <circle cx="3.4" cy="6.6" r="1.3" fill="#FFE9A8" stroke="#C08F31" strokeWidth="0.8" />
+        <circle cx="20.6" cy="6.6" r="1.3" fill="#FFE9A8" stroke="#C08F31" strokeWidth="0.8" />
+        <circle cx="12" cy="4" r="1.4" fill="#FFE9A8" stroke="#C08F31" strokeWidth="0.8" />
+      </>
+    );
+  }
+  if (k === 'goal') {
+    // 비밀임무 — 과녁
+    return (
+      <>
+        <circle cx="12" cy="12" r="9" fill="#F0857A" stroke="#B25048" strokeWidth="1.5" />
+        <circle cx="12" cy="12" r="6.1" fill="#FFFAF2" stroke="#B25048" strokeWidth="1.2" />
+        <circle cx="12" cy="12" r="3.2" fill="#F0857A" stroke="#B25048" strokeWidth="1.1" />
+        <circle cx="12" cy="12" r="1" fill="#B25048" />
+      </>
+    );
+  }
+  if (k === 'sound') {
+    return (
+      <>
+        <path d="M4.2 9.2h3.4l4.4-4v13.6l-4.4-4H4.2z" fill="#DCEBFA" stroke="#2F5F86" strokeWidth="1.4" strokeLinejoin="round" />
+        <path d="M15.2 8.7a4.7 4.7 0 0 1 0 6.6M17.6 6.2a8 8 0 0 1 0 11.6" fill="none" stroke="#2F5F86" strokeWidth="1.5" strokeLinecap="round" />
+      </>
+    );
+  }
+  // mute
+  return (
+    <>
+      <path d="M4.2 9.2h3.4l4.4-4v13.6l-4.4-4H4.2z" fill="#DCEBFA" stroke="#2F5F86" strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M15.4 9.4l4.6 5.2M20 9.4l-4.6 5.2" stroke="#B25048" strokeWidth="1.7" strokeLinecap="round" />
+    </>
+  );
+}
+
+/** 자원이 아닌 UI 아이콘 — 자원 아이콘과 같은 크기·정렬 규칙 */
+export function UIIcon({
+  k,
+  size = 14,
+  title,
+  className,
+}: {
+  k: UiIconKind;
+  size?: number;
+  title?: string;
+  className?: string;
+}) {
+  return (
+    <svg
+      className={`ri${className ? ` ${className}` : ''}`}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      data-icon={k}
+      role={title ? 'img' : undefined}
+      aria-label={title ?? undefined}
+      aria-hidden={title ? undefined : true}
+      focusable="false"
+    >
+      <UiBody k={k} />
+    </svg>
+  );
+}
+
+export function uiIconName(k: UiIconKind): string {
+  return UI_NAME[k];
+}
+
 const RES_KEYS: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
 
 /**

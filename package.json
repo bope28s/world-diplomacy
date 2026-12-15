@@ -28,7 +28,9 @@
     "states:v91": "tsx scripts/v91-states.ts",
     "verify:v91": "node scripts/v91-verify.mjs",
     "audit:v92": "node scripts/v92-audit.mjs",
-    "verify:v92": "node scripts/v92-verify.mjs"
+    "verify:v92": "node scripts/v92-verify.mjs",
+    "final:v93": "tsx scripts/make-v93-final.ts",
+    "verify:v93": "node scripts/v93-verify.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

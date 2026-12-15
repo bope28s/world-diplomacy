@@ -80,6 +80,26 @@ export function personaOf(countryId: CountryId): AIPersona {
   return PERSONA[countryId] ?? PERSONA.KR;
 }
 
+/** 엔진의 판단 성향(Strategy) → 화면 라벨. 라벨과 실제 AI가 쓰는 style을 한 곳에서 묶는다 */
+export function styleLabel(style: Player['style']): PersonaLabel {
+  if (style === 'economy') return '경제형';
+  if (style === 'grow') return '발전형';
+  if (style === 'rival') return '경쟁형';
+  if (style === 'diplomacy') return '외교형';
+  return '균형형';
+}
+
+/**
+ * v9.3 — 성향 라벨은 **그 플레이어의 실제 AI 판단 style**에서만 나온다.
+ * (v9.1까지는 나라별 고정 라벨이라, 한국이 경쟁형으로 판단해도 '발전형'으로 보였다.
+ *  밸런스를 건드리지 않도록 AI 판단은 그대로 두고 라벨·대사만 style에 맞춘다.)
+ */
+export function personaFor(p: Player): AIPersona {
+  const base = personaOf(p.country);
+  const label = styleLabel(p.style);
+  return label === base.label ? base : { ...base, label };
+}
+
 type RelTone = 'warm' | 'neutral' | 'cold';
 
 /** 성향·관계에 따른 첫 문장 — 사실 주장이 아니라 말투다 */
@@ -148,7 +168,7 @@ export interface PersonaCtx {
 export function personaLine(game: GameState, me: Player, targetId: string, ctx: PersonaCtx): string {
   const target = playerOf(game, targetId);
   if (!target || target.id === me.id) return '';
-  const persona = personaOf(target.country);
+  const persona = personaFor(target);
   const rel = relationOf(game, me.id, target.id);
   const tone: RelTone = rel.score >= 2 ? 'warm' : rel.score <= -2 ? 'cold' : 'neutral';
   const opener = OPENERS[persona.label][tone];
@@ -237,23 +257,69 @@ export function personaRefusedLine(
 
 /* ───────────── v9.1 시작 세계 정세 브리핑 ───────────── */
 
+export interface BriefTeam {
+  country: CountryId;
+  short: string;
+  specialty: ResourceKey;
+  specialtyLabel: string;
+  label: PersonaLabel;
+}
+
+export interface BriefGroup {
+  key: ResourceKey;
+  label: string;
+  count: number;
+  names: string[];
+}
+
+export interface BriefModel {
+  teams: BriefTeam[];
+  /** 특화 자원별 참가국 묶음 — 팝업 카드가 자체 SVG 아이콘으로 그린다 */
+  groups: BriefGroup[];
+  /** 2~3줄 — 참가국 특화 구도와 규칙 일정만 말한다(승률 예측 같은 추측 없음) */
+  lines: string[];
+}
+
+/**
+ * v9.3 — 새 판 브리핑을 팝업 카드로 그리기 위한 모델.
+ * 참가 4개국은 국기·특화 아이콘·성향 라벨(엔진 style 기준)로, 글은 3줄까지만.
+ * 특화 구도는 groups로 넘겨 화면이 아이콘+이름으로 그린다(문자열 이모지 없음).
+ */
+export function worldBriefModel(game: GameState): BriefModel {
+  const teams: BriefTeam[] = game.players.map((p) => {
+    const d = country(p.country);
+    return {
+      country: p.country,
+      short: d.short,
+      specialty: d.specialty,
+      specialtyLabel: d.specialtyLabel,
+      label: styleLabel(p.style),
+    };
+  });
+  const groups: BriefGroup[] = RES_ORDER.map((k) => ({
+    key: k,
+    label: RESOURCE_LABEL[k].name,
+    count: teams.filter((t) => t.specialty === k).length,
+    names: teams.filter((t) => t.specialty === k).map((t) => t.short),
+  })).filter((g) => g.count > 0);
+  const comp = groups.map((g) => `${g.label} ${g.count}개국(${g.names.join('·')})`).join(' · ');
+  const names = teams.map((t) => t.short).join(' · ');
+  const firstBid = RULES.contract.rounds[0];
+  return {
+    teams,
+    groups,
+    lines: [
+      `R1 — ${names} ${teams.length}개국 대표단이 한자리에 모였습니다.`,
+      `특화 구도는 ${comp}.`,
+      `첫 특별 계약 R${firstBid} · 첫 동맹 별 +1 · 신규 교역 별 +2 · 유지비는 R10까지 오릅니다.`,
+    ],
+  };
+}
+
 /**
  * 새 판 브리핑 2~3줄 — 참가 4개국의 특화 구도와 규칙 일정만 말한다.
  * (승률 예측 같은 추측은 넣지 않는다)
  */
 export function worldBrief(game: GameState): string[] {
-  const players = game.players;
-  const groups: Record<ResourceKey, string[]> = { money: [], food: [], energy: [], tech: [] };
-  for (const p of players) groups[country(p.country).specialty].push(country(p.country).short);
-  const comp = RES_ORDER.filter((k) => groups[k].length)
-    .map((k) => `${RESOURCE_LABEL[k].icon}${RESOURCE_LABEL[k].name} ${groups[k].length}개국(${groups[k].join('·')})`)
-    .join(' · ');
-
-  const names = players.map((p) => country(p.country).short).join(' · ');
-  const firstBid = RULES.contract.rounds[0];
-  return [
-    `R1 — ${names} ${players.length}개국 대표단이 한자리에 모였습니다.`,
-    `특화 구도는 ${comp}.`,
-    `첫 특별 계약은 R${firstBid}, 유지비는 라운드마다 오르고 R9~R10에는 ⚡·🔬까지 붙습니다. 초반 별은 첫 동맹 ⭐+1·신규 교역 ⭐+2.`,
-  ];
+  return worldBriefModel(game).lines;
 }

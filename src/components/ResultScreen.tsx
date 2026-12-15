@@ -6,13 +6,19 @@ import { goalBonus, goalDef } from '../data/goals';
 import { RULES } from '../data/rules';
 import { CHAPTERS } from '../data/chapters';
 import { keyBeats, starSeries } from '../lib/history';
+import { playStory } from '../lib/resultStory';
+import { resultCardModel, saveResultCardPng } from '../lib/resultCard';
 import { sfx } from '../audio/sound';
 import CountryFlag from './CountryFlag';
-import ResourceIcon from './ResourceIcon';
+import ResourceIcon, { UIIcon } from './ResourceIcon';
 
 interface Props {
   game: GameState;
   onRestart: () => void;
+  /** v9.3 — 같은 국가·같은 상대로 바로 한 판 더 */
+  onRematch?: () => void;
+  /** 재대전을 누를 수 없는 경우의 안내(온라인 비방장 등) */
+  rematchHint?: string;
 }
 
 /** 목표·경제력 보너스는 단계별로 따로 공개하므로 여기서는 나머지 내역만 보여 준다 */
@@ -26,7 +32,6 @@ const SOURCES: { key: keyof Player['starBreak']; label: string }[] = [
   { key: 'upkeep', label: '유지' },
 ];
 
-const MEDAL = ['🥇', '🥈', '🥉', '4️⃣'];
 const STAGE_AT = [420, 1180, 1960];
 const STAGE_LABEL = ['기본 별', '🎯 비밀임무', '🏅 공개상 3종'];
 
@@ -124,7 +129,7 @@ const AWARD_ROWS = [
  * 기본 별 → 비밀임무(+⭐1~3) → 공개상 3종(경제·무역·원조, 각 ⭐+1) → 최종 순위를 약 2초에 걸쳐 공개한다.
  * '건너뛰기'로 바로 최종 표를 볼 수 있고, 동점(같은 별·같은 경제력)은 같은 순위로 표시한다.
  */
-export default function ResultScreen({ game, onRestart }: Props) {
+export default function ResultScreen({ game, onRestart, onRematch, rematchHint }: Props) {
   const rows = resultStandings(game);
   const total = rows.length;
   const meRow = rows.find((r) => r.id === game.myId) ?? rows[0];
@@ -135,6 +140,8 @@ export default function ResultScreen({ game, onRestart }: Props) {
   const iWon = game.winnerIds.includes(game.myId);
   const beats = keyBeats(game);
   const [shared, setShared] = useState(false);
+  const [cardState, setCardState] = useState<'idle' | 'busy' | 'shared' | 'saved'>('idle');
+  const story = playStory(game, rows);
 
   /** 결과 공유 카드 — 우승국·최종 별·핵심 역사 한 줄을 텍스트로 복사 */
   const shareText = () => {
@@ -176,6 +183,22 @@ export default function ResultScreen({ game, onRestart }: Props) {
     else fallback();
   };
 
+  /** v9.3 — 결과 이미지 카드: Canvas로 PNG를 만들어 공유하거나 저장한다. 실패하면 텍스트 복사로 넘어간다 */
+  const saveCard = async () => {
+    if (cardState === 'busy') return;
+    setCardState('busy');
+    sfx.tap();
+    const outcome = await saveResultCardPng(resultCardModel(game, rows));
+    if (outcome === 'failed') {
+      copyShare();
+      setCardState('idle');
+      return;
+    }
+    sfx.success();
+    setCardState(outcome === 'shared' ? 'shared' : 'saved');
+    window.setTimeout(() => setCardState('idle'), 2400);
+  };
+
   const [stage, setStage] = useState(0);
   const timers = useRef<number[]>([]);
   const done = stage >= 3;
@@ -210,17 +233,28 @@ export default function ResultScreen({ game, onRestart }: Props) {
 
   const hero = iWon
     ? winners.length > 1
-      ? '🥇 공동 우승!'
-      : '🥇 우승!'
-    : `${MEDAL[Math.min(myRank, 4) - 1] ?? `${myRank}위`} ${myRank}위 (${total}개국 중)`;
+      ? '공동 우승!'
+      : '우승!'
+    : `${myRank}위`;
 
   return (
     <div className={`result ${done ? 'is-done' : 'is-revealing'}`}>
       <div className={`result-hero ${iWon && done ? 'is-champion' : ''}`} role="status" aria-live="polite">
+        {/* v9.3 — 우승 순간의 축하 연출: 금빛 조각이 한 번 터진다(0.9초, 입력을 막지 않음) */}
+        {iWon && done && (
+          <div className="celebrate" aria-hidden>
+            {Array.from({ length: 16 }).map((_, i) => (
+              <i key={i} style={{ ['--i' as string]: i }} />
+            ))}
+          </div>
+        )}
         <span className="eyebrow">Final · {game.maxRounds}라운드 완주</span>
         {done ? (
           <>
-            <h1>{hero}</h1>
+            <h1 className={iWon ? 'rh-win' : 'rh-rank'}>
+              {iWon && <UIIcon k="crown" size={32} />}
+              {hero}
+            </h1>
             <p className="rh-sub">
               {myRank === 1
                 ? winners.length > 1
@@ -254,6 +288,19 @@ export default function ResultScreen({ game, onRestart }: Props) {
         )}
       </div>
 
+      {done && (
+        <div className={`play-title badge-${story.title.badge}`}>
+          <span className="eyebrow">플레이 스타일</span>
+          <b>{story.title.title}</b>
+          <em>{story.title.basis}</em>
+          <ul>
+            {story.lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="rank-card">
         {order.map((p) => {
           const d = country(p.country);
@@ -268,7 +315,7 @@ export default function ResultScreen({ game, onRestart }: Props) {
                 champion && p.tied ? 'is-tied' : ''
               }`}
             >
-              <span className="rk">{champion ? '👑' : tied ? '=' : rk}</span>
+              <span className="rk">{champion ? <UIIcon k="crown" size={15} /> : tied ? '=' : rk}</span>
               <span className="rflag">
                 <CountryFlag id={p.country} title={`${d.short} 국기`} />
               </span>
@@ -446,9 +493,27 @@ export default function ResultScreen({ game, onRestart }: Props) {
         </>
       )}
 
-      <button type="button" className="btn btn-primary btn-block" onClick={onRestart}>
-        새 게임 시작
-      </button>
+      <div className="result-actions">
+        <button type="button" className="btn btn-primary btn-block" onClick={saveCard} disabled={cardState === 'busy'}>
+          <UIIcon k="medal" size={15} />{' '}
+          {cardState === 'busy'
+            ? '카드 만드는 중…'
+            : cardState === 'shared'
+              ? '공유했습니다 ✓'
+              : cardState === 'saved'
+                ? '이미지 저장됨 ✓'
+                : '결과 이미지 저장 · 공유'}
+        </button>
+        {onRematch && (
+          <button type="button" className="btn btn-gold btn-block" onClick={onRematch}>
+            <UIIcon k="trophy" size={15} /> 즉시 재대전 — 같은 국가·같은 상대
+          </button>
+        )}
+        {!onRematch && rematchHint && <p className="tiny-note rematch-hint">{rematchHint}</p>}
+        <button type="button" className="btn btn-ghost btn-block" onClick={onRestart}>
+          새 게임 시작 (국가 선택)
+        </button>
+      </div>
     </div>
   );
 }

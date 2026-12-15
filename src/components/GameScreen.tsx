@@ -4,7 +4,7 @@ import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
 import { goalBonus, goalDef } from '../data/goals';
 import { chapterLabel, chapterOf } from '../data/chapters';
-import { personaAcceptedLine, worldBrief } from '../data/aiPersona';
+import { personaAcceptedLine, worldBriefModel } from '../data/aiPersona';
 import {
   advisorTip,
   alliesOf,
@@ -30,7 +30,8 @@ import Modal from './Modal';
 import CountryFlag, { cleanFlags } from './CountryFlag';
 import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
-import ResourceIcon from './ResourceIcon';
+import ResourceIcon, { UIIcon } from './ResourceIcon';
+import { participatingCountries, preloadBuildings } from '../lib/buildings';
 import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, PersonaLine, ResourceSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
 import { setPlaying } from '../pwa';
@@ -67,6 +68,10 @@ interface Props {
   onlineNotice?: { text: string; tone: 'warn' | 'ok' } | null;
   /** 방장 — 다른 사람 좌석의 AI 대행을 켜고 끈다(v8.4) */
   onToggleStandIn?: (playerId: string, on: boolean) => void;
+  /** v9.3 — 같은 국가·같은 상대로 바로 한 판 더(결과 화면 '즉시 재대전') */
+  onRematch?: () => void;
+  /** 온라인 결과 화면에서 재대전을 누를 수 있는 사람인가(방장) */
+  rematchHint?: string;
 }
 
 type Sheet =
@@ -133,7 +138,7 @@ function snapshot(g: GameState): Snap {
   return { players, pairs, betraySerial: g.lastBetrayal?.serial ?? -1, leaderId: g.leaderId, round: g.round };
 }
 
-export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online, onlineNotice, onToggleStandIn }: Props) {
+export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online, onlineNotice, onToggleStandIn, onRematch, rematchHint }: Props) {
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
@@ -342,6 +347,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     [cursorKey, onlineCode, onlineInstance],
   );
 
+  // v9.3 — 참가 4개국 건물 12장만 미리 받아 둔다(비차단, 게임 시작을 막지 않는다)
+  useEffect(() => {
+    preloadBuildings(participatingCountries(game));
+    // 판이 바뀌면(국가 구성이 바뀌면) 다시 받는다
+  }, [game.seed, game.players.length]);
+
   // v8.5 — 플레이 중에는 PWA 새 버전이 페이지를 강제 새로고침하지 않는다(홈으로 나가면 반영).
   useEffect(() => {
     setPlaying(true);
@@ -402,6 +413,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   // 한 번에 하나 — 협상 창(pendingDeal)이 떠 있으면 그 응답이 끝난 뒤에 보여 준다
   useEffect(() => {
     if (activeEvent || !queue.length || game.pendingDeal) return;
+    // v9.3 — 브리핑 팝업을 읽는 동안에는 사건 배너를 띄우지 않는다(닫으면 순서대로 재생)
+    if (briefOpen) return;
     // 연출이 밀렸을 때(대기열 4건 초과) 배너 종류는 한 줄로 묶어 보여 준다
     const { remaining, merged } = mergeBacklog(queue);
     if (merged) {
@@ -505,11 +518,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // v9.1 — R1 세계 정세 브리핑: 새 판(seed)에서 한 번. 닫거나 16초가 지나면 같은 판에서는 다시 뜨지 않는다.
+  // v9.3 — R1 세계 정세 브리핑: 새 판(seed)에서 한 번. 중앙 팝업 카드로 띄우고 [확인] 1탭으로 닫는다.
   //  (새 게임은 비밀임무 선택(phase 'goal') 뒤에 play가 되므로 마운트가 아니라 play 진입을 본다)
   useEffect(() => {
     if (briefBooted.current) return;
     if (game.phase !== 'play' || game.round > 1) return;
+    // v9.3 — AI가 건 협상이 떠 있으면 먼저 응답한 뒤에 브리핑을 띄운다(팝업이 겹치지 않게)
+    if (game.pendingDeal) return;
     briefBooted.current = true;
     try {
       if (localStorage.getItem(`wd.brief.${game.seed}`)) return;
@@ -518,9 +533,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       /* 저장소를 못 읽으면 그냥 보여 준다 */
     }
     setBriefOpen(true);
-    const t = window.setTimeout(() => setBriefOpen(false), 16000);
-    return () => window.clearTimeout(t);
-  }, [game.phase, game.round, game.seed]);
+  }, [game.phase, game.round, game.seed, game.pendingDeal]);
+
+  // 브리핑을 읽는 중에 협상이 들어오면(온라인) 브리핑을 먼저 닫아 서로 가리지 않게 한다
+  useEffect(() => {
+    if (game.pendingDeal) setBriefOpen(false);
+  }, [game.pendingDeal]);
 
   const closeBrief = useCallback(() => {
     setBriefOpen(false);
@@ -558,6 +576,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const aiFirst = useRef(true);
   useEffect(() => {
     if (online || game.phase !== 'play' || game.pendingDeal) return;
+    // v9.3 — 세계 정세 브리핑 팝업이 떠 있는 동안은 AI가 움직이지 않는다.
+    //        (팝업 뒤에서 판이 흐르면 첫 턴을 놓치고, AI 협상창이 브리핑을 가로막는다)
+    if (briefOpen) return;
     const act = game.players.find((p) => p.id === game.activeId);
     if (!act?.isAI) return;
     // 시트·확인 팝업이 떠 있으면 닫힌 뒤에 이어 간다(팝업 뒤에서 판이 흘러가지 않게)
@@ -569,7 +590,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       if (next !== game) setGame(next);
     }, delay);
     return () => window.clearTimeout(t);
-  }, [online, game, sheet, activeEvent, setGame]);
+  }, [online, game, sheet, activeEvent, setGame, briefOpen]);
 
   /* ── v8.4: 저장이 실패해 서버 상태로 되돌렸을 때, 이미 띄운 행동 토스트도 거둔다 ──
      ("차례를 넘겼습니다"가 남아 있으면 화면(내 차례)과 모순된다) */
@@ -578,7 +599,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   }, [onlineNotice?.text, onlineNotice?.tone]);
 
   if (game.phase === 'finished') {
-    return <ResultScreen game={game} onRestart={onExit} />;
+    return <ResultScreen game={game} onRestart={onExit} onRematch={onRematch} rematchHint={rematchHint} />;
   }
 
   const info = rankInfo(game, game.myId);
@@ -758,10 +779,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           onClick={() => setSheet('goal')}
           aria-label="내 비밀 목표와 진행 상황"
         >
-          🎯
+          <UIIcon k="goal" size={17} title="비밀임무" />
         </button>
         <button type="button" className="icon-btn" onClick={onToggleMute} aria-label="소리 전환">
-          {muted ? '🔇' : '🔊'}
+          <UIIcon k={muted ? 'mute' : 'sound'} size={17} title={muted ? '소리 꺼짐' : '소리 켜짐'} />
         </button>
         <button type="button" className="icon-btn" onClick={() => setSheet('menu')} aria-label="메뉴">
           ☰
@@ -784,7 +805,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               onClick={() => openCountry(p.id)}
               aria-label={`${d.name} 전황 보기`}
             >
-              <span className="bc-n">{i === 0 ? '👑' : i + 1}</span>
+              <span className="bc-n">{i === 0 ? <UIIcon k="crown" size={12} /> : i + 1}</span>
               <span className="bc-flag">
                 <CountryFlag id={p.country} title={`${d.short} 국기`} />
               </span>
@@ -873,7 +894,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           );
         })}
         <button type="button" className="brs-dev" onClick={() => setSheet('dev')} aria-label={`국가 발전 Lv.${me.dev} — 발전 시트 열기`}>
-          <span className="brs-ic">🏭</span>
+          <span className="brs-ic"><UIIcon k="dev" size={16} /></span>
           <b>Lv{me.dev}</b>
         </button>
       </div>
@@ -906,25 +927,44 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               </button>
             )}
           </div>
-          {/* v9.1 — 시작 세계 정세 브리핑: 지도 위에 짧게 겹치고 1탭으로 닫는다(턴·버튼을 막지 않음) */}
+          {/* v9.3 — 세계 정세 브리핑은 중앙 팝업 카드: 지도 위에 겹쳐 작은 글씨로 읽던 방식을 버렸다 */}
           {briefOpen && (
-            <div className="world-brief" role="note" aria-label="세계 정세 브리핑">
-              <div className="wb-head">
-                <b>🌍 세계 정세 브리핑</b>
-                <span>{chapterLabel(1)}</span>
-                <button type="button" className="wb-x" onClick={closeBrief} aria-label="브리핑 닫기">
-                  ✕
+            <Modal onClose={closeBrief} title="세계 정세 브리핑">
+              <div className="brief-card">
+                <span className="eyebrow">R1 · {chapterLabel(1)}</span>
+                <h3 className="brief-title">세계 정세 브리핑</h3>
+                <div className="brief-teams">
+                  {worldBriefModel(game).teams.map((t) => (
+                    <div key={t.country} className={`brief-team ${t.country === me.country ? 'is-me' : ''}`}>
+                      <span className="bt-flag">
+                        <CountryFlag id={t.country} title={`${t.short} 국기`} />
+                      </span>
+                      <b>{t.short}</b>
+                      <span className="bt-spec">
+                        <ResourceIcon k={t.specialty} size={13} /> {t.specialtyLabel}
+                      </span>
+                      <em>{t.label}</em>
+                    </div>
+                  ))}
+                </div>
+                <ul className="brief-lines">
+                  <li>{worldBriefModel(game).lines[0]}</li>
+                  <li className="brief-comp">
+                    {worldBriefModel(game).groups.map((g) => (
+                      <span key={g.key} className="bc-group">
+                        <ResourceIcon k={g.key} size={14} />
+                        {g.label} {g.count}개국
+                        <em>({g.names.join('·')})</em>
+                      </span>
+                    ))}
+                  </li>
+                  <li>{worldBriefModel(game).lines[2]}</li>
+                </ul>
+                <button type="button" className="btn btn-primary btn-block" onClick={closeBrief}>
+                  확인
                 </button>
               </div>
-              <ul className="wb-lines">
-                {worldBrief(game).map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-              <button type="button" className="wb-ok" onClick={closeBrief}>
-                확인
-              </button>
-            </div>
+            </Modal>
           )}
           {/* 범례는 지도 바깥 아래로 — 어떤 나라의 마커·별 배지도 가리지 않는다 */}
           <div className="bd-legend is-below">
@@ -935,7 +975,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <i className="blg lg-betray" /> 배신
             </span>
             <button type="button" className="lg-awards" onClick={() => setSheet('awards')} aria-label="공개상 실시간 현황">
-              🏅 공개상
+              <UIIcon k="medal" size={13} /> 공개상
             </button>
             <span className="lg-hint">나라를 누르면 전황</span>
           </div>
@@ -948,11 +988,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </span>
           <span className="bn-more">전체 ›</span>
         </button>
-        {toast && !activeEvent && !game.pendingDeal && !sheet && <div className="toast">{toast}</div>}
+        {toast && !activeEvent && !game.pendingDeal && !sheet && !briefOpen && <div className="toast">{toast}</div>}
       </div>
 
       <div className="v51-deck">
-        {me.advisor && game.phase === 'play' && <div className="bd-advisor">🧭 {advisorTip(game, me)}</div>}
+        {me.advisor && game.phase === 'play' && (
+          <div className="bd-advisor">
+            <UIIcon k="compass" size={13} /> {advisorTip(game, me)}
+          </div>
+        )}
 
         <div className={`bd-turn ${myTurn ? 'is-mine' : ''} ${deal ? 'is-dealing' : ''}`}>
           <div className="bt-text">
@@ -1016,7 +1060,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             disabled={!canAct || devMaxed || devLack.length > 0}
             onClick={() => setSheet('dev')}
           >
-            <span className="bact-ico">🏭</span>
+            <span className="bact-ico">
+              <UIIcon k="dev" size={20} />
+            </span>
             <span className="bact-tx">
               <b>발전</b>
               <em className={devMaxed ? 'is-done' : devLack.length ? 'is-lack' : ''}>
@@ -1043,14 +1089,18 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </span>
           </button>
           <button type="button" className="bact act-trade" disabled={!canAct} onClick={() => openTrade()}>
-            <span className="bact-ico">🤝</span>
+            <span className="bact-ico">
+              <UIIcon k="trade" size={20} />
+            </span>
             <span className="bact-tx">
               <b>무역</b>
               <em>협상·시장</em>
             </span>
           </button>
           <button type="button" className="bact act-ally" disabled={!canAct} onClick={() => setSheet('alliance')}>
-            <span className="bact-ico">🌐</span>
+            <span className="bact-ico">
+              <UIIcon k="diplomacy" size={20} />
+            </span>
             <span className="bact-tx">
               <b>외교</b>
               <em className={(me.retaliationChoices ?? []).length ? 'is-warn' : ''}>
@@ -1063,7 +1113,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </span>
           </button>
           <button type="button" className="bact act-aid" disabled={!canAct} onClick={() => setSheet('aid')}>
-            <span className="bact-ico">🎁</span>
+            <span className="bact-ico">
+              <UIIcon k="aid" size={20} />
+            </span>
             <span className="bact-tx">
               <b>원조</b>
               <em className={aidGiveLeft <= 0 ? 'is-done' : !myAllies.length ? 'is-lack' : ''}>
@@ -1077,7 +1129,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </button>
         </div>
 
-        {turnFlash !== null && (
+        {turnFlash !== null && !briefOpen && (
           <div
             className={`turn-flash ${banner ? 'is-over-banner' : ''} ${game.pendingDeal ? 'is-over-sheet' : ''}`}
             role="status"
@@ -1144,7 +1196,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         <Modal onClose={() => setSheet(null)} title="공개상 현황" center={false}>
           <div className="sheet-head">
             <div>
-              <h3>🏅 공개상 3종 — 지금 선두</h3>
+              <h3>
+                <UIIcon k="medal" size={16} /> 공개상 3종 — 지금 선두
+              </h3>
               <p>10라운드가 끝날 때 이 순위 그대로면 각 ⭐+1 · 동률이면 해당 나라 모두.</p>
             </div>
             <button type="button" className="icon-btn" onClick={() => setSheet(null)} aria-label="닫기">
@@ -1389,7 +1443,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {game.phase === 'goal' && (
         <Modal onClose={() => {}} title="비밀임무 선택">
           <span className="eyebrow">Secret Mission · 4장 중 1장</span>
-          <h3 style={{ marginTop: 6 }}>🎯 비밀임무를 고르세요</h3>
+          <h3 style={{ marginTop: 6 }}>
+            <UIIcon k="goal" size={16} /> 비밀임무를 고르세요
+          </h3>
           <p>
             네 장 모두 같은 조건으로 주어집니다. 다른 나라에 공개되지 않고, 게임이 끝날 때 달성하면 카드의 보상 별을 받습니다.
           </p>
@@ -1604,8 +1660,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </Modal>
       )}
 
-      {/* 무역 성사·원조 완료·동맹 — v7.0 단축 배너(무역·원조 0.7초 · 동맹 0.8초) */}
-      {banner && (
+      {/* 무역 성사·원조 완료·동맹 — v7.0 단축 배너(무역·원조 0.7초 · 동맹 0.8초). 브리핑 중에는 숨긴다 */}
+      {banner && !briefOpen && (
         <div
           key={activeEvent?.id}
           className={`event-flash is-${banner.kind}`}
@@ -1618,7 +1674,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       )}
 
       {/* 선두 변경 0.8초 · 내 자원 변화 1.0초 — 사건 배너와 다른 높이에서 짧게 뜬다 */}
-      {notice && (
+      {notice && !briefOpen && (
         <div key={notice.id} className="notice-flash" role="status" aria-live="polite" style={{ animationDuration: `${notice.ms}ms` }}>
           {notice.text}
         </div>

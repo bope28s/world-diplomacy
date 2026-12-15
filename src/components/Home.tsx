@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import type { CountryId } from '../types';
 import { COUNTRIES, DEFAULT_POOL, MATCH_SIZE, country } from '../data/countries';
 import { createGame } from '../engine/game';
-import { RULES, RESOURCE_LABEL } from '../data/rules';
+import { RULES } from '../data/rules';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
-import ResourceIcon from './ResourceIcon';
+import ResourceIcon, { UIIcon } from './ResourceIcon';
 import { sfx } from '../audio/sound';
 
 interface Props {
@@ -18,12 +18,7 @@ interface Props {
   onToggleMute: () => void;
 }
 
-/** 특화 자원별 4그룹 — 💰 자금 · 🌾 식량 · ⚡ 에너지 · 🔬 기술 */
-const SPECIALTY_GROUPS = (['money', 'food', 'energy', 'tech'] as const).map((key) => ({
-  key,
-  label: RESOURCE_LABEL[key].name,
-  ids: DEFAULT_POOL.filter((id) => COUNTRIES[id].specialty === key),
-}));
+const ORDER = ['money', 'food', 'energy', 'tech'] as const;
 
 function pickRivals(mine: CountryId, count = MATCH_SIZE - 1): CountryId[] {
   const rest = DEFAULT_POOL.filter((c) => c !== mine);
@@ -34,6 +29,16 @@ function pickRivals(mine: CountryId, count = MATCH_SIZE - 1): CountryId[] {
   return rest.slice(0, count);
 }
 
+/**
+ * v9.3 — 타이틀 화면.
+ * 설정 폼처럼 보이던 첫인상을 보드게임 표지처럼 바꿨다:
+ *  · 세계지도 위에 얹힌 금빛 타이틀과 8개국 국기 띠
+ *  · 대전 방식(1인 AI / 온라인)을 맨 위에 큰 카드 두 장으로
+ *  · 나라 고르기는 국기 카드 8장 한 줄 + 고른 나라의 능력·생산·시작 자원 카드
+ *  · 상대 3개국은 같은 줄에서 눌러 바꾸고, '다시 뽑기'로 한 번에
+ *  · 시작 버튼은 화면 아래 고정 도크 (기존과 같은 자리·같은 클래스)
+ * 기능(지원 모드·규칙 보기·이어하기·음소거)은 그대로다.
+ */
 export default function Home({ onStart, onOnline, onResume, hasSave, muted, onToggleMute }: Props) {
   const [selected, setSelected] = useState<CountryId>('KR');
   const [rivals, setRivals] = useState<CountryId[]>(() => pickRivals('KR'));
@@ -59,6 +64,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
 
   const toggleRival = (id: CountryId) => {
     sfx.tap();
+    if (id === selected) return;
     if (rivals.includes(id)) {
       if (rivals.length <= 1) return;
       setRivals(rivals.filter((r) => r !== id));
@@ -69,73 +75,124 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
   };
 
   return (
-    <div className="home">
-      <header className="home-hero">
-        <span className="eyebrow">WORLD DIPLOMACY · 10-ROUND STRATEGY</span>
-        <h1>
-          세계 <span>외교 대전</span>
-        </h1>
-        <p className="hero-sub">4개국 무역·동맹·배신 보드게임</p>
-        <p>
-          한 턴에 <b>한 가지 행동</b>. {RULES.maxRounds}라운드를 끝까지 완주하고 <b>최다 별</b>이 승리합니다.
-        </p>
+    <div className="home home-title">
+      <header className="home-hero is-board">
+        <div className="hero-art" aria-hidden>
+          <WorldMap state={demo} className="hero-map" />
+        </div>
+        <div className="hero-inner">
+          <span className="eyebrow">WORLD DIPLOMACY · 10-ROUND BOARD GAME</span>
+          <h1>
+            <span className="hero-seal" aria-hidden>
+              <UIIcon k="diplomacy" size={26} />
+            </span>
+            세계 <span>외교 대전</span>
+          </h1>
+          <p className="hero-sub">4개국 무역·동맹·배신 보드게임</p>
+          <div className="hero-flags" aria-hidden>
+            {DEFAULT_POOL.map((id) => (
+              <span key={id} className="hf">
+                <CountryFlag id={id} title={`${COUNTRIES[id].short} 국기`} />
+              </span>
+            ))}
+          </div>
+          <p className="hero-line">
+            한 턴에 <b>한 가지 행동</b> · {RULES.maxRounds}라운드 완주 · <b>최다 별</b> 승리
+          </p>
+        </div>
       </header>
 
-      <div className="hero-map" aria-hidden>
-        <WorldMap state={demo} />
-      </div>
+      <section className="home-modes">
+        <div className="section-head">
+          <h2>대전 방식</h2>
+          <span className="hint">{RULES.maxRounds}라운드 · 1턴 1행동</span>
+        </div>
+        <div className="mode-row">
+          <button type="button" className={`mode-card ${mode === 'ai' ? 'is-on' : ''}`} onClick={() => { sfx.tap(); setMode('ai'); }}>
+            <span className="mode-ico">
+              <UIIcon k="compass" size={26} />
+            </span>
+            <b>1인 AI 대전</b>
+            <span>경제형·발전형·경쟁형·외교형 AI 3개국</span>
+          </button>
+          <button
+            type="button"
+            className={`mode-card ${mode === 'online' ? 'is-on' : ''}`}
+            onClick={() => { sfx.tap(); setMode('online'); }}
+          >
+            <span className="mode-ico">
+              <UIIcon k="diplomacy" size={26} />
+            </span>
+            <b>온라인 대전</b>
+            <span>4자리 방 코드 · 2~4인 교차 턴</span>
+          </button>
+        </div>
+      </section>
 
       <section>
         <div className="section-head">
-          <h2>내 나라 선택</h2>
-          <span className="hint">특화 자원 4그룹 · 후보 {DEFAULT_POOL.length}개국</span>
+          <h2>내 나라</h2>
+          <span className="hint">8개국 · 4개국이 겨룹니다</span>
         </div>
-        <div className="country-groups">
-          {SPECIALTY_GROUPS.map((g) => (
-            <div key={g.key} className="cg">
-              <div className="cg-head">
-                <b>
-                  <ResourceIcon k={g.key} size={15} /> {g.label}
-                </b>
-                <em>{g.ids.length}개국</em>
-              </div>
-              <div className="country-grid">
-                {g.ids.map((id) => {
-                  const c = COUNTRIES[id];
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`country-card ${selected === id ? 'is-selected' : ''}`}
-                      style={{ ['--cc' as string]: c.color }}
-                      onClick={() => chooseMine(id)}
-                    >
-                      <span className="cc-check">{selected === id ? '✓' : ''}</span>
-                      <span className="cc-top">
-                        <span className="cc-flag">
-                          <CountryFlag id={id} title={`${c.short} 국기`} />
-                        </span>
-                        <span className="cc-name">{c.short}</span>
-                      </span>
-                      <span className="cc-ability">{c.ability}</span>
-                      <span className="cc-produce">
-                        {(['money', 'food', 'energy', 'tech'] as const).map((k) => (
-                          <span key={k} className="hk-item">
-                            <ResourceIcon k={k} size={10} />
-                            {c.produce[k]}
-                          </span>
-                        ))}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+        <div className="country-grid is-pick">
+          {DEFAULT_POOL.map((id) => {
+            const c = COUNTRIES[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`country-card is-mini ${selected === id ? 'is-selected' : ''}`}
+                style={{ ['--cc' as string]: c.color }}
+                onClick={() => chooseMine(id)}
+                aria-pressed={selected === id}
+                aria-label={`${c.name} 선택`}
+              >
+                <span className="cc-check">{selected === id ? '✓' : ''}</span>
+                <span className="cc-flag">
+                  <CountryFlag id={id} title={`${c.short} 국기`} />
+                </span>
+                <span className="cc-name">{c.short}</span>
+                <span className="cc-spec">
+                  <ResourceIcon k={c.specialty} size={11} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="country-detail" style={{ ['--cc' as string]: def.color }}>
+          <div className="cd-head">
+            <span className="cd-flag">
+              <CountryFlag id={selected} title={`${def.short} 국기`} />
+            </span>
+            <div>
+              <b>{def.name}</b>
+              <em>{def.tagline}</em>
             </div>
-          ))}
+            <span className="cd-spec">
+              <ResourceIcon k={def.specialty} size={13} /> {def.specialtyLabel}
+            </span>
+          </div>
+          <p className="cd-ability">
+            <b>{def.ability}</b> — {def.abilityDetail}
+          </p>
+          <div className="cd-produce">
+            <span className="cd-prod-h">생산</span>
+            {ORDER.map((k) => (
+              <span key={k} className="hk-item">
+                <ResourceIcon k={k} size={12} />
+                {def.produce[k]}
+              </span>
+            ))}
+            <span className="cd-prod-h">시작</span>
+            {ORDER.map((k) => (
+              <span key={`s-${k}`} className="hk-item is-start">
+                <ResourceIcon k={k} size={12} />
+                {def.start[k]}
+              </span>
+            ))}
+          </div>
         </div>
-        <p className="tiny-note">
-          <CountryFlag id={selected} /> {def.name} — {def.abilityDetail}
-        </p>
       </section>
 
       <section>
@@ -156,11 +213,13 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
                 className={`rival ${on ? 'is-on' : ''}`}
                 style={{ ['--cc' as string]: c.color }}
                 onClick={() => toggleRival(id)}
+                aria-pressed={on}
               >
                 <span>
                   <CountryFlag id={id} title={`${c.short} 국기`} />
                 </span>
                 <b>{c.short}</b>
+                {on && <i>{rivals.indexOf(id) + 1}</i>}
               </button>
             );
           })}
@@ -170,66 +229,34 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           {rivals.map((r) => (
             <CountryFlag key={r} id={r} title={`${COUNTRIES[r].short} 국기`} />
           ))}{' '}
-          — {total}개국 대전
+          — {total}개국 대전 · 나라를 눌러 상대를 바꿉니다
         </p>
       </section>
 
       <section>
         <div className="section-head">
-          <h2>난이도·도움말</h2>
+          <h2>난이도</h2>
+          <span className="hint">참모 안내는 게임 중 메뉴에서</span>
         </div>
-        <div className="mode-row">
-          <button
-            type="button"
-            className={`mode-card ${!support ? 'is-on' : ''}`}
-            onClick={() => { sfx.tap(); setSupport(false); }}
-          >
-            <span className="mode-ico">🎯</span>
+        <div className="support-row">
+          <button type="button" className={`support-card ${!support ? 'is-on' : ''}`} onClick={() => { sfx.tap(); setSupport(false); }}>
+            <UIIcon k="trophy" size={18} />
             <b>일반</b>
-            <span>정석 규칙으로 겨루는 기본 난이도</span>
+            <em>정석 규칙으로 겨루는 기본 난이도</em>
           </button>
-          <button
-            type="button"
-            className={`mode-card ${support ? 'is-on' : ''}`}
-            onClick={() => { sfx.tap(); setSupport(true); }}
-          >
-            <span className="mode-ico">🧸</span>
+          <button type="button" className={`support-card ${support ? 'is-on' : ''}`} onClick={() => { sfx.tap(); setSupport(true); }}>
+            <UIIcon k="aid" size={18} />
             <b>지원 (초보·어린이)</b>
-            <span>시작 자금 +30% · 식량 +1 · 발전비 20% 할인</span>
-          </button>
-        </div>
-        <p className="tiny-note">행동 참고 안내(참모)는 게임 중 <b>메뉴</b>에서 켜고 끄면 됩니다.</p>
-      </section>
-
-      <section>
-        <div className="section-head">
-          <h2>대전 방식</h2>
-        </div>
-        <div className="mode-row">
-          <button type="button" className={`mode-card ${mode === 'ai' ? 'is-on' : ''}`} onClick={() => { sfx.tap(); setMode('ai'); }}>
-            <span className="mode-ico">🤖</span>
-            <b>1인 AI 대전</b>
-            <span>경제형·발전형·경쟁형·외교형 AI</span>
-          </button>
-          <button
-            type="button"
-            className={`mode-card ${mode === 'online' ? 'is-on' : ''}`}
-            onClick={() => { sfx.tap(); setMode('online'); }}
-          >
-            <span className="mode-ico">🌐</span>
-            <b>온라인 대전</b>
-            <span>4자리 방 코드 · 2~4인 교차 턴</span>
+            <em>시작 자금 +30% · 식량 +1 · 발전비 20% 할인</em>
           </button>
         </div>
       </section>
 
       <div className="home-foot">
-        <span>
-          v9.1 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리
-        </span>
+        <span>v9.3 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리</span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
-            {muted ? '🔇' : '🔊'}
+            <UIIcon k={muted ? 'mute' : 'sound'} size={16} title={muted ? '소리 꺼짐' : '소리 켜짐'} />
           </button>
           <button type="button" className="btn-quiet" onClick={() => setHelp(true)}>
             규칙
@@ -254,7 +281,9 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           }}
         >
           {mode === 'online' ? (
-            '🌐 온라인 대전 시작'
+            <>
+              <UIIcon k="diplomacy" size={17} /> 온라인 대전 시작
+            </>
           ) : (
             <>
               <CountryFlag id={selected} className="cta-flag" /> {def.name}(으)로 시작

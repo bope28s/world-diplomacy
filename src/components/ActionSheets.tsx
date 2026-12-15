@@ -40,11 +40,12 @@ import {
   zaBonusPick,
 } from '../engine/game';
 import { goalBonus, goalDef } from '../data/goals';
-import { personaLine, personaOf } from '../data/aiPersona';
+import { personaFor, personaLine } from '../data/aiPersona';
 import { deltaOf, negRes, previewRows } from '../lib/preview';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
-import ResourceIcon, { ResText } from './ResourceIcon';
+import ResourceIcon, { ResText, UIIcon } from './ResourceIcon';
+import { buildingAsset } from '../lib/buildings';
 import { sfx } from '../audio/sound';
 
 interface BaseProps {
@@ -992,6 +993,29 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       <h3 style={{ marginTop: 6 }}>
         국가 발전 Lv.{me.dev} → {maxed ? 'MAX' : `Lv.${me.dev + 1}`}
       </h3>
+      {/* v9.3 — 지금 건물 → 다음 단계 건물: 성장이 한눈에 보인다 */}
+      <div className={`dev-grow ${maxed ? 'is-max' : ''}`} role="img" aria-label={maxed ? '건물 최고 단계' : `Lv.${me.dev} 건물에서 Lv.${me.dev + 1} 건물로 성장`}>
+        <div className="dg-cell">
+          <img src={buildingAsset(me.country, me.dev)} alt="" draggable={false} />
+          <span>지금 Lv.{me.dev}</span>
+        </div>
+        {!maxed && (
+          <>
+            <span className="dg-arrow" aria-hidden>
+              →
+            </span>
+            <div className="dg-cell is-next">
+              <img
+                src={buildingAsset(me.country, Math.min(RULES.dev.max, me.dev + 1))}
+                alt=""
+                draggable={false}
+              />
+              <span>다음 Lv.{me.dev + 1}</span>
+            </div>
+          </>
+        )}
+        <em>{def.specialtyLabel} 산업 단지</em>
+      </div>
       <p>
         {maxed ? (
           <>
@@ -1050,7 +1074,9 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                     setBranch('growth');
                   }}
                 >
-                  <span className="bp-ico">🏗</span>
+                  <span className="bp-ico">
+                    <UIIcon k="dev" size={22} />
+                  </span>
                   <b>경제 성장형</b>
                   <em>
                     +{devStarReward(3)} · 다음 라운드부터 <ResourceIcon k={specialty} size={11} /> 생산 +{qty}
@@ -1067,7 +1093,9 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                     setBranch('influence');
                   }}
                 >
-                  <span className="bp-ico">🌐</span>
+                  <span className="bp-ico">
+                    <UIIcon k="diplomacy" size={22} />
+                  </span>
                   <b>국제 영향력형</b>
                   <em>+{devStarReward(3) + 1} · 생산 증가 없음</em>
                   <i>막판·추격일 때 — 즉시 별 1개</i>
@@ -1754,8 +1782,11 @@ export function PersonaLine({
   const text = personaLine(game, me, targetId, { kind, phase, reason });
   if (!text) return null;
   const p = playerOf(game, targetId);
+  // v9.3 — 실제 사람 상대(온라인 2~4인)에게는 자동 생성 AI 대사를 붙이지 않는다.
+  //        엔진이 만든 대사는 AI 지도자의 말투이므로, 사람의 말처럼 보이면 안 된다.
+  if (!p.isAI) return null;
   const def = country(p.country);
-  const persona = personaOf(p.country);
+  const persona = personaFor(p);
   return (
     <div className={`persona-line ${compact ? 'is-compact' : ''}`} data-country={p.country}>
       <span className="pl-flag">

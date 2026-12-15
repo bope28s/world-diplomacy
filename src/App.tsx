@@ -52,6 +52,25 @@ export default function App() {
     setSaved(g);
   }, []);
 
+  /**
+   * v9.3 — 즉시 재대전: 방금 끝난 판과 같은 국가·같은 상대 3개국·같은 지원 설정으로 새 판.
+   * 새 seed가 발급되므로 세계 정세 브리핑도 새로 뜨고, 비밀임무도 다시 고른다.
+   */
+  const rematch = useCallback(() => {
+    if (!game) return;
+    const me = game.players.find((p) => p.id === game.myId);
+    if (!me) return;
+    const rivals = game.players.filter((p) => p.id !== game.myId).map((p) => p.country);
+    const g = createGame({
+      myCountry: me.country,
+      aiCountries: rivals,
+      support: me.support,
+      advisor: me.advisor,
+    });
+    setGame(g);
+    setSaved(g);
+  }, [game]);
+
   const toggleMute = useCallback(() => {
     const next = !isMuted();
     applyMuted(next);
@@ -76,9 +95,11 @@ export default function App() {
     return (
       <div className="app">
         <GameScreen
+          key={game.seed}
           game={game}
           setGame={setGame}
           onExit={exit}
+          onRematch={rematch}
           muted={muted}
           onToggleMute={toggleMute}
         />

@@ -56,15 +56,19 @@ import { mergeEvents, mergeOnlineState, setStandIn, standInCandidates } from '..
 import { ROOM_STALE_MS, isStaleRoom, roomLastActiveAt } from '../src/net/cleanup';
 import { fallbackInstanceId, newInstanceId, sameInstance } from '../src/net/instance';
 import { evCursorKey, evCursorValue, parseEvCursor, sessionMatchesRoom } from '../src/onlineSession';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../src/lib/labels';
-import { PERSONA, personaLine, personaOf, worldBrief } from '../src/data/aiPersona';
+import { PERSONA, personaFor, personaLine, personaOf, styleLabel, worldBrief, worldBriefModel } from '../src/data/aiPersona';
 import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
 import { previewRows, previewText } from '../src/lib/preview';
-import ResourceIcon, { ResText, iconName } from '../src/components/ResourceIcon';
+import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/ResourceIcon';
+import { PersonaLine } from '../src/components/ActionSheets';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { keyBeats, starSeries } from '../src/lib/history';
+import { allBuildingFiles, buildingAsset, buildingFiles, buildingStage, preloadBuildings } from '../src/lib/buildings';
+import { playStory, playTitle, rankAtRound, storyHeadline } from '../src/lib/resultStory';
+import { CARD_H, CARD_W, resultCardModel, resultCardSvg, saveResultCardPng } from '../src/lib/resultCard';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
 
@@ -3112,7 +3116,8 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/fx-dev-ring/.test(map), 'v9.1 지도 — 발전 성장 링');
   const gs = src('../src/components/GameScreen.tsx');
   ok(/fx=\{mapFx\}/.test(gs), 'v9.1 지도 — 상태 연출을 지도에 전달');
-  ok(/worldBrief\(game\)/.test(gs) && /world-brief/.test(gs), 'v9.1 시작 브리핑 카드');
+  // v9.3 — 브리핑은 지도 위 겹침이 아니라 중앙 팝업 카드(Modal)로 바뀌었다
+  ok(/worldBriefModel\(game\)/.test(gs) && /brief-card/.test(gs) && /<Modal/.test(gs), 'v9.1 시작 브리핑 카드(v9.3 팝업)');
   ok(/chapterLabel\(game\.round\)/.test(gs) && /chapter-flash/.test(gs), 'v9.1 챕터 전환 배너');
   ok(/personaAcceptedLine/.test(gs) && /PersonaLine/.test(gs), 'v9.1 협상 대사 배선');
   const sheets = src('../src/components/ActionSheets.tsx');
@@ -3176,7 +3181,8 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const css = src('../src/index.css');
   const at = css.indexOf('v9.2 — 읽히는 글자');
   ok(at > 0, 'v9.2 CSS 구역 존재');
-  const block = css.slice(at);
+  const v93At = css.indexOf('v9.3 — 상품성·아트 디렉션 완성판');
+  const block = css.slice(at, v93At > at ? v93At : undefined);
   const sizes = [...block.matchAll(/font-size:\s([\d.]+)px/g)].map((m) => Number(m[1]));
   ok(sizes.length > 40, 'v9.2 글자 크기 규칙 수', `${sizes.length}개`);
   const tooSmall = sizes.filter((v) => v < 10.5);
@@ -3186,6 +3192,272 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/\.ri \{[^}]*vertical-align/.test(block), 'v9.2 아이콘 — 글자 기준선 정렬');
   ok(/@media \(max-height: 700px\)[\s\S]{0,260}\.bd\.v51 \.bact \{\s*height: 62px/.test(block), 'v9.2 360×700 행동 버튼 높이 62px');
   ok(/@media \(min-width: 900px\)/.test(block), 'v9.2 넓은 화면 — 4개국·4행동 한 줄');
+}
+
+
+/* ═══════════ v9.3 — 상품성 · 아트 디렉션 · 가독성 완성판 ═══════════ */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+
+  /* (a) 세계 정세 브리핑 — 중앙 팝업 카드 */
+  const g1 = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 9301 });
+  const brief = worldBriefModel(g1);
+  eq(brief.teams.length, 4, 'v9.3 브리핑 — 참가 4개국');
+  eq(
+    brief.teams.map((t) => t.country).join(','),
+    g1.players.map((p) => p.country).join(','),
+    'v9.3 브리핑 — 나라 순서가 판과 같다',
+  );
+  ok(
+    brief.teams.every((t) => !!t.short && !!t.specialty && !!t.specialtyLabel && !!t.label),
+    'v9.3 브리핑 — 국기·특화·성향 라벨',
+  );
+  ok(brief.lines.length >= 2 && brief.lines.length <= 3, 'v9.3 브리핑 — 2~3줄', `${brief.lines.length}줄`);
+  ok(brief.lines[0].includes('R1') && brief.lines.join(' ').includes('특화'), 'v9.3 브리핑 — 라운드·특화 구도');
+  ok(!/승률|우세|유리할 것/.test(brief.lines.join(' ')), 'v9.3 브리핑 — 추측(승률 예측) 없음');
+  eq(worldBrief(g1), brief.lines, 'v9.3 브리핑 — 기존 worldBrief와 같은 문장');
+
+  const gs = src('../src/components/GameScreen.tsx');
+  ok(/<Modal onClose=\{closeBrief\}/.test(gs), 'v9.3 브리핑 — 중앙 팝업(Modal)');
+  ok(/brief-card/.test(gs) && /brief-teams/.test(gs), 'v9.3 브리핑 — 카드 본문·4개국 줄');
+  ok(/<CountryFlag id=\{t\.country\}/.test(gs), 'v9.3 브리핑 — 4개국 국기');
+  ok(/<ResourceIcon k=\{t\.specialty\}/.test(gs), 'v9.3 브리핑 — 자체 SVG 특화 아이콘');
+  ok(/onClick=\{closeBrief\}>\s*확인/.test(gs), 'v9.3 브리핑 — [확인] 1탭으로 닫기');
+  ok(!/world-brief/.test(gs), 'v9.3 지도 위 겹침 브리핑 제거');
+  ok(/localStorage\.getItem\(`wd\.brief\.\$\{game\.seed\}`\)/.test(gs), 'v9.3 브리핑 — 판당 1회');
+  ok(!/16000/.test(gs), 'v9.3 브리핑 — 자동 닫힘 타이머 없음');
+
+  /* (b) 8개국 고유 3D 건물 24장 */
+  eq(buildingStage(1), 1, 'v9.3 건물 — Lv.1 1단계');
+  eq(buildingStage(2), 1, 'v9.3 건물 — Lv.2 1단계');
+  eq(buildingStage(3), 2, 'v9.3 건물 — Lv.3 2단계');
+  eq(buildingStage(4), 2, 'v9.3 건물 — Lv.4 2단계');
+  eq(buildingStage(5), 3, 'v9.3 건물 — Lv.5 3단계');
+  eq(buildingAsset('KR', 1), '/buildings/kr-1.webp', 'v9.3 건물 — 한국 1단계 경로');
+  eq(buildingAsset('AU', 5), '/buildings/au-3.webp', 'v9.3 건물 — 호주 3단계 경로');
+  eq(buildingFiles('ZA').length, 3, 'v9.3 건물 — 나라당 3장');
+  const allFiles = allBuildingFiles(DEFAULT_POOL);
+  eq(allFiles.length, 24, 'v9.3 건물 — 8개국 × 3단계 = 24장');
+  eq(new Set(allFiles).size, 24, 'v9.3 건물 — 24장 모두 다른 파일');
+  let totalBytes = 0;
+  let missing = 0;
+  let tooBig = 0;
+  for (const url of allFiles) {
+    const abs = new URL(`../public${url}`, import.meta.url);
+    if (!existsSync(abs)) {
+      missing += 1;
+      continue;
+    }
+    const size = statSync(abs).size;
+    totalBytes += size;
+    if (size > 40 * 1024) tooBig += 1;
+  }
+  eq(missing, 0, 'v9.3 건물 — 24장 파일이 모두 있다');
+  eq(tooBig, 0, 'v9.3 건물 — 한 장 40KB 이하(경량)');
+  ok(totalBytes / 1024 < 520, 'v9.3 건물 — 24장 합계 520KB 이하', `${Math.round(totalBytes / 1024)}KB`);
+  ok(/preloadBuildings\(participatingCountries\(game\)\)/.test(gs), 'v9.3 건물 — 판 시작 시 참가국만 프리로드');
+  const participants = g1.players.map((p) => p.country);
+  eq(allBuildingFiles(participants).length, 12, 'v9.3 건물 — 참가 4개국 12장');
+  ok(typeof preloadBuildings === 'function', 'v9.3 건물 — 프리로드 헬퍼(비차단)');
+  const mapSrc = src('../src/components/WorldMap.tsx');
+  ok(/buildingAsset\(countryId, lv\)/.test(mapSrc), 'v9.3 지도 — 나라별 건물 사용');
+  ok(!/\$\{specialty\}-\$\{buildingStage/.test(mapSrc), 'v9.3 지도 — 특화 자원별 12장 방식 제거');
+
+  /* (c) AI 성향 라벨 = 실제 판단 style */
+  const LABEL: Record<string, string> = {
+    economy: '경제형',
+    grow: '발전형',
+    rival: '경쟁형',
+    diplomacy: '외교형',
+    balance: '균형형',
+  };
+  ok(
+    g1.players.every((p) => personaFor(p).label === styleLabel(p.style) && styleLabel(p.style) === LABEL[p.style]),
+    'v9.3 AI 성향 — 라벨이 style과 100% 일치',
+  );
+  const stylesInPlay = new Set(g1.players.filter((p) => p.isAI).map((p) => p.style));
+  eq([...stylesInPlay].sort().join(','), 'economy,grow,rival', 'v9.3 AI 성향 — 세 AI 좌석의 성향');
+  const fourAI = createGame({ simulation: true, countries: ['KR', 'US', 'CN', 'BR'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed: 9302 });
+  eq(
+    [...new Set(fourAI.players.map((p) => p.style))].sort().join(','),
+    'diplomacy,economy,grow,rival',
+    'v9.3 AI 성향 — 네 성향이 모두 등장',
+  );
+  eq(fourAI.players.map((p) => personaFor(p).label).join(','), '경제형,발전형,경쟁형,외교형', 'v9.3 AI 성향 — 네 라벨');
+  ok(/personaFor\(target\)/.test(src('../src/data/aiPersona.ts')), 'v9.3 AI 대사 — 실제 style 라벨 사용');
+  ok(!/personaOf\(target\.country\)/.test(src('../src/data/aiPersona.ts')), 'v9.3 AI 대사 — 나라 고정 라벨 제거');
+  // 성향 라벨은 나라가 아니라 좌석 순서(style)를 따라간다
+  const seatA = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 9303 });
+  const aiA = seatA.players.filter((p) => p.isAI);
+  eq(aiA.map((p) => personaFor(p).label).join(','), '경제형,발전형,경쟁형', 'v9.3 AI 성향 — 좌석 순 style 라벨');
+
+  /* (d) 온라인 사람 상대에게는 AI 대사를 붙이지 않는다 */
+  const hg = createGame({
+    seats: [
+      { id: 'h1', name: '나', country: 'KR' },
+      { id: 'h2', name: '친구', country: 'US' },
+    ],
+    myId: 'h1',
+    seed: 9304,
+  });
+  const hme = hg.players.find((p) => p.id === 'h1')!;
+  const humanLine = renderToStaticMarkup(
+    createElement(PersonaLine, { game: hg, me: hme, targetId: 'h2', kind: 'trade', phase: 'offer' }),
+  );
+  eq(humanLine, '', 'v9.3 사람 상대 — AI 대사 숨김');
+  const aiTarget = g1.players.find((p) => p.isAI)!;
+  const aiLine = renderToStaticMarkup(
+    createElement(PersonaLine, { game: g1, me: g1.players.find((p) => p.id === g1.myId)!, targetId: aiTarget.id, kind: 'trade', phase: 'offer' }),
+  );
+  ok(/persona-line/.test(aiLine), 'v9.3 AI 상대 — 대사 표시');
+  ok(aiLine.includes(personaFor(aiTarget).label), 'v9.3 AI 상대 — style 라벨 표시');
+  ok(/if \(!p\.isAI\) return null/.test(src('../src/components/ActionSheets.tsx')), 'v9.3 PersonaLine — 사람이면 null');
+
+  /* (e) 칭호·서사 — 실제 데이터 근거만 */
+  let fin = createGame({
+    simulation: true,
+    countries: ['KR', 'US', 'CN', 'BR'],
+    strategies: ['economy', 'grow', 'rival', 'diplomacy'],
+    seed: 9305,
+  });
+  let guard = 0;
+  while (fin.phase !== 'finished' && guard < 500) {
+    fin = stepAITurn(fin);
+    guard += 1;
+  }
+  ok(fin.phase === 'finished', 'v9.3 칭호 — 시뮬레이션 완주', `${guard}스텝`);
+  const rows = resultStandings(fin);
+  const story = playStory(fin, rows);
+  ok(story.lines.length >= 2 && story.lines.length <= 3, 'v9.3 서사 — 2~3줄', `${story.lines.length}줄`);
+  ok(story.lines.slice(0, 2).every((l) => /\d/.test(l)), 'v9.3 서사 — 앞 두 줄에 실제 숫자');
+  ok(story.lines.filter((l) => /\d/.test(l)).length >= 2, 'v9.3 서사 — 숫자 근거 2줄 이상');
+  ok(/\d/.test(story.title.basis), 'v9.3 칭호 — 근거에 숫자');
+  ok(!/덕분|때문에|운이|행운/.test(story.lines.join(' ')), 'v9.3 서사 — 거짓 인과 없음');
+  ok(
+    ['역전의 전략가', '흔들림 없는 지휘관', '계약의 지배자', '동맹의 설계자', '최다 별의 승자', '냉정한 승부사', '교역의 거상', '산업의 개척', '동맹의 중재자', '아슬아슬한 준우승자', '끝까지 간 도전자'].includes(
+      story.title.title,
+    ),
+    'v9.3 칭호 — 정해진 목록 안',
+    story.title.title,
+  );
+  const titleFromData = playTitle(fin, rows.find((r) => r.id === fin.myId)!);
+  eq(titleFromData.title, story.title.title, 'v9.3 칭호 — playTitle/playStory 일치');
+  const r7 = rankAtRound(fin, 7);
+  eq(r7.length, 4, 'v9.3 라운드 순위 — 4개국');
+  ok(r7.every((x) => x.rank >= 1 && x.rank <= 4), 'v9.3 라운드 순위 — 1~4위');
+  ok(
+    r7.filter((x) => x.rank === 1).length >= 1 && r7.every((x) => x.stars >= 0),
+    'v9.3 라운드 순위 — 1위 존재',
+  );
+  ok(storyHeadline(fin, rows).includes('우승'), 'v9.3 한 줄 요약 — 우승국 포함');
+
+  /* (f) 즉시 재대전 — 싱글·온라인 */
+  const app = src('../src/App.tsx');
+  ok(/const rematch = useCallback/.test(app) && /onRematch=\{rematch\}/.test(app), 'v9.3 재대전 — 싱글 배선');
+  ok(
+    /const rivals = game\.players\.filter\(\(p\) => p\.id !== game\.myId\)\.map\(\(p\) => p\.country\)/.test(app),
+    'v9.3 재대전 — 같은 상대 3개국',
+  );
+  ok(/support: me\.support/.test(app) && /advisor: me\.advisor/.test(app), 'v9.3 재대전 — 지원·참모 설정 유지');
+  ok(/key=\{game\.seed\}/.test(app), 'v9.3 재대전 — 새 판이면 화면을 새로 마운트');
+  const res = src('../src/components/ResultScreen.tsx');
+  ok(/즉시 재대전/.test(res), 'v9.3 결과 — 즉시 재대전 버튼');
+  ok(/onRematch && \(/.test(res) && /onRestart/.test(res), 'v9.3 결과 — 새 게임 시작과 구분');
+  ok(/onRematch=\{onRematch\}/.test(gs), 'v9.3 결과 — GameScreen이 재대전을 넘긴다');
+  const op = src('../src/components/OnlinePlay.tsx');
+  ok(/const rematch = useCallback/.test(op), 'v9.3 온라인 재대전 — 함수');
+  ok(/instanceId: newInstanceId\(\)/.test(op), 'v9.3 온라인 재대전 — 새 판 ID');
+  ok(/gameInstance\.current/.test(op), 'v9.3 온라인 재대전 — 새 판으로 갈아 끼우기');
+  ok(/rematchHint/.test(op), 'v9.3 온라인 재대전 — 비방장 안내');
+
+  /* (g) 결과 이미지 카드 — Canvas PNG + 텍스트 폴백 */
+  const model = resultCardModel(fin, rows, new Date('2026-12-16T07:00:00+09:00'));
+  eq(model.rows.length, 4, 'v9.3 카드 — 4개국 순위');
+  ok(model.rows.every((r, i) => i === 0 || model.rows[i - 1].rank <= r.rank), 'v9.3 카드 — 순위 오름차순');
+  ok(!!model.winner && model.winnerStars >= 0, 'v9.3 카드 — 우승국·별');
+  ok(!!model.title && !!model.basis, 'v9.3 카드 — 칭호·근거');
+  eq(model.points.length, fin.maxRounds, 'v9.3 카드 — ⭐ 추이 10점');
+  const svgCard = resultCardSvg(model);
+  ok(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(svgCard), 'v9.3 카드 — SVG 문자열');
+  ok(svgCard.includes(`width="${CARD_W}"`) && svgCard.includes(`height="${CARD_H}"`), 'v9.3 카드 — 1080×1350');
+  ok(svgCard.includes(model.winner) && svgCard.includes(model.title), 'v9.3 카드 — 우승국·칭호');
+  ok(svgCard.includes('라운드별 별 추이'), 'v9.3 카드 — ⭐ 미니 차트');
+  eq((svgCard.match(/<polyline/g) ?? []).length, 4, 'v9.3 카드 — 4개국 선');
+  ok(!/href=|foreignObject|<image/.test(svgCard), 'v9.3 카드 — 외부 리소스 없음(캔버스 오염 방지)');
+  ok(svgCard.includes('world-diplomacy.vercel.app'), 'v9.3 카드 — 주소');
+  ok(/export async function saveResultCardPng/.test(src('../src/lib/resultCard.ts')), 'v9.3 카드 — 저장 헬퍼');
+  ok(/canvas\.toBlob/.test(src('../src/lib/resultCard.ts')), 'v9.3 카드 — Canvas → PNG');
+  ok(/canShare/.test(src('../src/lib/resultCard.ts')) && /navigator/.test(src('../src/lib/resultCard.ts')), 'v9.3 카드 — 공유 시트');
+  ok(/결과 이미지 저장/.test(res) && /copyShare\(\)/.test(res), 'v9.3 카드 — 버튼·텍스트 폴백');
+  ok(typeof saveResultCardPng === 'function', 'v9.3 카드 — 헬퍼 내보내기');
+
+  /* (h) 발전 창 — 지금 건물 → 다음 단계 건물 */
+  const sheets = src('../src/components/ActionSheets.tsx');
+  ok(/dev-grow/.test(sheets), 'v9.3 발전 미리보기 — 블록');
+  ok(/buildingAsset\(me\.country, me\.dev\)/.test(sheets), 'v9.3 발전 미리보기 — 현재 건물');
+  ok(/buildingAsset\(me\.country, Math\.min\(RULES\.dev\.max, me\.dev \+ 1\)\)/.test(sheets), 'v9.3 발전 미리보기 — 다음 건물');
+  eq((sheets.match(/<img/g) ?? []).length >= 2, true, 'v9.3 발전 미리보기 — 이미지 두 장');
+
+  /* (i) 남은 이모지 → 자체 SVG */
+  const icons = src('../src/components/ResourceIcon.tsx');
+  for (const k of ['dev', 'trade', 'diplomacy', 'aid', 'compass', 'medal', 'trophy', 'crown', 'goal', 'sound', 'mute']) {
+    ok(new RegExp(`\\n  ${k}:`).test(icons), `v9.3 UI 아이콘 — ${k}`);
+  }
+  ok(/export function uiIconName/.test(icons), 'v9.3 UI 아이콘 — 이름 함수');
+  for (const [k, name] of [
+    ['dev', '발전'],
+    ['trade', '무역'],
+    ['diplomacy', '외교'],
+    ['aid', '원조'],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(UIIcon, { k, title: name }));
+    ok(/<svg/.test(html) && html.includes(`data-icon="${k}"`), `v9.3 ${k} 아이콘 렌더`);
+    ok(html.includes(`aria-label="${name}"`), `v9.3 ${k} 아이콘 접근성 이름`);
+  }
+  for (const tag of ['<UIIcon k="dev"', '<UIIcon k="trade"', '<UIIcon k="diplomacy"', '<UIIcon k="aid"']) {
+    ok(gs.includes(tag), `v9.3 행동 버튼 — ${tag.slice(9, -1)}`);
+  }
+  ok(!/className="bact-ico">[🏭🤝🌐🎁]/.test(gs), 'v9.3 행동 버튼 — 이모지 제거');
+  ok(/<UIIcon k="medal"/.test(gs), 'v9.3 범례 — 공개상 메달 아이콘');
+  ok(/<UIIcon k="compass"/.test(gs), 'v9.3 참모 — 나침반 아이콘');
+  ok(/<UIIcon k=\{muted \? 'mute' : 'sound'\}/.test(gs), 'v9.3 상단 — 소리 아이콘');
+  ok(/<UIIcon k="crown"/.test(gs) && /<UIIcon k="goal"/.test(gs), 'v9.3 배지 — 선두 왕관·비밀임무');
+  ok(/<UIIcon k="trophy"/.test(src('../src/components/WorldMap.tsx')), 'v9.3 지도 — 계약 수주 트로피 SVG');
+  ok(/<UIIcon k="crown"/.test(src('../src/components/WorldMap.tsx')), 'v9.3 지도 — 선두 왕관 SVG');
+
+  /* (j) 가독성 — 핵심 글자 14~16px */
+  const css = src('../src/index.css');
+  const v93At = css.indexOf('v9.3 — 상품성·아트 디렉션 완성판');
+  ok(v93At > 0, 'v9.3 CSS 구역 존재');
+  const v93 = css.slice(v93At);
+  ok(/\.bd\.v51 \.bc-main2 b \{\s*font-size: 15px/.test(v93), 'v9.3 나라 이름 15px');
+  ok(/\.bd\.v51 \.bc-main2 span \{[^}]*font-size: 13px/.test(v93), 'v9.3 별·Lv 13px');
+  ok(/\.bd\.v51 \.brs b \{[^}]*font-size: 16px[^}]*font-weight: 900/.test(v93), 'v9.3 자원 보유량 16px 볼드');
+  ok(/\.bd\.v51 \.bact b \{\s*font-size: 14px/.test(v93), 'v9.3 행동 버튼 14px');
+  ok(/\.bd\.v51 \.bact em \{\s*font-size: 12px/.test(v93), 'v9.3 행동 버튼 부제 12px');
+  ok(/\.sheet p,[\s\S]{0,120}font-size: 13px/.test(v93), 'v9.3 시트 본문 13px');
+  ok(/\.brief-lines \{[^}]*font-size: 14\.5px/.test(v93), 'v9.3 브리핑 본문 14.5px');
+  const sizes93 = [...v93.matchAll(/font-size:\s([\d.]+)px/g)].map((m) => Number(m[1]));
+  ok(sizes93.length > 40, 'v9.3 글자 크기 규칙 수', `${sizes93.length}개`);
+  ok(sizes93.every((v) => v >= 9.5), 'v9.3 9.5px 미만 글자 없음', sizes93.filter((v) => v < 9.5).join(','));
+  ok(/@media \(max-height: 700px\)/.test(v93), 'v9.3 360×700 대응');
+  ok(/prefers-reduced-motion[\s\S]{0,120}celebrate/.test(v93), 'v9.3 연출 — 모션 최소화 대응');
+
+  /* (k) 타이틀 화면 리뉴얼 */
+  const home = src('../src/components/Home.tsx');
+  ok(/home-title/.test(home) && /home-hero is-board/.test(home), 'v9.3 타이틀 — 보드게임 표지');
+  ok(/hero-art/.test(home) && /WorldMap/.test(home), 'v9.3 타이틀 — 세계지도 배경');
+  ok(/hero-seal/.test(home) && /hero-flags/.test(home), 'v9.3 타이틀 — 브랜드 인장·8개국 국기');
+  ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
+  ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
+  ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
+  ok(/v9\.3 ·/.test(home), 'v9.3 타이틀 — 버전 표기');
+  ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
+
+  /* (l) 승리 연출·결과 */
+  ok(/className="celebrate"/.test(res), 'v9.3 결과 — 축하 연출');
+  ok(/play-title/.test(res), 'v9.3 결과 — 플레이 칭호 카드');
+  ok(/story\.lines\.map/.test(res), 'v9.3 결과 — 서사 줄');
 }
 
 /* 결과 */

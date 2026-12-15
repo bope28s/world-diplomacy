@@ -18,6 +18,7 @@ import GameScreen from './GameScreen';
 import CountryFlag from './CountryFlag';
 import { sfx } from '../audio/sound';
 import { clearOnlineSession, loadOnlineSession, saveOnlineSession, sessionMatchesRoom, touchOnlineSession } from '../onlineSession';
+import { newInstanceId } from '../net/instance';
 
 /** 상태가 실제로 달라졌을 때만 리렌더한다 — 2초 폴링마다 전체 화면이 다시 그려지지 않게 */
 function sameGame(a: GameState | null, b: GameState | null): boolean {
@@ -73,6 +74,13 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const claiming = useRef(false);
   const noticeTimer = useRef<number | null>(null);
   const channel = useRef<ReturnType<typeof subscribeRoom> | null>(null);
+  /**
+   * v9.3 — 지금 화면이 보고 있는 판(instanceId).
+   * 같은 방에서 즉시 재대전하면 방의 instanceId가 새로 발급된다. 폴링·구독이 그것을 보면
+   * 낡은(끝난) 판과 병합하지 않고 새 판으로 갈아 끼운다. (turnSerial 0인 새 판이
+   * '덜 진행된 상태'로 판정돼 결과 화면에 머무는 것을 막는다)
+   */
+  const gameInstance = useRef<string>('');
 
   const showNotice = useCallback((text: string, tone: 'warn' | 'ok' = 'warn', ms = 6000) => {
     setNotice({ id: Date.now(), text, tone });
@@ -167,7 +175,11 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           // myId를 덧붙인 새 객체가 아니라 원본을 먼저 검사해야 실제 수리가 있었는지 알 수 있다
           const repaired = repairStart(next.game);
           const remote = repaired === next.game ? { ...next.game, myId: seat.id } : { ...repaired, myId: seat.id };
+          // 같은 방에서 새 판이 시작됐다(즉시 재대전) — 병합하지 않고 새 판으로 갈아 끼운다
+          const fresh = next.instanceId !== gameInstance.current;
+          if (fresh) gameInstance.current = next.instanceId;
           setGame((prev) => {
+            if (fresh) return remote;
             const merged = prev ? mergeOnlineState(prev, remote) : remote;
             return sameGame(prev, merged) ? prev : merged;
           });
@@ -200,6 +212,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
   const attach = (r: RoomData, mySeat: Seat) => {
     setRoom(r);
     setSeat(mySeat);
+    gameInstance.current = r.instanceId ?? '';
     // 새로고침·재접속·앱 재시작해도 같은 방으로 돌아온다(진행 중인 온라인 게임 이어하기)
     // v8.5 — 그 방의 판(instanceId)까지 함께 남겨, 코드를 되살려 쓴 다른 판으로 돌아가지 않게 한다
     saveOnlineSession(r.code, mySeat, r.instanceId ?? '');
@@ -211,7 +224,10 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
         // 원본으로 수리 여부를 먼저 판단한다 — 새 객체를 넘기면 항상 '바뀐 것'이 된다
         const fixed = repairStart(next.game);
         const remote = fixed === next.game ? { ...next.game, myId: mySeat.id } : { ...fixed, myId: mySeat.id };
+        const fresh = next.instanceId !== gameInstance.current;
+        if (fresh) gameInstance.current = next.instanceId;
         setGame((prev) => {
+          if (fresh) return remote;
           const merged = prev ? mergeOnlineState(prev, remote) : remote;
           return sameGame(prev, merged) ? prev : merged;
         });
@@ -383,6 +399,45 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     }
   };
 
+  /**
+   * v9.3 — 같은 방에서 즉시 재대전(방장 전용).
+   * 좌석·국가·지원 설정은 그대로 두고 새 seed·새 판 ID로 다시 시작한다.
+   * 다른 기기는 폴링·구독에서 instanceId가 바뀐 것을 보고 새 판으로 갈아 끼운다.
+   */
+  const rematch = useCallback(async () => {
+    if (!room || !seat) return;
+    if (room.hostId !== seat.id) {
+      showNotice('방장만 재대전을 시작할 수 있어요.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await updateRoom(room.code, (r) => {
+        if (r.hostId !== seat.id) throw new Error('방장만 재대전을 시작할 수 있어요.');
+        const seats = r.seats.map((x) => ({
+          id: x.id,
+          name: x.name,
+          country: x.country,
+          support: x.support,
+          advisor: x.advisor,
+        }));
+        const g = createGame({ myCountry: seat.country, seats, seed: Date.now(), myId: seat.id });
+        return { ...r, status: 'playing' as const, game: g, instanceId: newInstanceId() };
+      });
+      gameInstance.current = next.instanceId;
+      setRoom(next);
+      if (next.game) setGame({ ...next.game, myId: seat.id });
+      setPhase('playing');
+      sfx.event();
+      showNotice('새 판을 시작했습니다 — 같은 좌석·같은 나라로 다시 겨룹니다', 'ok', 5000);
+    } catch (e) {
+      showNotice(e instanceof Error ? e.message : '재대전을 시작하지 못했어요.');
+      sfx.fail();
+    } finally {
+      setBusy(false);
+    }
+  }, [room, seat, showNotice]);
+
   const syncGame = useCallback(
     (next: GameState) => {
       if (!room || !seat) return;
@@ -500,11 +555,18 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     return (
       <div className="app">
         <GameScreen
+          key={game.seed}
           game={game}
           setGame={syncGame}
           onExit={exitAll}
           muted={muted}
           onToggleMute={onToggleMute}
+          onRematch={room && seat && room.hostId === seat.id ? rematch : undefined}
+          rematchHint={
+            room && seat && room.hostId !== seat.id
+              ? '즉시 재대전은 방장이 시작합니다 — 시작되면 이 화면이 새 판으로 바뀝니다.'
+              : undefined
+          }
           online={{
             code: room?.code ?? '',
             instanceId: room?.instanceId ?? '',

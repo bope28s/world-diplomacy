@@ -9763,3 +9763,808 @@ button {
 .bd.v51 .brs .upw {
   font-size: 10.5px;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v9.3 — 상품성·아트 디렉션 완성판
+   ① 타이틀 화면(보드게임 표지)  ② 세계 정세 브리핑 팝업 카드
+   ③ 핵심 글자·숫자 확대(14~16px)  ④ 발전 건물 미리보기
+   ⑤ 승리 연출 · 플레이 칭호 · 결과 카드 · 즉시 재대전
+   (규칙·수치·8개국·4대 행동·10라운드·3D 건물 규칙은 그대로)
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── ① 타이틀 화면 ── */
+.home.home-title {
+  gap: 15px;
+  background: linear-gradient(180deg, #eef3f7 0, var(--bg) 220px);
+}
+.home-title .home-hero.is-board {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 20px 17px 17px;
+  min-height: 196px;
+  color: #f3f8fc;
+  background:
+    radial-gradient(120% 150% at 85% 0%, rgba(91, 141, 255, 0.35), transparent 60%),
+    radial-gradient(90% 120% at 0% 100%, rgba(240, 185, 63, 0.22), transparent 65%),
+    linear-gradient(165deg, #0c1e33, #0a1727 55%, #122a44);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 16px 34px -20px rgba(8, 20, 32, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.home-title .hero-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.55;
+  -webkit-mask-image: radial-gradient(120% 100% at 50% 10%, #000 30%, transparent 78%);
+  mask-image: radial-gradient(120% 100% at 50% 10%, #000 30%, transparent 78%);
+}
+.home-title .hero-art .worldmap,
+.home-title .hero-art .worldmap-stage {
+  height: 100%;
+}
+.home-title .hero-art .hero-map {
+  margin: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.home-title .hero-art .marker,
+.home-title .hero-art .building {
+  display: none;
+}
+.home-title .hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.home-title .eyebrow {
+  color: #9fc0d8;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-title .home-hero h1 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 33px;
+  line-height: 1.1;
+  color: #f7fbff;
+  text-shadow: 0 2px 10px rgba(6, 18, 30, 0.55);
+}
+.home-title .home-hero h1 span {
+  color: #ffd77a;
+}
+.home-title .hero-seal {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffe9a8, #f0b93f);
+  box-shadow: 0 2px 0 #a9761d, 0 6px 14px rgba(240, 185, 63, 0.4);
+  flex: 0 0 auto;
+}
+.home-title .hero-seal svg {
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.5));
+}
+.home-title .home-hero .hero-sub {
+  margin: 0;
+  font-size: 15px;
+  color: #e6f0f8;
+  font-weight: 800;
+}
+.home-title .hero-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 1px;
+}
+.home-title .hero-flags .hf {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.home-title .hero-flags svg {
+  width: 21px;
+  height: 14px;
+}
+.home-title .hero-line {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #b6cfe2;
+}
+.home-title .hero-line b {
+  color: #ffe09a;
+}
+
+.home-title .home-modes {
+  margin-top: 2px;
+}
+.home-title .mode-card {
+  position: relative;
+  gap: 4px;
+  padding: 14px 14px 13px;
+  border-radius: 15px;
+  border: 2px solid #fff;
+  box-shadow: 0 4px 0 rgba(35, 55, 75, 0.08), var(--shadow-sm);
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.home-title .mode-card:active {
+  transform: translateY(1px);
+}
+.home-title .mode-card.is-on {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #fff8e6, var(--card-2));
+  box-shadow: 0 4px 0 rgba(169, 118, 29, 0.18), 0 10px 20px -12px rgba(169, 118, 29, 0.6);
+}
+.home-title .mode-card .mode-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: #eef3f8;
+  border: 1px solid #dde7ef;
+  margin-bottom: 3px;
+}
+.home-title .mode-card b {
+  font-size: 15.5px;
+}
+.home-title .mode-card span {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+/* 나라 고르기 — 4열 국기 카드 + 고른 나라 상세 */
+.home-title .country-grid.is-pick {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+.home-title .country-card.is-mini {
+  align-items: center;
+  gap: 4px;
+  padding: 9px 4px 8px;
+  text-align: center;
+  border-radius: 13px;
+  box-shadow: 0 3px 0 rgba(35, 55, 75, 0.07), var(--shadow-sm);
+}
+.home-title .country-card.is-mini::before {
+  width: 100%;
+  height: 4px;
+  bottom: auto;
+  border-radius: 13px 13px 0 0;
+}
+.home-title .country-card.is-mini::after {
+  display: none;
+}
+.home-title .country-card.is-mini .cc-check {
+  top: 7px;
+  right: 7px;
+  width: 15px;
+  height: 15px;
+  font-size: 9.5px;
+}
+.home-title .country-card.is-mini .cc-flag svg {
+  width: 30px;
+  height: 20px;
+}
+.home-title .country-card.is-mini .cc-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+.home-title .country-card.is-mini .cc-spec {
+  display: inline-flex;
+  opacity: 0.9;
+}
+
+.home-title .country-detail {
+  margin-top: 9px;
+  padding: 12px 13px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #ffffff, var(--card-2));
+  border: 2px solid #fff;
+  border-left: 5px solid var(--cc);
+  box-shadow: 0 4px 0 rgba(35, 55, 75, 0.07), var(--shadow-sm);
+}
+.home-title .cd-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.home-title .cd-flag svg {
+  width: 34px;
+  height: 23px;
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(20, 40, 60, 0.2);
+}
+.home-title .cd-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.home-title .cd-head b {
+  font-size: 15.5px;
+  color: var(--ink);
+}
+.home-title .cd-head em {
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.home-title .cd-spec {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #fff6e0;
+  border: 1px solid #eed69c;
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a5a12;
+  white-space: nowrap;
+}
+.home-title .cd-ability {
+  margin: 8px 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.home-title .cd-ability b {
+  color: var(--ink);
+}
+.home-title .cd-produce {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.home-title .cd-prod-h {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--dim);
+  margin-left: 2px;
+}
+.home-title .cd-prod-h:first-child {
+  margin-left: 0;
+}
+.home-title .hk-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: #f2f6fa;
+  border: 1px solid #e3ebf2;
+  font-weight: 800;
+}
+.home-title .hk-item.is-start {
+  background: #fbf6ea;
+  border-color: #efe0c2;
+}
+.home-title .rival {
+  position: relative;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  box-shadow: 0 2px 0 rgba(35, 55, 75, 0.07);
+}
+.home-title .rival b {
+  font-size: 12.5px;
+}
+.home-title .rival i {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: var(--cc);
+  color: #fff;
+}
+.home-title .support-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.home-title .support-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 2px solid #fff;
+  background: var(--card);
+  box-shadow: 0 3px 0 rgba(35, 55, 75, 0.07), var(--shadow-sm);
+  text-align: left;
+}
+.home-title .support-card.is-on {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #fff8e6, var(--card-2));
+}
+.home-title .support-card b {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.home-title .support-card em {
+  font-style: normal;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* ── ② 세계 정세 브리핑 — 중앙 팝업 카드 ── */
+.brief-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  text-align: left;
+}
+.brief-card .eyebrow {
+  color: var(--dim);
+}
+.brief-title {
+  margin: -2px 0 0;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.brief-teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.brief-team {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  background: #fffdf6;
+  border: 1.5px solid var(--line-2);
+  box-shadow: 0 2px 0 rgba(35, 55, 75, 0.05);
+}
+.brief-team.is-me {
+  border-color: var(--gold);
+  background: #fff8e6;
+  box-shadow: 0 2px 0 rgba(169, 118, 29, 0.18);
+}
+.brief-team .bt-flag svg {
+  width: 26px;
+  height: 18px;
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(20, 40, 60, 0.2);
+}
+.brief-team b {
+  font-size: 15px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.brief-team .bt-spec {
+  grid-column: 2 / 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.brief-team em {
+  grid-row: 1 / span 2;
+  grid-column: 3 / 4;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a5a12;
+  background: #fff3d6;
+  border: 1px solid #eed69c;
+  border-radius: 8px;
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+.brief-lines {
+  margin: 1px 0 0;
+  padding-left: 19px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.brief-lines li::marker {
+  color: var(--gold-2);
+}
+/* 360px 폭에서는 4개국을 한 줄에 하나씩 — 이름·특화·성향이 잘리지 않는다 */
+@media (max-width: 399px) {
+  .brief-card {
+    gap: 8px;
+  }
+  .brief-teams {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .brief-team {
+    padding: 6px 9px;
+    gap: 1px 8px;
+  }
+  .brief-team .bt-flag svg {
+    width: 24px;
+    height: 16px;
+  }
+  .brief-team b {
+    font-size: 14.5px;
+  }
+  .brief-team .bt-spec {
+    font-size: 12px;
+  }
+  .brief-team em {
+    font-size: 11.5px;
+    padding: 2px 6px;
+  }
+  .brief-lines {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .brief-title {
+    font-size: 19px;
+  }
+  .brief-comp .bc-group {
+    font-size: 13px;
+    padding: 2px 7px 2px 5px;
+  }
+}
+
+/* ── ③ 핵심 글자·숫자 확대 (360×700에서 잘림 없이) ── */
+.bd.v51 .bc-main2 b {
+  font-size: 15px;
+  line-height: 1.15;
+}
+.bd.v51 .bc-main2 span {
+  font-size: 13px;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bd.v51 .bc-main2 .bc-last {
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.bd.v51 .bc-n {
+  width: 14px;
+  font-size: 12px;
+}
+.bd.v51 .bd-rank .bc {
+  padding: 6px 8px;
+  gap: 7px;
+}
+/* 15px 이름을 키우면서 카드 높이는 62px로 — 지도에 높이를 돌려준다 */
+.bd.v51 .bc-main2 {
+  gap: 0;
+  line-height: 1.1;
+}
+.bd.v51 .bc-main2 b {
+  line-height: 1.12;
+}
+.bd.v51 .bc-main2 span,
+.bd.v51 .bc-main2 .bc-last {
+  line-height: 1.18;
+}
+.bd.v51 .brs b {
+  font-size: 16px;
+  font-weight: 900;
+}
+.bd.v51 .brs-dev b {
+  font-size: 12.5px;
+}
+.bd.v51 .brs-dev span {
+  font-size: 13px;
+}
+.bd.v51 .bact b {
+  font-size: 14px;
+}
+.bd.v51 .bact em {
+  font-size: 12px;
+  line-height: 1.15;
+}
+.bd-actions.is-four .bact {
+  height: 60px;
+  min-height: 60px;
+  padding: 4px 3px;
+  gap: 0;
+  overflow: hidden;
+}
+.sheet p,
+.sheet .tiny-note,
+.sheet-head p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.sheet .hint-line,
+.sheet .branch-lead {
+  font-size: 12.5px;
+}
+@media (max-height: 700px) {
+  .bd.v51 .bd-rank .bc {
+    min-height: 62px;
+  }
+  .bd.v51 .bact b {
+    font-size: 13.5px;
+  }
+}
+/* 지도는 최소 150px — 360×700에서도 건물·국기가 답답하지 않게 */
+.bd.v51 .bd-map {
+  min-height: 150px;
+}
+
+/* ── ④ 발전 창 — 지금 건물 → 다음 단계 건물 ── */
+.dev-grow {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+  padding: 10px 10px 8px;
+  border-radius: 14px;
+  background:
+    radial-gradient(80% 70% at 50% 100%, rgba(91, 141, 255, 0.12), transparent 70%),
+    #f4f8fc;
+  border: 1.5px solid #e2ebf3;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.dev-grow .dg-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.dev-grow .dg-cell img {
+  height: 68px;
+  width: auto;
+  filter: drop-shadow(0 4px 6px rgba(18, 32, 46, 0.25));
+}
+.dev-grow .dg-cell.is-next img {
+  height: 88px;
+  filter: drop-shadow(0 0 6px rgba(255, 208, 110, 0.6)) drop-shadow(0 5px 7px rgba(18, 32, 46, 0.28));
+}
+.dev-grow .dg-cell span {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+.dev-grow .dg-cell.is-next span {
+  color: #8a5a12;
+}
+.dev-grow .dg-arrow {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--gold-2);
+  padding-bottom: 24px;
+}
+.dev-grow em {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--dim);
+}
+.dev-grow.is-max .dg-cell img {
+  height: 88px;
+}
+
+/* ── ⑤ 승리 연출 · 칭호 · 결과 카드 · 재대전 ── */
+.result-hero {
+  position: relative;
+}
+.result-hero .rh-win {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.result-hero .celebrate {
+  position: absolute;
+  inset: -6px 0 auto;
+  height: 210px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.celebrate i {
+  position: absolute;
+  top: -14px;
+  left: calc(5% + var(--i) * 5.7%);
+  width: 8px;
+  height: 13px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffe9a8, #f0b93f);
+  opacity: 0;
+  animation: confettiFall 1.15s cubic-bezier(0.2, 0.7, 0.4, 1) forwards;
+  animation-delay: calc(var(--i) * 38ms);
+}
+.celebrate i:nth-child(3n) {
+  background: linear-gradient(180deg, #bfe0ff, #5b8dff);
+}
+.celebrate i:nth-child(3n + 1) {
+  background: linear-gradient(180deg, #ffd6cf, #e2684a);
+}
+@keyframes confettiFall {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(190px) rotate(300deg);
+  }
+}
+.play-title {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 13px 14px 12px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #fffdf6, #fff6e0);
+  border: 2px solid #eed69c;
+  box-shadow: 0 4px 0 rgba(169, 118, 29, 0.16), var(--shadow-sm);
+}
+.play-title .eyebrow {
+  color: #a9761d;
+}
+.play-title b {
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.play-title em {
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #8a5a12;
+}
+.play-title ul {
+  margin: 6px 0 0;
+  padding-left: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.play-title li {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.play-title li::marker {
+  color: var(--gold-2);
+}
+.result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.btn-gold {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-size: 15.5px;
+  font-weight: 900;
+  color: #3a2a08;
+  background: linear-gradient(180deg, #ffe9a8, #f0b93f);
+  border: 1.5px solid #e0a93a;
+  border-bottom: 3px solid #a9761d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 6px 14px -8px rgba(169, 118, 29, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.btn-gold:active {
+  transform: translateY(1px);
+  border-bottom-width: 2px;
+}
+.rematch-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.rank-row .rk svg {
+  vertical-align: -1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .celebrate i {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* v9.3 — 브리핑 특화 구도 줄: 자원 아이콘 + 나라 이름 */
+.brief-comp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+.brief-comp .bc-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 999px;
+  background: #f2f6fa;
+  border: 1px solid #e3ebf2;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+.brief-comp .bc-group em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* v9.3 — 짧은 화면(360×640)에서는 브리핑의 장식 줄을 빼고 본문만 남긴다 */
+@media (max-height: 660px) {
+  .brief-card .eyebrow {
+    display: none;
+  }
+}
+
+/* v9.3 — 다듬기: 발전 분기 아이콘·글자, 넓은 화면 건물 크기 */
+.branch-card .bp-ico {
+  align-self: start;
+  margin-top: 2px;
+  display: inline-grid;
+  place-items: center;
+  height: 24px;
+}
+.branch-card b {
+  font-size: 13.5px;
+}
+.branch-card em {
+  font-size: 12px;
+}
+.branch-card i {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.dev-grow em {
+  left: 10px;
+  right: auto;
+}
+/* 넓은 화면: 지도가 커진 만큼 건물도 같이 키운다(360px 비율은 그대로) */
+@media (min-width: 900px) {
+  .building-img {
+    height: calc(var(--bh, 26) * 1.6px);
+  }
+  .building-img.is-max {
+    height: calc(var(--bh, 26) * 1.68px);
+  }
+}
