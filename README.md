@@ -46,10 +46,11 @@
 | `npm run check` | **1,206개 통과 · 0실패** (규칙 점검은 v9.4와 동일) |
 | `npm run pwa:v95` (로컬, 배포 3회 흉내) | **7/7** — ①홈에서 새 버전 감지 → 자동 전환·새 HTML ②플레이 중 새 버전 → **새로고침 0**(화면·입력 유지, 새 워커는 대기) ③홈 복귀 → 미뤄 둔 갱신 1회 반영 ④추가 새로고침 없음 ⑤콘솔 오류 0 |
 | `dist/sw.js` | precache **47항목**(index.html 없음) · `navigate` → `NetworkFirst wd-html` · `SKIP_WAITING` 메시지 처리 유지 |
-| 라이브 헤더 | `curl -I`로 `/sw.js`·`/`·`/index.html` `Cache-Control: no-cache, no-store, must-revalidate` 확인 |
+| 라이브 헤더 `curl -I` | `/sw.js`·`/`·`/index.html`·`/join/2468`·`/workbox-*.js` 모두 `Cache-Control: no-cache, no-store, must-revalidate` · `content-type: text/html` |
+| 라이브 `npm run live:v95` | **7/7** — 워커 활성·대기 0 · sw.js no-store · index.html precache 없음 · `wd-html`에 `/` 저장 · 지금 로드된 번들 `index-Dz8efELY.js` = 라이브 HTML의 번들 · 콘솔 오류 0 |
 | 번들 | `assets/index-Dz8efELY.js` 724.28kB(gzip 232.85) · `assets/index-B4_L9Kbc.css` 150.70kB(gzip 29.91) |
 
-- 재현: `npm run pwa:v95` (headless chromium — `CHROME_PATH`·`LD_LIBRARY_PATH`·`TMPDIR`는 기존 검증과 동일)
+- 재현: `npm run pwa:v95`(로컬) · `npm run live:v95`(라이브) — headless chromium, `CHROME_PATH`·`LD_LIBRARY_PATH`·`TMPDIR`은 기존 검증과 같습니다.
 
 ## v9.4 — 사용자 수정 3건 + 첫 플레이 경험 · 초대 링크 · 최근 20경기
 
