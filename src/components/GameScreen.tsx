@@ -619,12 +619,18 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.turnSerial, game.round, game.phase, tip, tipsOff, sheet, activeEvent, game.pendingDeal, briefOpen]);
 
-  /** v9.4 — 팁 띠는 20초 뒤 스스로 사라진다(닫기·다시 보지 않기는 그 전에) */
+  // v9.4 — 팁 띠는 다른 팝업·토스트가 없을 때만 화면에 보인다(레이아웃은 그대로)
+  const tipVisible = !!tip && !toast && !briefOpen && !sheet && !activeEvent && !game.pendingDeal;
+
+  /**
+   * v9.4 — 팁 띠가 실제로 보이는 동안에만 20초를 센다.
+   * (브리핑·협상 창을 읽는 시간에 팁이 소리 없이 지나가 버리지 않게)
+   */
   useEffect(() => {
-    if (!tip) return;
+    if (!tipVisible) return;
     const t = window.setTimeout(() => setTip(null), 20000);
     return () => window.clearTimeout(t);
-  }, [tip]);
+  }, [tipVisible, tip]);
 
   /* ── v8.4: 저장이 실패해 서버 상태로 되돌렸을 때, 이미 띄운 행동 토스트도 거둔다 ──
      ("차례를 넘겼습니다"가 남아 있으면 화면(내 차례)과 모순된다) */
@@ -1043,7 +1049,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
 
       <div className="v51-deck">
         {/* v9.4 — 첫 플레이 1줄 팁(레이아웃을 밀지 않는 띠) */}
-        {tip && !toast && !briefOpen && !sheet && !activeEvent && !game.pendingDeal && (
+        {tipVisible && (
           <div className="mini-tip" role="status" aria-live="polite">
             <span className="mt-tag">TIP</span>
             <span className="mt-text">{TIP_DEFS[tip].text}</span>
