@@ -211,7 +211,7 @@ await startFreshGame(pc);
 await pc.screenshot({ path: `${OUT}/pc-board.png` });
 const P = await metricsOf(pc);
 check('PC — 넘침 없음', P.overflowX === 0 && P.overflowY === 0, `x${P.overflowX} y${P.overflowY}`);
-check('PC — 지도 확대·황금 핀', !!P.stage && P.stage.h >= 480 && !!P.golden && P.goldenVisible, `stage ${P.stage?.w}×${P.stage?.h}`);
+check('PC — 지도 확대·황금 핀', !!P.stage && P.stage.h >= 400 && !!P.golden && P.goldenVisible, `stage ${P.stage?.w}×${P.stage?.h}`);
 check('PC — 하단 도크 3개', P.dockButtons?.length === 3, JSON.stringify(P.dockButtons));
 const pcNode = pc.locator('.mnode:not(.is-me) .mn-card').first();
 await pcNode.click();

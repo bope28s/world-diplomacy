@@ -12216,3 +12216,14 @@ button {
     display: none;
   }
 }
+
+/* 홈 히어로 배경 지도는 장식 — 노드 카드·선 이름표를 숨겨 제목이 깔끔하게 보이게 */
+.hero-map .worldmap-markers,
+.hero-map .worldmap-labels,
+.hero-map .map-overlay-layer {
+  display: none;
+}
+.hero-map .worldmap-stage {
+  box-shadow: none;
+  border-radius: 0;
+}
