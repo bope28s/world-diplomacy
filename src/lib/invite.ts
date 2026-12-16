@@ -57,7 +57,8 @@ export function joinIssue(check: JoinCheckInput | null): JoinIssue {
 
 /** 초대 링크 화면의 안내 문구 — 없는 방·시작된 방·가득 찬 방을 구분한다 */
 export function joinIssueMessage(issue: JoinIssue, code: string): string {
-  if (issue === 'missing') return `방 ${code}을(를) 찾을 수 없어요 — 코드를 확인하거나 방장에게 새 링크를 받아 주세요.`;
+  if (issue === 'missing')
+    return `방 ${code}을(를) 찾을 수 없어요 — 코드를 확인하거나, 방이 닫혔거나 만료(48시간)됐는지 방장에게 물어봐 주세요.`;
   if (issue === 'started') return `방 ${code}은(는) 이미 시작됐어요 — 방장이 새 판을 열면 다시 들어갈 수 있습니다.`;
   if (issue === 'full') return `방 ${code}은(는) 자리가 다 찼어요(최대 4명) — 방장에게 빈자리를 물어보세요.`;
   if (issue === 'loading') return `방 ${code}을(를) 확인하는 중입니다…`;
