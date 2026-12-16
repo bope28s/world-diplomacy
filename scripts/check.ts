@@ -3705,6 +3705,9 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(!!rec94.title && !!rec94.basis, 'v9.4 최근 기록 — 칭호·근거');
   ok(rec94.stats.dev >= 1 && rec94.stats.trades >= 0, 'v9.4 최근 기록 — 주요 기록');
   eq(matchId(fin94), rec94.id, 'v9.4 최근 기록 — 판 고유 ID');
+  const onlineRec = matchRecord(fin94, rows94, Date.now(), 'online')!;
+  eq(onlineRec.mode, 'online', 'v9.4 최근 기록 — 온라인 방은 online으로 남는다');
+  ok(/online \? 'online'/.test(res), 'v9.4 최근 기록 — 결과 화면이 방식을 넘긴다');
   eq(formatMatchDate(new Date(2026, 11, 16, 7, 5).getTime()), '12.16 07:05', 'v9.4 최근 기록 — 날짜 형식');
 
   const list1 = mergeMatch([], rec94);
@@ -3719,7 +3722,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(parseMatches('nope'), [], 'v9.4 최근 기록 — 깨진 저장값 무시');
   eq(parseMatches(JSON.stringify([{ id: 'x' }])).length, 0, 'v9.4 최근 기록 — 모양이 틀린 항목 제외');
   eq(parseMatches(JSON.stringify([rec94])).length, 1, 'v9.4 최근 기록 — 저장값 읽기');
-  ok(/recordMatch\(game, rows\)/.test(res), 'v9.4 최근 기록 — 결과 화면이 저장');
+  ok(/recordMatch\(game, rows, online \?/.test(res), 'v9.4 최근 기록 — 결과 화면이 저장');
   ok(/최근 경기/.test(home) && /loadMatches/.test(home), 'v9.4 최근 기록 — 홈 버튼');
   ok(/formatMatchDate/.test(home) && /match-list/.test(home), 'v9.4 최근 기록 — 목록 표시');
   ok(/clearMatches/.test(home), 'v9.4 최근 기록 — 기록 지우기');

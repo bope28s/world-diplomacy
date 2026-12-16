@@ -49,7 +49,13 @@ export function matchId(game: GameState): string {
 }
 
 /** 결과 상태 → 기록 한 줄 (사실만) */
-export function matchRecord(game: GameState, rows: Standing[] = resultStandings(game), now = Date.now()): MatchRecord | null {
+export function matchRecord(
+  game: GameState,
+  rows: Standing[] = resultStandings(game),
+  now = Date.now(),
+  /** 화면이 아는 대전 방식 — 온라인 방은 사람이 1명이어도 'online'으로 남긴다 */
+  mode?: 'ai' | 'online',
+): MatchRecord | null {
   if (game.phase !== 'finished') return null;
   const meRow = rows.find((r) => r.id === game.myId) ?? rows[0];
   if (!meRow) return null;
@@ -60,7 +66,7 @@ export function matchRecord(game: GameState, rows: Standing[] = resultStandings(
   return {
     id: matchId(game),
     at: now,
-    mode: humans > 1 ? 'online' : 'ai',
+    mode: mode ?? (humans > 1 ? 'online' : 'ai'),
     country: meRow.country,
     rank: meRow.rank,
     players: rows.length,
@@ -142,8 +148,8 @@ export function mergeMatch(list: MatchRecord[], rec: MatchRecord): MatchRecord[]
     .slice(0, MATCHES_MAX);
 }
 
-export function recordMatch(game: GameState, rows?: Standing[]): MatchRecord | null {
-  const rec = matchRecord(game, rows);
+export function recordMatch(game: GameState, rows?: Standing[], mode?: 'ai' | 'online'): MatchRecord | null {
+  const rec = matchRecord(game, rows, Date.now(), mode);
   if (!rec) return null;
   const s = storage();
   if (!s) return rec;

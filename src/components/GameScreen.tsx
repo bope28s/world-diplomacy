@@ -640,6 +640,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         onRematch={onRematch}
         onRematchNewCountry={onRematchNewCountry}
         rematchHint={rematchHint}
+        online={!!online}
       />
     );
   }

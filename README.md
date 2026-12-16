@@ -63,13 +63,13 @@
 | 항목 | 결과 |
 | --- | --- |
 | `tsc --noEmit` | **0오류** |
-| `npm run check` | **1,204개 통과 · 0실패** (v9.4 신규 158항목: 1줄 문구·칩 아이콘 8·존댓말 45후보+중복 0·참모 6·팁 8종/저장/불변·설정 복원·건물/전적/칭호/취소/초대/국가변경) |
+| `npm run check` | **1,206개 통과 · 0실패** (v9.4 신규 160항목: 1줄 문구·칩 아이콘 8·존댓말 45후보+중복 0·참모 6·팁 8종/저장/불변·설정 복원·건물/전적/칭호/취소/초대/국가변경) |
 | `sim-v80.ts` 시드 1 | 2,800판 · **밴드 8/8** · 22.6~27.5% (v8.5와 동일) |
 | `sim-v80.ts` 시드 9001 | 2,800판 · **밴드 8/8** · 21.7~29.6% (v8.5와 동일) |
 | 라이브 `scripts/v94-verify.mjs` | **54/54 · 2회 연속** · 콘솔 0 — 360×700 1줄·칩 16px·참모 버튼·팁/메뉴·존댓말·국가 상세 2장·최근 기록·초대 안내 |
 | 라이브 `scripts/v94-online.mjs` | **37/37** · 초대 링크 2기기 입장·이미 시작된 방 안내·국가 변경 후 재대전(좌석 유지·중복 0·새 판 ID·나라 변경 반영) |
 | 라이브 `scripts/v94-playthrough.mjs` | **10/10 라운드 완주** · R1~R10 · 팁(시작/유지비/최종) · AI 협상 31회 응답 · 콘솔 0 · 기록 1판 |
-| 번들 | `assets/index-XsE-AlsL.js` 724.12kB(gzip 232.73) · `assets/index-B4_L9Kbc.css` 150.70kB(gzip 29.91) |
+| 번들 | `assets/index-CQW95u3i.js` 724.21kB(gzip 232.84) · `assets/index-B4_L9Kbc.css` 150.70kB(gzip 29.91) |
 
 - 스크린샷: `screens/v94-live/` — `01-home`·`02-home-restored`·`03-goal-sheet`·`04-board`·`05-tip`·`06-advisor-sheet`·
   `07-persona`·`08-country-sheet`·`09-result`·`10-home-after`·`11-recent-matches`·`12-invite-missing`·

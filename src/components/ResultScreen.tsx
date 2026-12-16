@@ -22,6 +22,8 @@ interface Props {
   onRematchNewCountry?: () => void;
   /** 재대전을 누를 수 없는 경우의 안내(온라인 비방장 등) */
   rematchHint?: string;
+  /** 온라인 방의 결과인가 — 최근 경기 기록에 '온라인'으로 남긴다(v9.4) */
+  online?: boolean;
 }
 
 /** 목표·경제력 보너스는 단계별로 따로 공개하므로 여기서는 나머지 내역만 보여 준다 */
@@ -132,7 +134,7 @@ const AWARD_ROWS = [
  * 기본 별 → 비밀임무(+⭐1~3) → 공개상 3종(경제·무역·원조, 각 ⭐+1) → 최종 순위를 약 2초에 걸쳐 공개한다.
  * '건너뛰기'로 바로 최종 표를 볼 수 있고, 동점(같은 별·같은 경제력)은 같은 순위로 표시한다.
  */
-export default function ResultScreen({ game, onRestart, onRematch, onRematchNewCountry, rematchHint }: Props) {
+export default function ResultScreen({ game, onRestart, onRematch, onRematchNewCountry, rematchHint, online }: Props) {
   const rows = resultStandings(game);
   const total = rows.length;
   const meRow = rows.find((r) => r.id === game.myId) ?? rows[0];
@@ -151,7 +153,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
   useEffect(() => {
     if (recorded.current) return;
     recorded.current = true;
-    recordMatch(game, rows);
+    recordMatch(game, rows, online ? 'online' : undefined);
     // 결과 상태는 마운트 시점 그대로 — 다시 계산하지 않는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
