@@ -42,9 +42,17 @@ v9.5 PWA 갱신 경로·v8.5 온라인 안전장치(instanceId·setTimeout 폴�
 | `npm run sim:v80` (2,800판 × 2시드) | **시드 1: 밴드 8/8 · 21.6~28.9%** / **시드 9001: 밴드 8/8 · 22.1~27.9%** — 황금 항로 포함 |
 | `npm run verify:v100` (로컬) | **30/30** — 360×700·1280×800, 직접 터치 팝업, 황금 핀, 아이콘, 분기 오라·배지, 텍스트 다이어트, 콘솔 오류 0 |
 | `npm run online:v100` (로컬) | **7/7** — 2기기 같은 황금 핀, 10라운드 완주, 우승국·순위 일치, DB finished |
-| 라이브 | __LIVE_TABLE__ |
+| 라이브 | | 라이브 `npm run verify:v100` | **30/30** — 360×700: 넘침 0·지도가 화면 높이 47~57%·직접 터치 팝업(무역·동맹·원조·정보)·내 나라 팝업(발전·내 정보)·황금 핀·자원 아이콘 4종 그라데이션 22px·분기 배지/오라·콘솔 오류 0 / 1280×800: 지도 스테이지 1100×454~579·팝업 4버튼 |
+| 라이브 `npm run online:v100` | **7/7** — 2기기 동일 황금 핀(`황금 항로 · 제안 💰+1`), 10라운드 완주(DB `finished R10/10`), 두 기기 우승국·4개국 순위 일치, 최종 상태에 `goldenRoute` 저장, 콘솔 오류 0 |
+| 라이브 `npm run live:v95` | **7/7** — 워커 active·waiting 0 · `sw.js` no-store · index.html precache 없음 · `wd-html` NetworkFirst · 로드 번들 `index-BI0je0-u.js` = 라이브 HTML 번들 |
+| 번들 | `assets/index-BI0je0-u.js` 749.52kB(gzip 225.98) · `assets/index-CUIreITE.css` 171.32kB(gzip 32.80) · precache 47항목 · 세이브 v14 |
+| 커밋 | `c32b6e2` (+ 홈 히어로 지도 장식·도움말 압축 보정) · `a3f6f7b` (v10.0 본편) — `bope28s/world-diplomacy` main | |
 
-__LIVE_SECTION__
+### 재현 · 산출물
+- 라이브: `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v100-live npm run verify:v100` · `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v100-live npm run online:v100` · `npm run live:v95`
+- 스크린샷 `screens/v100-live/` (21장): `m-home` `m-rules` `m-board` `m-popup-enemy` `m-trade-sheet` `m-popup-me` `m-country-sheet` `m-info-sheet` `m-dev-sheet` `m-menu` `pc-home` `pc-board` `pc-popup` `m-branch-board` `m-branch-popup` `pc-branch-board` `pc-branch-popup` `online-board-a/b` `online-finish-a/b` (`.png`)
+- 중반 상태(분기·선 4종 시연): `npm run states:v100` → `screens/v100-states/state-mid.json` (KR Lv.4 경제 성장형 / DE Lv.3 국제 영향력형 / CN Lv.2 배신 / SA Lv.2, 황금 항로 SA↔KR)
+
 
 ## v9.5 — PWA 자동 업데이트: 배포하면 앱을 다시 열지 않아도 최신으로
 
