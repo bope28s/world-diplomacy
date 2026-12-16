@@ -619,10 +619,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.turnSerial, game.round, game.phase, tip, tipsOff, sheet, activeEvent, game.pendingDeal, briefOpen]);
 
-  /** v9.4 — 팁 띠는 9초 뒤 스스로 사라진다(닫기·다시 보지 않기는 그 전에) */
+  /** v9.4 — 팁 띠는 20초 뒤 스스로 사라진다(닫기·다시 보지 않기는 그 전에) */
   useEffect(() => {
     if (!tip) return;
-    const t = window.setTimeout(() => setTip(null), 9000);
+    const t = window.setTimeout(() => setTip(null), 20000);
     return () => window.clearTimeout(t);
   }, [tip]);
 
