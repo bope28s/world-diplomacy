@@ -213,11 +213,22 @@ export function resultCardSvg(m: ResultCardModel): string {
 </svg>`;
 }
 
-export type SaveOutcome = 'shared' | 'saved' | 'downloaded' | 'failed';
+export type SaveOutcome = 'shared' | 'saved' | 'downloaded' | 'failed' | 'cancelled';
+
+/**
+ * v9.4 — 사용자가 공유 시트를 닫은 경우(AbortError)는 실패가 아니다.
+ * 실패로 처리하면 텍스트 복사 폴백과 오류음이 뒤따라 '취소했는데 오류'처럼 보였다.
+ */
+export function isUserCancel(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const err = e as { name?: string; message?: string };
+  return err.name === 'AbortError' || /abort/i.test(err.message ?? '');
+}
 
 /**
  * 브라우저에서 카드 SVG를 PNG로 그려 저장/공유한다.
  *  · navigator.share({files})가 되면 공유 시트(모바일) → 'shared'
+ *  · 사용자가 공유를 취소하면 → 'cancelled' (정상 취소, 오류 아님)
  *  · 아니면 <a download>로 저장 → 'downloaded'
  *  · 캔버스/다운로드가 막히면 'failed' — 호출한 화면이 텍스트 복사로 넘어간다.
  */
@@ -252,8 +263,14 @@ export async function saveResultCardPng(m: ResultCardModel, fileName = 'world-di
     };
     const file = new File([png], fileName, { type: 'image/png' });
     if (nav.canShare?.({ files: [file] }) && nav.share) {
-      await nav.share({ files: [file], title: '세계 외교 대전 결과', text: `${m.title} — 우승 ${m.winner}` });
-      return 'shared';
+      try {
+        await nav.share({ files: [file], title: '세계 외교 대전 결과', text: `${m.title} — 우승 ${m.winner}` });
+        return 'shared';
+      } catch (e) {
+        // 사용자가 공유 시트를 닫은 것은 정상 취소 — 다운로드·복사 폴백으로 넘어가지 않는다
+        if (isUserCancel(e)) return 'cancelled';
+        throw e;
+      }
     }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(png);
@@ -263,7 +280,7 @@ export async function saveResultCardPng(m: ResultCardModel, fileName = 'world-di
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     return 'downloaded';
-  } catch {
-    return 'failed';
+  } catch (e) {
+    return isUserCancel(e) ? 'cancelled' : 'failed';
   }
 }

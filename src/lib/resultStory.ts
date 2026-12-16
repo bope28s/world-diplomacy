@@ -134,7 +134,19 @@ export function playTitle(game: GameState, meRow: Standing): PlayTitle {
     return { title: '동맹의 중재자', badge: 'diplomat', basis: `동맹 ${meRow.alliances}회 체결` };
   }
   if (finalRank <= 2) {
-    return { title: '아슬아슬한 준우승자', badge: 'fighter', basis: `최종 ${finalRank}위 · ${meRow.total}별` };
+    // v9.4 — '아슬아슬한'은 정말 아슬아슬할 때만. 2위라도 1위와 3별 이상 차이면 도전자 칭호.
+    const topTotal = Math.max(...game.players.map((p) => p.stars));
+    const gapToTop = Math.max(0, topTotal - meRow.total);
+    if (finalRank === 2 && gapToTop <= 2) {
+      return {
+        title: '아슬아슬한 준우승자',
+        badge: 'fighter',
+        basis: `최종 2위 · 1위와 ${gapToTop}별 차`,
+      };
+    }
+    if (finalRank === 1 && !won) {
+      return { title: '끝까지 간 도전자', badge: 'fighter', basis: `공동 1위 · 경제력 열세로 ${meRow.rank}위` };
+    }
   }
   return { title: '끝까지 간 도전자', badge: 'fighter', basis: `${game.maxRounds}라운드 완주 · ${finalRank}위` };
 }

@@ -10580,3 +10580,379 @@ button {
 .home-title .hero-art {
   opacity: 0.5;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v9.4 — 첫 플레이 팁 · 참모 개선 · 초대 링크 · 국가 상세 건물 ·
+          최근 20경기 (규칙·수치·8개국·4대 행동·10라운드는 그대로)
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── 참모 한 줄: 구체적 수치·대상 + 바로 열기 버튼 ── */
+.bd.v51 .bd-advisor.is-advice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.bd-advisor.is-advice .adv-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.bd-advisor.is-advice .adv-line .ri {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.adv-open {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0d1c2c;
+  background: linear-gradient(180deg, #ffe09a, #f0b93f);
+  border: 1.5px solid #d9a63a;
+  border-radius: 8px;
+  padding: 4px 7px;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(160, 120, 40, 0.35);
+}
+.adv-open:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+/* ── 첫 플레이 1줄 팁 — 레이아웃을 밀지 않는 띠(덱 위에 겹침) ── */
+.mini-tip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  color: #eaf3fc;
+  font-size: 11.5px;
+  line-height: 1.32;
+  background: linear-gradient(180deg, #1e3a57, #16293f);
+  border: 1px solid rgba(246, 201, 78, 0.5);
+  box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+.mini-tip .mt-tag {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #0d1c2c;
+  background: #f6c94e;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.mini-tip .mt-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mini-tip button {
+  pointer-events: auto;
+}
+.mini-tip .mt-close {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #dbe9f6;
+  font-size: 12px;
+  line-height: 1;
+}
+.mini-tip .mt-off {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffd77a;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+@media (max-width: 380px) {
+  .mini-tip {
+    font-size: 11.5px;
+    padding: 6px 8px;
+  }
+  .mini-tip .mt-off {
+    font-size: 11px;
+  }
+}
+
+/* ── 국가 상세 상단: 지금 건물 → 다음 단계 ── */
+.cs-building {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  margin: 6px 0 10px;
+  padding: 10px 8px 8px;
+  border-radius: 14px;
+  background:
+    radial-gradient(80% 70% at 50% 100%, rgba(91, 141, 255, 0.14), transparent 72%),
+    linear-gradient(180deg, #f8fbff, #eef5fb);
+  border: 1.5px solid #e2ebf3;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.csb-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.csb-cell img {
+  height: 66px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 6px rgba(18, 32, 46, 0.22));
+}
+.csb-cell.is-next img {
+  height: 86px;
+  filter: drop-shadow(0 0 7px rgba(255, 208, 110, 0.55)) drop-shadow(0 5px 7px rgba(18, 32, 46, 0.25));
+}
+.csb-tag {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #5a6b78;
+}
+.csb-cell.is-next .csb-tag {
+  color: #8a5a12;
+}
+.csb-cell em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: #4d5b64;
+}
+.csb-cell.is-next em {
+  color: #8a5a12;
+  font-weight: 700;
+}
+.csb-arrow {
+  font-size: 18px;
+  font-weight: 900;
+  color: #d9a63a;
+  padding-bottom: 26px;
+}
+.csb-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 12px;
+}
+.csb-done b {
+  font-size: 12.5px;
+  color: #8a5a12;
+}
+.csb-done span {
+  font-size: 11.5px;
+  color: #5a6b78;
+}
+
+/* ── 초대 링크 (입장 화면 안내 · 대기실 링크 상자) ── */
+.invite-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f2f8ff;
+  border: 1.5px solid #cfe2f5;
+}
+.invite-card.is-ok {
+  border-color: #9fd3b0;
+  background: #f1fbf4;
+}
+.invite-card.is-missing,
+.invite-card.is-started,
+.invite-card.is-full {
+  border-color: #f0c7a8;
+  background: #fff6ee;
+}
+.invite-card b {
+  font-size: 15px;
+  color: #1d3550;
+}
+.invite-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #33475b;
+}
+.invite-card .ic-tag {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #1f5b8f;
+}
+.invite-card .ic-sub {
+  font-size: 11.5px;
+  color: #4d5b64;
+}
+.invite-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: #f4f9ff;
+  border: 1.5px solid #d9e8f6;
+}
+.invite-box .ib-tag {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #1f5b8f;
+}
+.invite-box .ib-url {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #22384c;
+  word-break: break-all;
+}
+.invite-box .ib-row {
+  display: flex;
+  gap: 6px;
+}
+
+/* ── 대기실: 내 나라 바꾸기 ── */
+.pick-switch {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 8px 0 2px;
+  -webkit-overflow-scrolling: touch;
+}
+.ps-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 7px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1.5px solid #dbe6f0;
+  color: #2b3d4e;
+}
+.ps-btn .ri,
+.ps-btn svg {
+  flex: 0 0 auto;
+}
+.ps-btn.is-on {
+  background: #1d3550;
+  border-color: #1d3550;
+  color: #fff;
+}
+.ps-btn:disabled {
+  opacity: 0.35;
+}
+.pick-mine {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: #1f5b8f;
+  background: #e6f1fb;
+  border-radius: 999px;
+  padding: 2px 7px;
+  margin-left: auto;
+}
+
+/* ── 홈: 지난 설정 · 최근 20경기 ── */
+.home-last {
+  margin: -4px 2px 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #5a6b78;
+}
+.home-last button {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #1f5b8f;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  padding: 0 2px;
+}
+.match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 52vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.match-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f6fafd;
+  border: 1px solid #e3edf5;
+}
+.match-row .mr-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.match-row .mr-date {
+  font-size: 11.5px;
+  color: #5a6b78;
+  font-variant-numeric: tabular-nums;
+}
+.match-row .mr-mode {
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 1px 6px;
+  background: #e8eef4;
+  color: #40536a;
+}
+.match-row .mr-mode.is-online {
+  background: #e2f0ff;
+  color: #1f5b8f;
+}
+.match-row .mr-top b {
+  font-size: 12.5px;
+  color: #1d3550;
+}
+.match-row .mr-rank {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 800;
+  color: #33475b;
+}
+.match-row .mr-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a5a12;
+}
+.match-row .mr-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1d3550;
+}
+.match-row .mr-basis {
+  font-style: normal;
+  font-size: 11.5px;
+  color: #5a6b78;
+}

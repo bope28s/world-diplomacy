@@ -8,6 +8,8 @@ import Modal from './Modal';
 import CountryFlag from './CountryFlag';
 import ResourceIcon, { UIIcon } from './ResourceIcon';
 import { sfx } from '../audio/sound';
+import { clearSetup, loadSetup, saveSetup } from '../lib/settings';
+import { clearMatches, formatMatchDate, loadMatches, type MatchRecord } from '../lib/matchLog';
 
 interface Props {
   onStart: (my: CountryId, rivals: CountryId[], support: boolean, advisor: boolean) => void;
@@ -40,11 +42,27 @@ function pickRivals(mine: CountryId, count = MATCH_SIZE - 1): CountryId[] {
  * 기능(지원 모드·규칙 보기·이어하기·음소거)은 그대로다.
  */
 export default function Home({ onStart, onOnline, onResume, hasSave, muted, onToggleMute }: Props) {
-  const [selected, setSelected] = useState<CountryId>('KR');
-  const [rivals, setRivals] = useState<CountryId[]>(() => pickRivals('KR'));
-  const [mode, setMode] = useState<'ai' | 'online'>('ai');
+  // v9.4 — 지난번에 고른 나라·상대·난이도·방식을 되살린다(없으면 기본값)
+  const [last] = useState(() => loadSetup());
+  const [selected, setSelected] = useState<CountryId>(last?.country ?? 'KR');
+  const [rivals, setRivals] = useState<CountryId[]>(() =>
+    last && last.rivals.length === MATCH_SIZE - 1 ? last.rivals : pickRivals(last?.country ?? 'KR'),
+  );
+  const [mode, setMode] = useState<'ai' | 'online'>(last?.mode ?? 'ai');
   const [help, setHelp] = useState(false);
-  const [support, setSupport] = useState(false);
+  const [support, setSupport] = useState(last?.support ?? false);
+  /** 최근 20경기 모달 */
+  const [matches, setMatches] = useState<MatchRecord[] | null>(null);
+
+  /** 지난 설정 초기화 — 처음 상태(한국·무작위 상대·일반·AI)로 */
+  const resetSetup = () => {
+    sfx.tap();
+    clearSetup();
+    setSelected('KR');
+    setRivals(pickRivals('KR'));
+    setSupport(false);
+    setMode('ai');
+  };
 
   const demo = useMemo(() => createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 7 }), []);
   const def = country(selected);
@@ -253,16 +271,28 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
       </section>
 
       <div className="home-foot">
-        <span>v9.3 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리</span>
+        <span>v9.4 · {RULES.maxRounds}라운드 완주 · 1턴 1행동 · 최다 별 승리</span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
             <UIIcon k={muted ? 'mute' : 'sound'} size={16} title={muted ? '소리 꺼짐' : '소리 켜짐'} />
+          </button>
+          <button type="button" className="btn-quiet" onClick={() => setMatches(loadMatches())}>
+            최근 경기
           </button>
           <button type="button" className="btn-quiet" onClick={() => setHelp(true)}>
             규칙
           </button>
         </div>
       </div>
+      {last && (
+        <p className="home-last">
+          지난 설정을 불러왔어요 — {COUNTRIES[last.country].short} · 상대 {last.rivals.length}개국 ·{' '}
+          {last.support ? '지원' : '일반'} · {last.mode === 'online' ? '온라인' : '1인 AI'}{' '}
+          <button type="button" onClick={resetSetup}>
+            초기화
+          </button>
+        </p>
+      )}
 
       {/* 하단 불투명 도크 — 스크롤되는 카드·안내 문구가 시작 버튼 뒤로 비치지 않는다 */}
       <div className="home-cta">
@@ -276,6 +306,8 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           className="btn btn-primary"
           onClick={() => {
             sfx.success();
+            // v9.4 — 이번 선택을 다음에도 되살린다
+            saveSetup({ mode, country: selected, rivals, support });
             if (mode === 'online') onOnline();
             else onStart(selected, rivals, support, true);
           }}
@@ -292,8 +324,62 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
         </button>
       </div>
 
-      {help && (
-        <Modal onClose={() => setHelp(false)} title="게임 규칙">
+      {matches && (
+        <Modal onClose={() => setMatches(null)} title="최근 20경기">
+          <div className="sheet-head">
+            <div>
+              <h3>최근 20경기</h3>
+              <p>이 기기에 남은 기록입니다 — 날짜·방식·국가·순위·칭호.</p>
+            </div>
+          </div>
+          {matches.length ? (
+            <div className="match-list">
+              {matches.map((m) => (
+                <div key={m.id} className="match-row">
+                  <span className="mr-top">
+                    <span className="mr-date">{formatMatchDate(m.at)}</span>
+                    <span className={`mr-mode ${m.mode === 'online' ? 'is-online' : ''}`}>
+                      {m.mode === 'online' ? '온라인' : 'AI'}
+                    </span>
+                    <CountryFlag id={m.country} title={`${COUNTRIES[m.country].short} 국기`} />
+                    <b>{COUNTRIES[m.country].short}</b>
+                    <span className="mr-rank">
+                      {m.rank}위/{m.players}
+                    </span>
+                    <span className="mr-stars">
+                      <ResourceIcon k="star" size={11} />
+                      {m.stars}
+                    </span>
+                  </span>
+                  <span className="mr-title">{m.title}</span>
+                  <em className="mr-basis">{m.basis}</em>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="hint-line">아직 기록이 없습니다 — 한 판을 끝내면 여기에 쌓입니다.</p>
+          )}
+          <div className="sheet-cta is-row">
+            {matches.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  clearMatches();
+                  setMatches([]);
+                }}
+              >
+                기록 지우기
+              </button>
+            )}
+            <button type="button" className="btn btn-primary" onClick={() => setMatches(null)}>
+              닫기
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {help && (        <Modal onClose={() => setHelp(false)} title="게임 규칙">
           <div className="sheet-head">
             <div>
               <h3>네 가지 행동, 10라운드 최다 별</h3>

@@ -16,6 +16,7 @@ import {
 } from '../engine/game';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
+import { buildingAsset, buildingStage } from '../lib/buildings';
 
 const ORDER: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
 
@@ -28,6 +29,9 @@ const STYLE_LABEL: Record<Strategy, string> = {
 };
 
 const REL_LABEL = { friendly: '우호', neutral: '보통', hostile: '적대' } as const;
+
+/** 발전 단계 → 건물 그림 단계 이름 (1 기초 · 2 확장 · 3 완성) */
+const STAGE_NAME: Record<1 | 2 | 3, string> = { 1: '기초', 2: '확장', 3: '완성' };
 
 /** 받침 유무에 따라 조사를 고른다 (브라질과 / 사우디와) */
 function particle(word: string, withFinal: string, withoutFinal: string): string {
@@ -70,6 +74,11 @@ export default function CountrySheet({
   const worth = economyWorth(p.res);
   const worthRank =
     [...game.players].sort((a, b) => economyWorth(b.res) - economyWorth(a.res)).findIndex((x) => x.id === p.id) + 1;
+  // v9.4 — 지금 발전 단계의 3D 건물과 다음 단계 변화 미리보기
+  const stageNow = buildingStage(p.dev);
+  const atMax = p.dev >= RULES.dev.max;
+  const nextLv = Math.min(RULES.dev.max, p.dev + 1);
+  const stageNext = buildingStage(nextLv);
 
   return (
     <Modal onClose={onClose} title={`${d.name} 전황`} center={false}>
@@ -87,6 +96,32 @@ export default function CountrySheet({
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
         </button>
+      </div>
+
+      {/* v9.4 — 국가 상세 상단: 지금 건물(3D)과 다음 단계 변화 */}
+      <div className="cs-building" aria-label={`${d.name} 발전 단계 건물`}>
+        <div className="csb-cell">
+          <span className="csb-tag">Lv.{p.dev} 지금</span>
+          <img src={buildingAsset(p.country, p.dev)} alt={`${d.short} Lv.${p.dev} 건물`} loading="eager" />
+          <em>{STAGE_NAME[stageNow]} 단계</em>
+        </div>
+        {!atMax ? (
+          <>
+            <span className="csb-arrow" aria-hidden>
+              →
+            </span>
+            <div className="csb-cell is-next">
+              <span className="csb-tag">Lv.{nextLv} 다음</span>
+              <img src={buildingAsset(p.country, nextLv)} alt={`${d.short} Lv.${nextLv} 건물`} loading="eager" />
+              <em>{stageNext > stageNow ? `${STAGE_NAME[stageNext]} 단계로` : '규모 확대'}</em>
+            </div>
+          </>
+        ) : (
+          <div className="csb-done">
+            <b>건물 완성</b>
+            <span>Lv.{RULES.dev.max} · 더 키울 수 없습니다</span>
+          </div>
+        )}
       </div>
 
       <div className="cs-stats">

@@ -19,6 +19,16 @@ import CountryFlag from './CountryFlag';
 import { sfx } from '../audio/sound';
 import { clearOnlineSession, loadOnlineSession, saveOnlineSession, sessionMatchesRoom, touchOnlineSession } from '../onlineSession';
 import { newInstanceId } from '../net/instance';
+import {
+  firstFreeCountry,
+  inviteShareText,
+  inviteUrl,
+  isShareCancel,
+  joinIssue,
+  joinIssueMessage,
+  reassignCountries,
+  type JoinIssue,
+} from '../lib/invite';
 
 /** 상태가 실제로 달라졌을 때만 리렌더한다 — 2초 폴링마다 전체 화면이 다시 그려지지 않게 */
 function sameGame(a: GameState | null, b: GameState | null): boolean {
@@ -48,14 +58,22 @@ interface Props {
   onExit: () => void;
   muted: boolean;
   onToggleMute: () => void;
+  /** v9.4 — `/join/7284` 초대 링크로 들어왔을 때의 방 코드 */
+  initialJoin?: string;
 }
 
-export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
+export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }: Props) {
   const [phase, setPhase] = useState<'entry' | 'lobby' | 'playing'>('entry');
   const [name, setName] = useState('나');
   const [countryId, setCountryId] = useState<CountryId>('KR');
   const [support, setSupport] = useState(false);
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(initialJoin ?? '');
+  /** 초대 링크 확인 결과 — 없는 방·이미 시작·가득 참을 미리 알린다 */
+  const [invite, setInvite] = useState<{ issue: JoinIssue; taken: CountryId[] } | null>(
+    initialJoin ? { issue: 'loading', taken: [] } : null,
+  );
+  /** 링크 복사·공유 결과 표시 */
+  const [inviteDone, setInviteDone] = useState<'copy' | 'shared' | null>(null);
   const [room, setRoom] = useState<RoomData | null>(null);
   const [seat, setSeat] = useState<Seat | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
@@ -93,6 +111,30 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
       channel.current?.unsubscribe();
     };
   }, []);
+
+  /**
+   * v9.4 — 초대 링크(`/join/7284`) 확인: 방이 있는지·이미 시작됐는지·자리가 있는지
+   * 한 번만 확인하고, 입장 가능하면 이미 쓰인 나라를 뺨 빈 나라를 골라 둔다.
+   */
+  useEffect(() => {
+    if (!initialJoin) return;
+    let stopped = false;
+    (async () => {
+      try {
+        const r = await fetchRoom(initialJoin);
+        if (stopped) return;
+        const issue = joinIssue(r ? { status: r.status, seats: r.seats } : null);
+        const taken = (r?.seats ?? []).map((s) => s.country);
+        setInvite({ issue, taken });
+        if (issue === 'ok') setCountryId(firstFreeCountry(taken));
+      } catch {
+        if (!stopped) setInvite({ issue: 'missing', taken: [] });
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [initialJoin]);
 
   /* 새로고침·재접속 — localStorage에 남긴 방·좌석으로 조용히 돌아간다 (12시간 만료) */
   useEffect(() => {
@@ -191,6 +233,10 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           else kickStalledAI({ ...next.game, myId: seat.id });
           // 내 좌석이 AI 대행 중인데 내가 접속해 있다 — 바로 본인 조작으로 되돌린다
           claimControl(next, seat);
+        } else if (next.status === 'lobby') {
+          // v9.4 — 방장이 '국가 변경 후 재대전'으로 방을 대기실로 되돌렸다
+          setGame(null);
+          setPhase((prev) => (prev === 'lobby' ? prev : 'lobby'));
         }
       } catch {
         if (!settled) {
@@ -237,6 +283,10 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
         });
         if (fixed !== next.game) persistGame(remote);
         claimControl(next, mySeat);
+      } else if (next.status === 'lobby') {
+        // v9.4 — 새 판 대신 대기실로 돌아간 경우(국가 변경 재대전)
+        setGame(null);
+        setPhase((prev) => (prev === 'lobby' ? prev : 'lobby'));
       }
     });
     if (r.game) {
@@ -438,6 +488,132 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
     }
   }, [room, seat, showNotice]);
 
+  /* ── v9.4 초대 링크 — 복사·공유(navigator.share, 막히면 복사) ── */
+  const copyInvite = useCallback(async () => {
+    if (!room?.code) return;
+    const text = inviteShareText(room.code);
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      // 클립보드가 막힌 환경(구형·비보안 컨텍스트)은 임시 입력창으로 복사한다
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        ok = true;
+      } catch {
+        /* 복사마저 막히면 링크를 화면에 보여 준다 */
+      }
+    }
+    setInviteDone(ok ? 'copy' : null);
+    if (ok) {
+      sfx.tap();
+      window.setTimeout(() => setInviteDone((v) => (v === 'copy' ? null : v)), 2200);
+    } else {
+      showNotice('링크 복사가 막혔습니다 — 아래 주소를 길게 눌러 복사해 주세요.');
+    }
+  }, [room?.code, showNotice]);
+
+  const shareInvite = useCallback(async () => {
+    if (!room?.code) return;
+    const nav = navigator as Navigator & {
+      share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
+    };
+    if (nav.share) {
+      try {
+        await nav.share({ title: '세계 외교 대전 초대', text: inviteShareText(room.code), url: inviteUrl(room.code) });
+        sfx.tap();
+        setInviteDone('shared');
+        window.setTimeout(() => setInviteDone((v) => (v === 'shared' ? null : v)), 2200);
+        return;
+      } catch (e) {
+        // 사용자가 공유 시트를 닫은 것은 정상 취소 — 복사로 넘어가지 않는다
+        if (isShareCancel(e)) return;
+      }
+    }
+    await copyInvite();
+  }, [copyInvite, room?.code]);
+
+  /** 대기실에서 내 나라 바꾸기 — 다른 참가자와 겹치지 않게 서버에서 다시 확인한다 */
+  const changeMyCountry = useCallback(
+    async (next: CountryId) => {
+      if (!room || !seat) return;
+      if (room.seats.some((s) => s.id !== seat.id && s.country === next)) {
+        showNotice('이미 다른 참가자가 고른 나라입니다.');
+        return;
+      }
+      try {
+        const saved = await updateRoom(room.code, (r) => {
+          if (r.status !== 'lobby') throw new Error('이미 시작된 방에서는 나라를 바꿀 수 없어요.');
+          if (r.seats.some((s) => s.id !== seat.id && s.country === next)) throw new Error('이미 다른 참가자가 고른 나라예요.');
+          r.seats = r.seats.map((s) => (s.id === seat.id ? { ...s, country: next } : s));
+          return r;
+        });
+        setRoom(saved);
+        const mine = saved.seats.find((s) => s.id === seat.id);
+        if (mine) {
+          setSeat(mine);
+          saveOnlineSession(saved.code, mine, saved.instanceId ?? '');
+        }
+        sfx.select();
+      } catch (e) {
+        showNotice(e instanceof Error ? e.message : '나라를 바꾸지 못했어요.');
+        sfx.fail();
+      }
+    },
+    [room, seat, showNotice],
+  );
+
+  /**
+   * v9.4 — '국가 변경 후 재대전'(방장 전용).
+   * 같은 방좌석을 그대로 두고 방을 대기실로 되돌리며, 나라만 서로 겹치지 않게
+   * (가능하면 이전 나라와도 다르게) 새로 배정한다. 각자 대기실에서 다시 바꿀 수 있다.
+   */
+  const rematchNewCountry = useCallback(async () => {
+    if (!room || !seat) return;
+    if (room.hostId !== seat.id) {
+      showNotice('방장만 국가 변경 재대전을 시작할 수 있습니다.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await updateRoom(room.code, (r) => {
+        if (r.hostId !== seat.id) throw new Error('방장만 국가 변경 재대전을 시작할 수 있어요.');
+        // 나라만 다시 배정 — 중복 없이, 가능하면 이전과 다른 나라로(단위 시험 대상)
+        const seats = reassignCountries(r.seats);
+        return { ...r, status: 'lobby' as const, game: null, seats, instanceId: newInstanceId() };
+      });
+      gameInstance.current = next.instanceId;
+      setRoom(next);
+      setGame(null);
+      setPhase('lobby');
+      const mine = next.seats.find((s) => s.id === seat.id);
+      if (mine) {
+        setSeat(mine);
+        saveOnlineSession(next.code, mine, next.instanceId);
+      }
+      sfx.event();
+      showNotice('나라를 바꿔 새 판을 준비합니다 — 각자 나라를 고른 뒤 시작하세요', 'ok', 6000);
+    } catch (e) {
+      showNotice(e instanceof Error ? e.message : '국가 변경 재대전을 준비하지 못했어요.');
+      sfx.fail();
+    } finally {
+      setBusy(false);
+    }
+  }, [room, seat, showNotice]);
+
   const syncGame = useCallback(
     (next: GameState) => {
       if (!room || !seat) return;
@@ -562,6 +738,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
           muted={muted}
           onToggleMute={onToggleMute}
           onRematch={room && seat && room.hostId === seat.id ? rematch : undefined}
+          onRematchNewCountry={room && seat && room.hostId === seat.id ? rematchNewCountry : undefined}
           rematchHint={
             room && seat && room.hostId !== seat.id
               ? '즉시 재대전은 방장이 시작합니다 — 시작되면 이 화면이 새 판으로 바뀝니다.'
@@ -594,6 +771,17 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
 
       {phase === 'entry' ? (
         <>
+          {/* v9.4 — 초대 링크로 들어온 경우: 방 상태를 먼저 알린다 */}
+          {initialJoin && (
+            <div className={`invite-card is-${invite?.issue ?? 'loading'}`} role="status" aria-live="polite">
+              <span className="ic-tag">초대 링크</span>
+              <b>방 {initialJoin}</b>
+              <p>{joinIssueMessage(invite?.issue ?? 'loading', initialJoin)}</p>
+              {invite?.issue === 'ok' && (
+                <span className="ic-sub">이름과 나라를 고른 뒤 [참가]를 누르세요 — 고를 수 없는 나라는 이미 다른 참가자가 골랐습니다.</span>
+              )}
+            </div>
+          )}
           <div className="card" style={{ padding: 14 }}>
             <div className="field">
               <label>이름</label>
@@ -610,6 +798,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
               <div className="rival-row">
                 {DEFAULT_POOL.map((id) => {
                   const c = COUNTRIES[id];
+                  const taken = invite?.issue === 'ok' && invite.taken.includes(id);
                   return (
                     <button
                       key={id}
@@ -617,6 +806,9 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
                       className={`rival ${countryId === id ? 'is-on' : ''}`}
                       style={{ ['--cc' as string]: c.color }}
                       onClick={() => setCountryId(id)}
+                      disabled={taken}
+                      aria-pressed={countryId === id}
+                      aria-label={`${c.name}${taken ? ' — 이미 선택됨' : ' 선택'}`}
                     >
                       <span>
                         <CountryFlag id={id} title={`${c.short} 국기`} />
@@ -639,7 +831,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
 
           <div className="card" style={{ padding: 14 }}>
             <div className="field" style={{ marginBottom: 8 }}>
-              <label>방 코드로 참가</label>
+              <label>{initialJoin ? '초대받은 방 코드' : '방 코드로 참가'}</label>
               <div className="row">
                 <input
                   className="text-input code-input"
@@ -649,7 +841,12 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
                   placeholder="0000"
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 />
-                <button type="button" className="btn btn-ghost" disabled={busy} onClick={handleJoin}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={busy || (!!initialJoin && !!invite && invite.issue !== 'ok')}
+                  onClick={handleJoin}
+                >
                   참가
                 </button>
               </div>
@@ -667,6 +864,21 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
             <span className="eyebrow">방 코드</span>
             <b>{room?.code}</b>
             <span className="dim small">친구에게 이 4자리를 알려 주세요</span>
+          </div>
+
+          {/* v9.4 — 초대 링크: 복사 + 모바일 공유(공유가 막히면 복사) */}
+          <div className="invite-box">
+            <span className="ib-tag">초대 링크</span>
+            <p className="ib-url">{inviteUrl(room?.code ?? '')}</p>
+            <div className="ib-row">
+              <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={copyInvite}>
+                {inviteDone === 'copy' ? '복사됨 ✓' : '링크 복사'}
+              </button>
+              <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={shareInvite}>
+                {inviteDone === 'shared' ? '공유됨 ✓' : '공유'}
+              </button>
+            </div>
+            <p className="tiny-note">링크를 받은 사람은 이름·나라만 고르면 바로 이 방으로 들어옵니다.</p>
           </div>
 
           <div className="card" style={{ padding: 12 }}>
@@ -690,10 +902,35 @@ export default function OnlinePlay({ onExit, muted, onToggleMute }: Props) {
                         {c.name} · {s.support ? '지원' : '일반'}
                       </span>
                     </span>
+                    {s.id === seat?.id && (
+                      <em className="pick-mine">내 자리</em>
+                    )}
                   </div>
                 );
               })}
             </div>
+            {seat && (
+              <div className="pick-switch" role="group" aria-label="내 나라 고르기">
+                {DEFAULT_POOL.map((id) => {
+                  const taken = room?.seats.some((s) => s.id !== seat.id && s.country === id);
+                  const mine = seat.country === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`ps-btn ${mine ? 'is-on' : ''}`}
+                      disabled={!!taken}
+                      onClick={() => changeMyCountry(id)}
+                      aria-pressed={mine}
+                      title={taken ? `${COUNTRIES[id].short} — 이미 선택됨` : `${COUNTRIES[id].short}로 변경`}
+                    >
+                      <CountryFlag id={id} title={`${COUNTRIES[id].short} 국기`} />
+                      {COUNTRIES[id].short}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {room?.hostId === seat?.id ? (

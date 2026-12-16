@@ -7,12 +7,20 @@ import { createGame } from './engine/game';
 import { clearGame, loadGame, saveGame } from './persist';
 import { isMuted, loadMuted, setMuted as applyMuted, unlock } from './audio/sound';
 import { loadOnlineSession } from './onlineSession';
+import { parseJoinCode } from './lib/invite';
 
 export default function App() {
   const [game, setGame] = useState<GameState | null>(null);
+  /**
+   * v9.4 — `/join/7284` 초대 링크: 앱을 열자마자 그 방의 입장 화면으로 간다.
+   * 한 번만 읽어 두고(주소를 지우지 않아 새로고침해도 이어짐) OnlinePlay에 넘긴다.
+   */
+  const [joinCode, setJoinCode] = useState(() =>
+    typeof window === 'undefined' ? null : parseJoinCode(window.location.pathname),
+  );
   // 새로고침·탭 복귀·앱 재시작 뒤에도 진행 중이던 온라인 방으로 바로 돌아간다
   // (localStorage 표식 — 12시간이 지나거나 정상 종료하면 지워진다)
-  const [online, setOnline] = useState(() => !!loadOnlineSession());
+  const [online, setOnline] = useState(() => !!loadOnlineSession() || !!joinCode);
   const [saved, setSaved] = useState<GameState | null>(() => loadGame());
   const [muted, setMuted] = useState(() => loadMuted());
 
@@ -88,7 +96,23 @@ export default function App() {
   }, [game]);
 
   if (online) {
-    return <OnlinePlay onExit={() => setOnline(false)} muted={muted} onToggleMute={toggleMute} />;
+    return (
+      <OnlinePlay
+        onExit={() => {
+          // v9.4 — 초대 링크로 들어왔던 주소는 홈으로 돌아올 때 정리한다(다음 온라인 입장에 영향 없게)
+          setOnline(false);
+          setJoinCode(null);
+          try {
+            if (parseJoinCode(window.location.pathname)) window.history.replaceState(null, '', '/');
+          } catch {
+            /* 주소를 못 바꿔도 화면은 홈으로 간다 */
+          }
+        }}
+        muted={muted}
+        onToggleMute={toggleMute}
+        initialJoin={joinCode ?? undefined}
+      />
+    );
   }
 
   if (game) {

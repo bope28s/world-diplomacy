@@ -58,7 +58,7 @@ import { fallbackInstanceId, newInstanceId, sameInstance } from '../src/net/inst
 import { evCursorKey, evCursorValue, parseEvCursor, sessionMatchesRoom } from '../src/onlineSession';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../src/lib/labels';
-import { PERSONA, personaFor, personaLine, personaOf, styleLabel, worldBrief, worldBriefModel } from '../src/data/aiPersona';
+import { PERSONA, personaFor, personaLine, personaOf, styleLabel, worldBrief, worldBriefModel, personaOpenerPool, recentPersonaOpeners } from '../src/data/aiPersona';
 import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
 import { previewRows, previewText } from '../src/lib/preview';
 import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/ResourceIcon';
@@ -68,7 +68,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { keyBeats, starSeries } from '../src/lib/history';
 import { allBuildingFiles, buildingAsset, buildingFiles, buildingStage, preloadBuildings } from '../src/lib/buildings';
 import { playStory, playTitle, rankAtRound, storyHeadline } from '../src/lib/resultStory';
-import { CARD_H, CARD_W, resultCardModel, resultCardSvg, saveResultCardPng } from '../src/lib/resultCard';
+import { CARD_H, CARD_W, resultCardModel, resultCardSvg, saveResultCardPng, isUserCancel } from '../src/lib/resultCard';
+import { advisorAdvice } from '../src/lib/advisor';
+import { TIP_DEFS, TIP_ORDER, eligibleTips, nextTip, parseSeenTips, tipsEnabled } from '../src/lib/tips';
+import { parseSetup } from '../src/lib/settings';
+import { formatMatchDate, matchId, matchRecord, mergeMatch, parseMatches } from '../src/lib/matchLog';
+import { firstFreeCountry, inviteUrl, joinIssue, joinIssueMessage, parseJoinCode, reassignCountries } from '../src/lib/invite';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
 
@@ -3452,13 +3457,372 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v9\.3 ·/.test(home), 'v9.3 타이틀 — 버전 표기');
+  ok(/v9\.4 ·/.test(home), 'v9.3 타이틀 — 버전 표기');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
   ok(/className="celebrate"/.test(res), 'v9.3 결과 — 축하 연출');
   ok(/play-title/.test(res), 'v9.3 결과 — 플레이 칭호 카드');
   ok(/story\.lines\.map/.test(res), 'v9.3 결과 — 서사 줄');
+}
+
+
+/* ═══════════════════════════════════════════════════════════
+   v9.4 — 사용자 수정 요청 3건 + 알짜 개선 4가지
+   ═══════════════════════════════════════════════════════════ */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const home = src('../src/components/Home.tsx');
+  const res = src('../src/components/ResultScreen.tsx');
+  const css = src('../src/index.css');
+  /* (a) 비밀임무 '산업 강국' 설명 1줄 */
+  const industry = goalDef('industryPower')!;
+  eq(industry.hint, '발전 Lv.5 + 계약 1회 이상 + 특화 자원 8개 이상', 'v9.4 산업 강국 — 1줄 문구');
+  ok(industry.hint.length <= 34, 'v9.4 산업 강국 — 360px 카드 1줄 길이', `${industry.hint.length}자`);
+  ok(industry.hint.length < '발전 Lv.5 + 특별 계약 1회 이상 수주 + 종료 시 특화 자원 8개 이상'.length - 5, 'v9.4 산업 강국 — 이전 문구보다 짧다');
+  ok(!/종료 시|특별 계약 1회 이상 수주/.test(industry.hint), 'v9.4 산업 강국 — 긴 수식어 제거');
+  ok(
+    /p\.dev >= 5 && p\.stats\.contracts >= 1 && p\.res\[SPECIALTY_OF\[p\.country\]\] >= 8/.test(
+      src('../src/data/goals.ts'),
+    ),
+    'v9.4 산업 강국 — 달성 조건은 그대로',
+  );
+  ok(/gm-hint/.test(src('../src/components/GameScreen.tsx')), 'v9.4 산업 강국 — 임무 카드가 같은 문구를 그린다');
+
+  /* (b) 기술 아이콘 = 반도체 칩 */
+  const techHtml = renderToStaticMarkup(createElement(ResourceIcon, { k: 'tech', title: '기술' }));
+  ok(/data-icon="tech"/.test(techHtml), 'v9.4 기술 아이콘 — 렌더');
+  ok(!/M9\.3 3\.4h5\.4/.test(techHtml), 'v9.4 기술 아이콘 — 플라스크 제거');
+  eq((techHtml.match(/<rect/g) ?? []).length, 2, 'v9.4 기술 아이콘 — 칩 몸통·회로판 두 겹');
+  ok(/x="5\.2"[^>]*width="13\.6"/.test(techHtml), 'v9.4 기술 아이콘 — 칩 몸통 크기');
+  ok(/M8\.3 2\.9v2\.3/.test(techHtml), 'v9.4 기술 아이콘 — 네 면의 핀');
+  ok(/<circle[^>]*fill="#F6C94E"/.test(techHtml), 'v9.4 기술 아이콘 — 금빛 코어(기존 톤)');
+  ok(/viewBox="0 0 24 24"/.test(techHtml) && /width="14"/.test(techHtml), 'v9.4 기술 아이콘 — 24×24 · 기본 14px');
+  ok(/aria-label="기술"/.test(techHtml), 'v9.4 기술 아이콘 — 접근성 이름');
+
+  /* (c) AI 대사 — 전부 존댓말 + 연속 중복 방지 */
+  const LABELS = ['경제형', '발전형', '경쟁형', '외교형', '균형형'] as const;
+  const TONES = ['warm', 'neutral', 'cold'] as const;
+  let badEnd = '';
+  let openerCount = 0;
+  for (const label of LABELS) {
+    for (const tone of TONES) {
+      const pool = personaOpenerPool(label, tone);
+      ok(pool.length >= 2, `v9.4 대사 후보 — ${label}/${tone} 2개 이상`);
+      for (const line of pool) {
+        openerCount += 1;
+        if (/(네|군|일세|하네|하게|오게|지)\.$/.test(line) || !/(다|요)\.$/.test(line)) badEnd = `${label}: ${line}`;
+      }
+    }
+  }
+  eq(openerCount, 45, 'v9.4 대사 후보 — 성향 5 × 관계 3 × 3개');
+  eq(badEnd, '', 'v9.4 대사 — 반말·하오체 없이 존댓말', badEnd);
+
+  const pg = base(9401);
+  const pme = playerOf(pg, pg.myId);
+  const pother = pg.players.find((p) => p.id !== pg.myId)!;
+  const CTXS = [
+    { kind: 'trade', phase: 'offer' },
+    { kind: 'trade', phase: 'refused' },
+    { kind: 'trade', phase: 'accepted' },
+    { kind: 'alliance', phase: 'offer' },
+    { kind: 'aid', phase: 'offer' },
+  ] as const;
+  let honorificBad = '';
+  for (const st of ['economy', 'grow', 'rival', 'diplomacy', 'balance'] as const) {
+    pother.style = st;
+    for (const c of CTXS) {
+      const line = personaLine(pg, pme, pother.id, c);
+      if (/(네|군|일세|하네|하게|오게)\./.test(line)) honorificBad = line;
+      if (!/(니다|요)\./.test(line)) honorificBad = line;
+    }
+  }
+  eq(honorificBad, '', 'v9.4 대사 — 5성향 전 대사가 존댓말', honorificBad);
+
+  const prevOpen = recentPersonaOpeners(pother.country);
+  let prevLast = prevOpen[prevOpen.length - 1];
+  let dup = 0;
+  const distinct = new Set<string>();
+  for (let i = 0; i < 6; i += 1) {
+    personaLine(pg, pme, pother.id, { kind: 'trade', phase: 'offer' });
+    const now = recentPersonaOpeners(pother.country);
+    const last = now[now.length - 1];
+    if (last && last === prevLast) dup += 1;
+    if (last) distinct.add(last);
+    prevLast = last;
+  }
+  eq(dup, 0, 'v9.4 대사 — 같은 나라 연속 중복 0');
+  ok(distinct.size >= 2, 'v9.4 대사 — 후보를 돌려 쓴다', `${distinct.size}종`);
+  ok(/최근 대사|recentOpeners/.test(src('../src/data/aiPersona.ts')), 'v9.4 대사 — 최근 기록 필터링');
+
+  /* (d) 참모 — 구체적 수치·대상 + 시트 열기 */
+  const ag = base(9402);
+  const ame = playerOf(ag, ag.myId);
+  ame.res = { money: 5, food: 0, energy: 2, tech: 2 };
+  const a1 = advisorAdvice(ag, ame);
+  eq(a1.sheet, 'trade', 'v9.4 참모 — 식량 부족은 무역 시트');
+  ok(/식량 [0-9]+개가 부족해요/.test(a1.text), 'v9.4 참모 — 식량 부족 수치', a1.text);
+  ok(!!a1.targetId, 'v9.4 참모 — 무역 상대 지목');
+  ok(a1.text.includes(country(playerOf(ag, a1.targetId!).country).short ?? ''), 'v9.4 참모 — 상대 나라 이름', a1.text);
+  ok(a1.text.includes('무역'), 'v9.4 참모 — 무역 권유', a1.text);
+  eq(a1.label, '무역 열기', 'v9.4 참모 — 버튼 이름');
+
+  const ag2 = base(9403);
+  const ame2 = playerOf(ag2, ag2.myId);
+  ame2.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  const a2 = advisorAdvice(ag2, ame2);
+  ok(/식량 [0-9]+개가 부족해요/.test(a2.text), 'v9.4 참모 — 식량만 모자라면 식량 문구', a2.text);
+  ok(/[0-9]개/.test(a2.text), 'v9.4 참모 — 자원 수량 포함', a2.text);
+  const ag2b = base(9407);
+  ag2b.round = 5;
+  const ame2b = playerOf(ag2b, ag2b.myId);
+  ame2b.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  const a2b = advisorAdvice(ag2b, ame2b);
+  ok(/유지비/.test(a2b.text) && /부족/.test(a2b.text), 'v9.4 참모 — 여러 자원 부족은 유지비 문구', a2b.text);
+  ok((a2b.text.match(/[0-9]+개/g) ?? []).length >= 2, 'v9.4 참모 — 부족 자원을 모두 수치로', a2b.text);
+
+  const ag3 = base(9404);
+  const ame3 = playerOf(ag3, ag3.myId);
+  ame3.res = { money: 40, food: 20, energy: 20, tech: 20 };
+  const a3 = advisorAdvice(ag3, ame3);
+  eq(a3.sheet, 'dev', 'v9.4 참모 — 발전 가능하면 발전 시트');
+  ok(/발전하면/.test(a3.text) && /⭐\+/.test(a3.text), 'v9.4 참모 — 발전 보상', a3.text);
+  ok(/💰[0-9]+/.test(a3.text) && /🔬[0-9]+/.test(a3.text), 'v9.4 참모 — 발전 비용·보유 수치', a3.text);
+
+  const ag4 = base(9405);
+  const ame4 = playerOf(ag4, ag4.myId);
+  ame4.res = { money: 40, food: 20, energy: 20, tech: 20 };
+  ame4.dev = RULES.dev.max;
+  ame4.allyIds = ag4.players.filter((p) => p.id !== ame4.id).slice(0, 2).map((p) => p.id);
+  ame4.aidGiven = RULES.aid.maxGive;
+  ame4.partners = ag4.players.filter((p) => p.id !== ame4.id).map((p) => p.id);
+  const a4 = advisorAdvice(ag4, ame4);
+  eq(a4.sheet, null, 'v9.4 참모 — 할 일이 없으면 안내만');
+  ok(/최다 별/.test(a4.text), 'v9.4 참모 — 마지막 안내 문구', a4.text);
+
+  const ag5 = base(9406);
+  const ame5 = playerOf(ag5, ag5.myId);
+  ame5.retaliationChoices = [{ betrayerId: ag5.players[1].id, round: ag5.round }];
+  const a5 = advisorAdvice(ag5, ame5);
+  eq(a5.sheet, 'alliance', 'v9.4 참모 — 배신 피해는 외교 시트');
+  ok(/배신/.test(a5.text), 'v9.4 참모 — 배신 안내', a5.text);
+
+  const gs4 = src('../src/components/GameScreen.tsx');
+  ok(/advisorAdvice\(game, me\)/.test(gs4), 'v9.4 참모 — GameScreen 배선');
+  ok(/adv-open/.test(gs4) && /openAdvice/.test(gs4), 'v9.4 참모 — 바로 열기 버튼');
+  ok(/setTradeTarget\(advice\.targetId\)/.test(gs4), 'v9.4 참모 — 무역 상대까지 지정');
+
+  /* (e) 첫 플레이 미니 팁 */
+  const tg = base(9410);
+  const tme = playerOf(tg, tg.myId);
+  tme.stats.devs = 0;
+  tme.dev = 1;
+  ok(eligibleTips(tg, tme).includes('start'), 'v9.4 팁 — 첫 시작 조건');
+  eq(nextTip(tg, tme, []), 'start', 'v9.4 팁 — 처음엔 시작 팁');
+  eq(nextTip(tg, tme, ['start']), null, 'v9.4 팁 — 본 팁은 다시 뜨지 않는다');
+
+  const snap = JSON.stringify(tg);
+  nextTip(tg, tme, []);
+  advisorAdvice(tg, tme);
+  eq(JSON.stringify(tg), snap, 'v9.4 팁·참모 — 게임 상태 불변(턴·자원 영향 0)');
+
+  const tg2 = base(9411);
+  const tme2 = playerOf(tg2, tg2.myId);
+  tme2.dev = 3;
+  tme2.stats.devs = 1;
+  ok(eligibleTips(tg2, tme2).includes('dev'), 'v9.4 팁 — 첫 발전 조건');
+
+  const tg3 = base(9412);
+  const tme3 = playerOf(tg3, tg3.myId);
+  tme3.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  eq(nextTip(tg3, tme3, ['start']), 'upkeep', 'v9.4 팁 — 유지비 부족이 먼저');
+
+  const tg4 = base(9413);
+  tg4.round = tg4.maxRounds;
+  ok(eligibleTips(tg4, playerOf(tg4, tg4.myId)).includes('final'), 'v9.4 팁 — 최종 라운드 조건');
+
+  eq(TIP_ORDER.length, 8, 'v9.4 팁 — 핵심 시점 8종');
+  ok(TIP_ORDER.every((k) => !!TIP_DEFS[k].text), 'v9.4 팁 — 모든 팁에 문구');
+  ok(
+    TIP_ORDER.every((k) => TIP_DEFS[k].text.length <= 64),
+    'v9.4 팁 — 1줄 길이(64자 이하)',
+    TIP_ORDER.map((k) => TIP_DEFS[k].text.length).join(','),
+  );
+  ok(TIP_ORDER.every((k) => /(요|다|습니다)\.$/.test(TIP_DEFS[k].text)), 'v9.4 팁 — 존댓말 한 줄');
+  eq(parseSeenTips('nope'), [], 'v9.4 팁 — 깨진 저장값 무시');
+  eq(parseSeenTips(JSON.stringify(['dev', 'zzz', 3])), ['dev'], 'v9.4 팁 — 모르는 키 제거');
+  eq(tipsEnabled(), true, 'v9.4 팁 — 저장소가 없어도 기본 켜짐');
+  ok(/mini-tip/.test(gs4) && /다시 보지 않기/.test(gs4), 'v9.4 팁 — 1줄 팁 UI');
+  ok(
+    /!briefOpen && !sheet && !activeEvent && !game\.pendingDeal/.test(gs4),
+    'v9.4 팁 — 다른 팝업과 겹치지 않는다',
+  );
+  ok(/resetTips\(\)/.test(gs4) && /setTipsEnabled/.test(gs4), 'v9.4 팁 — 메뉴에서 끄기·초기화');
+  ok(/saveSeenTips/.test(gs4), 'v9.4 팁 — 본 팁을 localStorage에 저장');
+
+  /* (f) 홈 — 지난 설정 기억 */
+  eq(parseSetup(null), null, 'v9.4 설정 — 저장값 없음');
+  const st1 = parseSetup(JSON.stringify({ mode: 'online', country: 'AU', rivals: ['KR', 'US', 'CN'], support: true }));
+  ok(
+    !!st1 && st1.mode === 'online' && st1.country === 'AU' && st1.rivals.length === 3 && st1.support,
+    'v9.4 설정 — 나라·상대·모드·난이도 복원',
+  );
+  eq(parseSetup(JSON.stringify({ country: 'ZZ', rivals: [] })), null, 'v9.4 설정 — 없는 나라는 버린다');
+  const st2 = parseSetup(JSON.stringify({ country: 'KR', rivals: ['KR', 'US', 'US', 'CN', 'DE'] }));
+  ok(
+    !!st2 && !st2.rivals.includes('KR') && new Set(st2.rivals).size === st2.rivals.length && st2.rivals.length === 3,
+    'v9.4 설정 — 내 나라·중복 상대 제거',
+  );
+  ok(/loadSetup\(\)/.test(home) && /saveSetup\(/.test(home), 'v9.4 홈 — 설정 기억 배선');
+  ok(/지난 설정/.test(home) && /clearSetup/.test(home), 'v9.4 홈 — 복원 안내·초기화');
+
+  /* (g) 국가 상세 — 3D 건물 미리보기 */
+  const cs = src('../src/components/CountrySheet.tsx');
+  ok(/cs-building/.test(cs), 'v9.4 국가 상세 — 건물 미리보기 블록');
+  ok(/buildingAsset\(p\.country, p\.dev\)/.test(cs), 'v9.4 국가 상세 — 지금 단계 건물');
+  ok(/buildingAsset\(p\.country, nextLv\)/.test(cs), 'v9.4 국가 상세 — 다음 단계 건물');
+  ok((cs.match(/<img/g) ?? []).length >= 2, 'v9.4 국가 상세 — 이미지 두 장');
+  ok(/STAGE_NAME/.test(cs) && /건물 완성/.test(cs), 'v9.4 국가 상세 — 단계 이름·완성 표시');
+  ok(/buildingStage\(p\.dev\)/.test(cs), 'v9.4 국가 상세 — Lv.→그림 단계 매핑');
+
+  /* (h) 최근 20경기 기록 */
+  let fin94 = createGame({
+    simulation: true,
+    countries: ['KR', 'US', 'CN', 'BR'],
+    strategies: ['economy', 'grow', 'rival', 'diplomacy'],
+    seed: 9501,
+  });
+  let guard94 = 0;
+  while (fin94.phase !== 'finished' && guard94 < 500) {
+    fin94 = stepAITurn(fin94);
+    guard94 += 1;
+  }
+  ok(fin94.phase === 'finished', 'v9.4 최근 기록 — 시뮬레이션 완주', `${guard94}스텝`);
+  const rows94 = resultStandings(fin94);
+  const rec94 = matchRecord(fin94, rows94, Date.parse('2026-12-16T07:05:00+09:00'))!;
+  ok(!!rec94 && rec94.mode === 'ai', 'v9.4 최근 기록 — AI 대전 요약');
+  ok(rec94.rank >= 1 && rec94.rank <= 4 && rec94.players === 4, 'v9.4 최근 기록 — 순위·인원');
+  ok(!!rec94.title && !!rec94.basis, 'v9.4 최근 기록 — 칭호·근거');
+  ok(rec94.stats.dev >= 1 && rec94.stats.trades >= 0, 'v9.4 최근 기록 — 주요 기록');
+  eq(matchId(fin94), rec94.id, 'v9.4 최근 기록 — 판 고유 ID');
+  eq(formatMatchDate(new Date(2026, 11, 16, 7, 5).getTime()), '12.16 07:05', 'v9.4 최근 기록 — 날짜 형식');
+
+  const list1 = mergeMatch([], rec94);
+  eq(list1.length, 1, 'v9.4 최근 기록 — 첫 저장');
+  const list2 = mergeMatch(list1, { ...rec94, at: rec94.at + 1000 });
+  eq(list2.length, 1, 'v9.4 최근 기록 — 같은 판 중복 저장 안 함');
+  eq(list2[0].at, rec94.at + 1000, 'v9.4 최근 기록 — 최신 시각으로 갱신');
+  let many = [] as typeof list1;
+  for (let i = 0; i < 25; i += 1) many = mergeMatch(many, { ...rec94, id: `m-${i}`, at: 1000 + i });
+  eq(many.length, 20, 'v9.4 최근 기록 — 최근 20경기만');
+  eq(many[0].id, 'm-24', 'v9.4 최근 기록 — 최신이 맨 위');
+  eq(parseMatches('nope'), [], 'v9.4 최근 기록 — 깨진 저장값 무시');
+  eq(parseMatches(JSON.stringify([{ id: 'x' }])).length, 0, 'v9.4 최근 기록 — 모양이 틀린 항목 제외');
+  eq(parseMatches(JSON.stringify([rec94])).length, 1, 'v9.4 최근 기록 — 저장값 읽기');
+  ok(/recordMatch\(game, rows\)/.test(res), 'v9.4 최근 기록 — 결과 화면이 저장');
+  ok(/최근 경기/.test(home) && /loadMatches/.test(home), 'v9.4 최근 기록 — 홈 버튼');
+  ok(/formatMatchDate/.test(home) && /match-list/.test(home), 'v9.4 최근 기록 — 목록 표시');
+  ok(/clearMatches/.test(home), 'v9.4 최근 기록 — 기록 지우기');
+
+  /* (i) 칭호 오판 — '아슬아슬한 준우승자'는 2별 이하 차이일 때만 */
+  const titleGame = clone(fin94);
+  const usId = titleGame.players.find((p) => p.country === 'US')!.id;
+  const meId94 = titleGame.myId;
+  titleGame.winnerIds = [usId];
+  for (const p of titleGame.players) {
+    p.stars = p.id === usId ? 20 : p.id === meId94 ? 10 : p.id === titleGame.players[2].id ? 5 : 3;
+  }
+  const meP = playerOf(titleGame, meId94);
+  meP.stats = { devs: 1, trades: 0, tradeOffers: 0, tradeSuccess: 0, contracts: 0, alliances: 0, betrayals: 0, bids: 0 };
+  meP.allyIds = [];
+  meP.dev = 2;
+  const rowsBig = resultStandings(titleGame);
+  const meBig = rowsBig.find((r) => r.id === meId94)!;
+  eq(meBig.rank, 2, 'v9.4 칭호 — 2위 상황 구성');
+  const bigTitle = playTitle(titleGame, meBig);
+  eq(bigTitle.title, '끝까지 간 도전자', 'v9.4 칭호 — 큰 점수 차 2위는 준우승자 아님', bigTitle.title);
+
+  const closeGame = clone(titleGame);
+  for (const p of closeGame.players) {
+    p.stars = p.id === usId ? 20 : p.id === meId94 ? 18 : p.id === closeGame.players[2].id ? 5 : 3;
+  }
+  const meClose = resultStandings(closeGame).find((r) => r.id === meId94)!;
+  const closeTitle = playTitle(closeGame, meClose);
+  eq(closeTitle.title, '아슬아슬한 준우승자', 'v9.4 칭호 — 2별 차 2위');
+  ok(/1위와 2별 차/.test(closeTitle.basis), 'v9.4 칭호 — 근거에 실제 차이', closeTitle.basis);
+
+  /* (j) 결과 카드 공유 취소(AbortError) */
+  ok(isUserCancel({ name: 'AbortError' }), 'v9.4 카드 — AbortError는 사용자 취소');
+  ok(isUserCancel(new Error('The operation was aborted')), 'v9.4 카드 — abort 메시지도 취소');
+  ok(!isUserCancel(new Error('boom')), 'v9.4 카드 — 실제 오류는 취소 아님');
+  ok(!isUserCancel(null), 'v9.4 카드 — null 안전');
+  ok(/'cancelled'/.test(src('../src/lib/resultCard.ts')), 'v9.4 카드 — 취소 결과값');
+  ok(/outcome === 'cancelled'/.test(res), 'v9.4 카드 — 취소는 오류 처리하지 않는다');
+  const cancelIdx = res.indexOf("outcome === 'cancelled'");
+  const failedIdx = res.indexOf("outcome === 'failed'");
+  ok(cancelIdx > 0 && failedIdx > cancelIdx, 'v9.4 카드 — 취소 처리가 실패보다 먼저');
+  ok(!/copyShare/.test(res.slice(cancelIdx, failedIdx)), 'v9.4 카드 — 취소 시 복사 폴백 없음');
+
+  /* (k) 온라인 초대 링크 */
+  eq(inviteUrl('7284'), 'https://world-diplomacy.vercel.app/join/7284', 'v9.4 초대 — 링크 형식');
+  eq(parseJoinCode('/join/7284'), '7284', 'v9.4 초대 — 경로 해석');
+  eq(parseJoinCode('/join/7284/'), '7284', 'v9.4 초대 — 끝 슬래시 허용');
+  eq(parseJoinCode('/join/72'), null, 'v9.4 초대 — 4자리 아니면 무시');
+  eq(parseJoinCode('/'), null, 'v9.4 초대 — 홈 경로');
+  eq(joinIssue(null), 'missing', 'v9.4 초대 — 없는 방');
+  eq(joinIssue({ status: 'playing', seats: [] }), 'started', 'v9.4 초대 — 이미 시작된 방');
+  eq(joinIssue({ status: 'lobby', seats: [{ country: 'KR' }, { country: 'US' }, { country: 'CN' }, { country: 'DE' }] }), 'full', 'v9.4 초대 — 자리 없음');
+  eq(joinIssue({ status: 'lobby', seats: [{ country: 'KR' }] }), 'ok', 'v9.4 초대 — 입장 가능');
+  ok(joinIssueMessage('missing', '7284').includes('7284'), 'v9.4 초대 — 없는 방 안내');
+  ok(joinIssueMessage('started', '7284').includes('이미 시작'), 'v9.4 초대 — 시작된 방 안내');
+  ok(joinIssueMessage('full', '7284').includes('자리'), 'v9.4 초대 — 가득 참 안내');
+  ok(
+    new Set(['missing', 'started', 'full', 'ok'].map((i) => joinIssueMessage(i as 'missing', '7284'))).size === 4,
+    'v9.4 초대 — 상태별로 다른 문구',
+  );
+  eq(firstFreeCountry(['KR']), 'US', 'v9.4 초대 — 쓰인 나라를 뺀 기본 선택');
+  const app94 = src('../src/App.tsx');
+  ok(/parseJoinCode\(window\.location\.pathname\)/.test(app94), 'v9.4 초대 — 앱이 주소를 읽는다');
+  ok(/initialJoin=\{joinCode/.test(app94), 'v9.4 초대 — OnlinePlay로 전달');
+  const op94 = src('../src/components/OnlinePlay.tsx');
+  ok(/initialJoin/.test(op94) && /joinIssueMessage/.test(op94), 'v9.4 초대 — 입장 화면 안내');
+  ok(/inviteUrl\(room\?\.code/.test(op94), 'v9.4 초대 — 대기실 링크');
+  ok(/navigator\.clipboard/.test(op94) && /copyInvite/.test(op94), 'v9.4 초대 — 링크 복사');
+  ok(/nav\.share|navigator[\s\S]{0,40}share/.test(op94), 'v9.4 초대 — 모바일 공유');
+  ok(/isShareCancel/.test(op94) && /await copyInvite\(\)/.test(op94), 'v9.4 초대 — 공유 불가 시 복사 폴백');
+  const vercel = JSON.parse(readFileSync('vercel.json', 'utf8')) as { rewrites?: { source: string; destination: string }[] };
+  ok(
+    !!vercel.rewrites?.some((r) => r.source === '/join/:code' && r.destination === '/index.html'),
+    'v9.4 초대 — Vercel 라우팅',
+  );
+
+  /* (l) 국가 변경 후 재대전 */
+  const seats94 = [{ country: 'KR' }, { country: 'US' }, { country: 'CN' }, { country: 'DE' }];
+  const re94 = reassignCountries(seats94 as { country: CountryId }[], undefined, () => 0.42);
+  eq(new Set(re94.map((s) => s.country)).size, 4, 'v9.4 국가 변경 — 중복 국가 없음');
+  ok(
+    re94.every((s, i) => s.country !== seats94[i].country),
+    'v9.4 국가 변경 — 이전과 다른 나라',
+    re94.map((s) => s.country).join(','),
+  );
+  ok(/rematchNewCountry/.test(op94) && /reassignCountries/.test(op94), 'v9.4 국가 변경 — 재대전 배선');
+  ok(/status: 'lobby' as const, game: null/.test(op94), 'v9.4 국가 변경 — 대기실로 되돌린다');
+  ok(/changeMyCountry/.test(op94) && /pick-switch/.test(op94), 'v9.4 국가 변경 — 대기실에서 직접 선택');
+  ok(/이미 다른 참가자가 고른 나라/.test(op94), 'v9.4 국가 변경 — 중복 방지 안내');
+  ok(/next\.status === 'lobby'/.test(op94), 'v9.4 국가 변경 — 다른 기기도 대기실로');
+  ok(/국가 변경 후 재대전/.test(res), 'v9.4 국가 변경 — 결과 화면 버튼');
+  ok(/onRematchNewCountry=\{onRematchNewCountry\}/.test(gs4), 'v9.4 국가 변경 — 화면 배선');
+
+  /* (m) v9.4 스타일 */
+  const css94At = css.indexOf('v9.4 — 첫 플레이 팁');
+  ok(css94At > 0, 'v9.4 CSS 구역 존재');
+  const css94 = css94At > 0 ? css.slice(css94At) : '';
+  for (const sel of ['.mini-tip', '.cs-building', '.invite-card', '.invite-box', '.ps-btn', '.match-row', '.adv-open', '.pick-switch']) {
+    ok(css94.includes(sel), `v9.4 스타일 — ${sel}`);
+  }
+  const sizes94 = [...css94.matchAll(/font-size:\s([\d.]+)px/g)].map((m2) => Number(m2[1]));
+  ok(sizes94.length > 10 && sizes94.every((v) => v >= 11), 'v9.4 스타일 — 11px 미만 글자 없음', sizes94.filter((v) => v < 11).join(','));
+  ok(/pointer-events: none/.test(css94), 'v9.4 팁 — 레이아웃을 막지 않는 띠');
 }
 
 /* 결과 */

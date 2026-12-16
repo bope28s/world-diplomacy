@@ -8,6 +8,7 @@ import { CHAPTERS } from '../data/chapters';
 import { keyBeats, starSeries } from '../lib/history';
 import { playStory } from '../lib/resultStory';
 import { resultCardModel, saveResultCardPng } from '../lib/resultCard';
+import { recordMatch } from '../lib/matchLog';
 import { sfx } from '../audio/sound';
 import CountryFlag from './CountryFlag';
 import ResourceIcon, { UIIcon } from './ResourceIcon';
@@ -17,6 +18,8 @@ interface Props {
   onRestart: () => void;
   /** v9.3 — 같은 국가·같은 상대로 바로 한 판 더 */
   onRematch?: () => void;
+  /** v9.4 — 온라인: 나라를 바꿔 새 판(방장만) */
+  onRematchNewCountry?: () => void;
   /** 재대전을 누를 수 없는 경우의 안내(온라인 비방장 등) */
   rematchHint?: string;
 }
@@ -129,7 +132,7 @@ const AWARD_ROWS = [
  * 기본 별 → 비밀임무(+⭐1~3) → 공개상 3종(경제·무역·원조, 각 ⭐+1) → 최종 순위를 약 2초에 걸쳐 공개한다.
  * '건너뛰기'로 바로 최종 표를 볼 수 있고, 동점(같은 별·같은 경제력)은 같은 순위로 표시한다.
  */
-export default function ResultScreen({ game, onRestart, onRematch, rematchHint }: Props) {
+export default function ResultScreen({ game, onRestart, onRematch, onRematchNewCountry, rematchHint }: Props) {
   const rows = resultStandings(game);
   const total = rows.length;
   const meRow = rows.find((r) => r.id === game.myId) ?? rows[0];
@@ -142,6 +145,16 @@ export default function ResultScreen({ game, onRestart, onRematch, rematchHint }
   const [shared, setShared] = useState(false);
   const [cardState, setCardState] = useState<'idle' | 'busy' | 'shared' | 'saved'>('idle');
   const story = playStory(game, rows);
+
+  // v9.4 — 한 판을 '최근 20경기'에 남긴다. 화면이 다시 마운트돼도 id로 중복을 막는다.
+  const recorded = useRef(false);
+  useEffect(() => {
+    if (recorded.current) return;
+    recorded.current = true;
+    recordMatch(game, rows);
+    // 결과 상태는 마운트 시점 그대로 — 다시 계산하지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** 결과 공유 카드 — 우승국·최종 별·핵심 역사 한 줄을 텍스트로 복사 */
   const shareText = () => {
@@ -189,6 +202,11 @@ export default function ResultScreen({ game, onRestart, onRematch, rematchHint }
     setCardState('busy');
     sfx.tap();
     const outcome = await saveResultCardPng(resultCardModel(game, rows));
+    // v9.4 — 사용자가 공유를 취소한 경우는 정상 — 오류음도, 복사 폴백도 없다
+    if (outcome === 'cancelled') {
+      setCardState('idle');
+      return;
+    }
     if (outcome === 'failed') {
       copyShare();
       setCardState('idle');
@@ -507,6 +525,11 @@ export default function ResultScreen({ game, onRestart, onRematch, rematchHint }
         {onRematch && (
           <button type="button" className="btn btn-gold btn-block" onClick={onRematch}>
             <UIIcon k="trophy" size={15} /> 즉시 재대전 — 같은 국가·같은 상대
+          </button>
+        )}
+        {onRematchNewCountry && (
+          <button type="button" className="btn btn-ghost btn-block" onClick={onRematchNewCountry}>
+            <UIIcon k="diplomacy" size={15} /> 국가 변경 후 재대전
           </button>
         )}
         {!onRematch && rematchHint && <p className="tiny-note rematch-hint">{rematchHint}</p>}

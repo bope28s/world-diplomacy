@@ -5,8 +5,9 @@ import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
 import { goalBonus, goalDef } from '../data/goals';
 import { chapterLabel, chapterOf } from '../data/chapters';
 import { personaAcceptedLine, worldBriefModel } from '../data/aiPersona';
+import { advisorAdvice } from '../lib/advisor';
+import { TIP_DEFS, loadSeenTips, nextTip, resetTips, saveSeenTips, setTipsEnabled, tipsEnabled, type TipKey } from '../lib/tips';
 import {
-  advisorTip,
   alliesOf,
   applyAction,
   bidOpen,
@@ -70,6 +71,8 @@ interface Props {
   onToggleStandIn?: (playerId: string, on: boolean) => void;
   /** v9.3 — 같은 국가·같은 상대로 바로 한 판 더(결과 화면 '즉시 재대전') */
   onRematch?: () => void;
+  /** v9.4 — 온라인: 나라를 바꿔 새 판(방장만) */
+  onRematchNewCountry?: () => void;
   /** 온라인 결과 화면에서 재대전을 누를 수 있는 사람인가(방장) */
   rematchHint?: string;
 }
@@ -138,7 +141,7 @@ function snapshot(g: GameState): Snap {
   return { players, pairs, betraySerial: g.lastBetrayal?.serial ?? -1, leaderId: g.leaderId, round: g.round };
 }
 
-export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online, onlineNotice, onToggleStandIn, onRematch, rematchHint }: Props) {
+export default function GameScreen({ game, setGame, onExit, muted, onToggleMute, online, onlineNotice, onToggleStandIn, onRematch, onRematchNewCountry, rematchHint }: Props) {
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
@@ -151,6 +154,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   /** 선두 변경 0.8초 · 내 자원 변화 1.0초 짧은 알림 (v7.0) */
   const [notice, setNotice] = useState<{ id: number; text: string; ms: number } | null>(null);
   const [copied, setCopied] = useState(false);
+
+  /* ── v9.4 첫 플레이 미니 팁 — 게임 상태는 건드리지 않는다 ── */
+  const [tip, setTip] = useState<TipKey | null>(null);
+  const [tipsOff, setTipsOff] = useState(() => !tipsEnabled());
+  const seenTips = useRef<TipKey[]>(loadSeenTips());
 
   /* ── v9.1 살아 움직이는 세계지도 · AI 개성 대사 · 챕터·브리핑 ── */
   /** 지도 연출 — aid·contract·crown·upkeep·dev. 1.3초 뒤 스스로 사라져 다음 입력을 막지 않는다 */
@@ -594,6 +602,30 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     return () => window.clearTimeout(t);
   }, [online, game, sheet, activeEvent, setGame, briefOpen]);
 
+  /**
+   * v9.4 — 첫 플레이 미니 팁: 지금 조건이 맞는, 아직 안 본 팁 하나만.
+   * 게임 상태를 바꾸지 않고(턴·순서·자원 영향 0) 팝업이 뜨면 화면에서만 감춘다.
+   */
+  useEffect(() => {
+    if (tipsOff || tip) return;
+    if (game.phase !== 'play') return;
+    if (sheet || activeEvent || game.pendingDeal || briefOpen) return;
+    const next = nextTip(game, me, seenTips.current);
+    if (!next) return;
+    seenTips.current = [...seenTips.current, next];
+    saveSeenTips(seenTips.current);
+    setTip(next);
+    // turnSerial·round가 바뀔 때만 다시 본다 — 나머지는 화면 상태
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.turnSerial, game.round, game.phase, tip, tipsOff, sheet, activeEvent, game.pendingDeal, briefOpen]);
+
+  /** v9.4 — 팁 띠는 9초 뒤 스스로 사라진다(닫기·다시 보지 않기는 그 전에) */
+  useEffect(() => {
+    if (!tip) return;
+    const t = window.setTimeout(() => setTip(null), 9000);
+    return () => window.clearTimeout(t);
+  }, [tip]);
+
   /* ── v8.4: 저장이 실패해 서버 상태로 되돌렸을 때, 이미 띄운 행동 토스트도 거둔다 ──
      ("차례를 넘겼습니다"가 남아 있으면 화면(내 차례)과 모순된다) */
   useEffect(() => {
@@ -601,7 +633,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   }, [onlineNotice?.text, onlineNotice?.tone]);
 
   if (game.phase === 'finished') {
-    return <ResultScreen game={game} onRestart={onExit} onRematch={onRematch} rematchHint={rematchHint} />;
+    return (
+      <ResultScreen
+        game={game}
+        onRestart={onExit}
+        onRematch={onRematch}
+        onRematchNewCountry={onRematchNewCountry}
+        rematchHint={rematchHint}
+      />
+    );
   }
 
   const info = rankInfo(game, game.myId);
@@ -697,6 +737,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   }
   const allyFx = [...fxList].reverse().find((f) => f.kind === 'alliance') ?? null;
   const myFx = fxOf(game.myId);
+  // v9.4 — 참모 한 줄: 구체적 수치·대상 + 바로 열 버튼
+  const advice = game.phase === 'play' && me.advisor ? advisorAdvice(game, me) : null;
+  const openAdvice = () => {
+    if (!advice?.sheet) return;
+    if (advice.sheet === 'trade' && advice.targetId) setTradeTarget(advice.targetId);
+    setSheet(advice.sheet);
+  };
 
   const run = (a: Action) => {
     // v8.5 — 연결이 끊긴 동안 걸어 둔 입력 잠금(서버에 못 쓰는 행동을 쌓지 않는다)
@@ -994,9 +1041,37 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       </div>
 
       <div className="v51-deck">
-        {me.advisor && game.phase === 'play' && (
-          <div className="bd-advisor">
-            <UIIcon k="compass" size={13} /> {advisorTip(game, me)}
+        {/* v9.4 — 첫 플레이 1줄 팁(레이아웃을 밀지 않는 띠) */}
+        {tip && !briefOpen && !sheet && !activeEvent && !game.pendingDeal && (
+          <div className="mini-tip" role="status" aria-live="polite">
+            <span className="mt-tag">TIP</span>
+            <span className="mt-text">{TIP_DEFS[tip].text}</span>
+            <button type="button" className="mt-close" onClick={() => setTip(null)} aria-label="팁 닫기">
+              ✕
+            </button>
+            <button
+              type="button"
+              className="mt-off"
+              onClick={() => {
+                setTipsOff(true);
+                setTipsEnabled(false);
+                setTip(null);
+              }}
+            >
+              다시 보지 않기
+            </button>
+          </div>
+        )}
+        {advice && (
+          <div className="bd-advisor is-advice">
+            <span className="adv-line">
+              <UIIcon k="compass" size={13} /> {advice.text}
+            </span>
+            {advice.sheet && (
+              <button type="button" className="adv-open" onClick={openAdvice} aria-label={`${advice.label} — 해당 화면 열기`}>
+                {advice.label} ›
+              </button>
+            )}
           </div>
         )}
 
@@ -1390,8 +1465,36 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <span>행동 참고 안내 받기</span>
           </label>
           <p className="tiny-note">
-            켜면 속보 아래에 지금 할 만한 행동을 한 줄로 알려 줍니다(강제 아님).
+            켜면 속보 아래에 지금 할 만한 행동을 숫자·상대와 함께 알려 줍니다(강제 아님).
           </p>
+          <label className="toggle-line">
+            <input
+              type="checkbox"
+              checked={!tipsOff}
+              onChange={(e) => {
+                sfx.tap();
+                setTipsOff(!e.target.checked);
+                setTipsEnabled(e.target.checked);
+              }}
+            />
+            <span>첫 플레이 팁 보기</span>
+          </label>
+          <p className="tiny-note">한 번 본 팁은 다시 뜨지 않습니다(게임 진행에는 영향 없음).</p>
+          <button
+            type="button"
+            className="btn btn-ghost btn-block"
+            style={{ marginTop: 6 }}
+            onClick={() => {
+              sfx.tap();
+              resetTips();
+              seenTips.current = [];
+              setTip(null);
+              setTipsOff(!tipsEnabled());
+              showToast('팁 기록을 초기화했습니다 — 다시 도움말이 뜹니다');
+            }}
+          >
+            본 팁 기록 초기화
+          </button>
           {standInTargets.length > 0 && (
             <div className="standin-box">
               <h3>🤖 AI 대행</h3>

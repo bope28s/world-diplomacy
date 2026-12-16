@@ -10,7 +10,7 @@ import type { ResourceKey } from '../types';
  *  · money  자금 — 아이보리 지폐 + 금빛 테두리(금화가 아니라 지폐라 식량·에너지와 헷갈리지 않는다)
  *  · food   식량 — 세이지 그린 줄기 + 밀 이삭
  *  · energy 에너지 — 골드 번개
- *  · tech   기술 — 오션 블루 플라스크
+ *  · tech   기술 — 오션 블루 반도체 칩(핀·회로)
  *  · star   별 — 승점
  *
  * 색은 다크 보드(#0a1523)와 아이보리 시트(#fdf8ee) 양쪽에서 모두 읽히도록
@@ -68,35 +68,35 @@ function Body({ k }: { k: IconKind }) {
     );
   }
   if (k === 'tech') {
+    // v9.4 — 플라스크(❌ 14px에서 약병으로 보임) → 반도체 칩.
+    //   네 면의 핀 + 밝은 회로판 + 금빛 코어로 14px에서도 '칩'으로 읽힌다.
     return (
       <>
-        {/* 플라스크 — 목·몸통·바닥 액체 */}
-        <path
-          d="M9.3 3.4h5.4M10.6 3.4v4.3L5.9 17.3a2.7 2.7 0 0 0 2.4 3.9h7.4a2.7 2.7 0 0 0 2.4-3.9L13.4 7.7V3.4"
-          fill="#EAF4FC"
-          stroke="#3D7FB8"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        <path d="M7.6 16.6h8.8l1.5 3.1H6.1z" fill="#4C9FDB" />
-        <circle cx="10.4" cy="12.4" r="0.9" fill="#4C9FDB" />
-        <circle cx="13.3" cy="14.4" r="0.6" fill="#8CC4EA" />
+        <g stroke="#2F6F9E" strokeWidth="1.6" strokeLinecap="round">
+          <path d="M8.3 2.9v2.3M12 2.9v2.3M15.7 2.9v2.3M8.3 18.8v2.3M12 18.8v2.3M15.7 18.8v2.3M2.9 8.3h2.3M2.9 12h2.3M2.9 15.7h2.3M18.8 8.3h2.3M18.8 12h2.3M18.8 15.7h2.3" />
+        </g>
+        <rect x="5.2" y="5.2" width="13.6" height="13.6" rx="2.8" fill="#5AA9E0" stroke="#2F6F9E" strokeWidth="1.6" />
+        <rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.6" fill="#DCEFFC" stroke="#2F6F9E" strokeWidth="1.1" />
+        <path d="M12 8.4v2.2M12 13.4v2.2M8.4 12h2.2M13.4 12h2.2" stroke="#6FA9CE" strokeWidth="1.1" strokeLinecap="round" />
+        <circle cx="12" cy="12" r="1.7" fill="#F6C94E" stroke="#C08F31" strokeWidth="0.8" />
       </>
     );
   }
-  return (
-    <>
-      <path
-        d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.05 1.1-6.5-4.7-4.6 6.5-.95z"
-        fill="#F7C94D"
-        stroke="#C08F31"
-        strokeWidth="1.3"
-        strokeLinejoin="round"
-      />
-      <path d="M12 6.1l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7z" fill="#FFE9A8" opacity="0.85" />
-    </>
-  );
+  if (k === 'star') {
+    return (
+      <>
+        <path
+          d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.05 1.1-6.5-4.7-4.6 6.5-.95z"
+          fill="#F7C94D"
+          stroke="#C08F31"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        <path d="M12 6.1l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7z" fill="#FFE9A8" opacity="0.85" />
+      </>
+    );
+  }
+  return null;
 }
 
 export default function ResourceIcon({

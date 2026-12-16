@@ -376,7 +376,8 @@ export const GOALS_V71: GoalDef[] = [
   {
     id: 'industryPower',
     label: '산업 강국',
-    hint: '발전 Lv.5 + 특별 계약 1회 이상 수주 + 종료 시 특화 자원 8개 이상',
+    // v9.4 — 360px 카드에서 1줄에 들어가도록 줄임(실제 달성 조건은 그대로: Lv.5·계약 1회·특화 8개)
+    hint: '발전 Lv.5 + 계약 1회 이상 + 특화 자원 8개 이상',
     bonus: 3,
     exclude: [],
     done: (p) => p.dev >= 5 && p.stats.contracts >= 1 && p.res[SPECIALTY_OF[p.country]] >= 8,

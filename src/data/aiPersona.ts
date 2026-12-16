@@ -102,43 +102,73 @@ export function personaFor(p: Player): AIPersona {
 
 type RelTone = 'warm' | 'neutral' | 'cold';
 
-/** 성향·관계에 따른 첫 문장 — 사실 주장이 아니라 말투다 */
-const OPENERS: Record<PersonaLabel, Record<RelTone, string>> = {
+/**
+ * v9.4 — 성향·관계에 따른 첫 문장. **전부 존댓말(~요 / ~습니다)** 로 통일했다.
+ * (v9.3까지는 '~군 · ~네 · ~일세' 하오체와 '~입니다'가 섞여 있었다)
+ * 성향마다 3개씩 두어, 같은 나라가 연속으로 같은 대사를 하지 않게 돌려 쓴다.
+ */
+const OPENERS: Record<PersonaLabel, Record<RelTone, string[]>> = {
   경제형: {
-    warm: '값을 맞춰 준 사이니 얘기는 짧게 하지.',
-    neutral: '먼저 숫자부터 보게.',
-    cold: '지난 계산이 아직 남아 있네.',
+    warm: ['값을 맞춰 준 사이니, 이야기는 짧게 하겠습니다.', '지난번 거래는 셈이 맞았습니다.', '서로 계산이 통했던 사이라 기대가 큽니다.'],
+    neutral: ['먼저 숫자부터 보겠습니다.', '계산이 맞아야 다음 이야기를 하겠습니다.', '조건부터 정리해 보겠습니다.'],
+    cold: ['지난 계산이 아직 남아 있습니다.', '지난번 셈은 기억하고 있습니다.', '이번에는 조건을 꼼꼼히 보겠습니다.'],
   },
   발전형: {
-    warm: '함께 크는 건 언제나 반갑지.',
-    neutral: '지금은 다음 라운드 생산이 먼저라네.',
-    cold: '밀린 쪽과 손잡을 생각은 없네.',
+    warm: ['함께 크는 건 언제나 반갑습니다.', '같이 성장할 수 있다니 기쁩니다.', '서로 도움이 되는 관계면 좋겠습니다.'],
+    neutral: ['지금은 다음 라운드 생산이 먼저입니다.', '다음 라운드 생산을 보고 판단하겠습니다.', '조금씩 쌓아 가는 쪽이 편합니다.'],
+    cold: ['밀린 쪽과 손잡을 생각은 없습니다.', '지금은 관계를 새로 열기 어렵습니다.', '서두르지 않고 지켜보겠습니다.'],
   },
   경쟁형: {
-    warm: '너와 손잡으면 판이 커지지.',
-    neutral: '이 판에서 누가 남을지 궁금하군.',
-    cold: '이번엔 밀릴 생각이 없네.',
+    warm: ['당신과 손잡으면 판이 커집니다.', '함께라면 더 크게 벌 수 있습니다.', '서로 힘을 보태면 좋겠습니다.'],
+    neutral: ['이 판에서 누가 남을지 궁금합니다.', '이번 판의 주인공을 가려 봅시다.', '판이 커지는 쪽으로 움직이겠습니다.'],
+    cold: ['이번엔 밀릴 생각이 없습니다.', '양보할 생각은 없습니다.', '이번 판은 제가 가져가겠습니다.'],
   },
   외교형: {
-    warm: '우리 사이는 나쁘지 않지.',
-    neutral: '대화는 언제나 환영일세.',
-    cold: '말은 받겠지만 신뢰는 따로일세.',
+    warm: ['우리 사이는 나쁘지 않습니다.', '지금까지 관계는 좋았습니다.', '서로 신뢰가 쌓인 사이라 반갑습니다.'],
+    neutral: ['대화는 언제나 환영입니다.', '이야기는 열린 마음으로 듣겠습니다.', '먼저 이야기를 들어 보겠습니다.'],
+    cold: ['말은 듣겠지만 신뢰는 따로입니다.', '지난 일이 있어 조심스럽습니다.', '관계를 되돌리려면 시간이 필요합니다.'],
   },
   균형형: {
-    warm: '서로 남는 거래라면 좋지.',
-    neutral: '한쪽만 좋은 거래는 안 되네.',
-    cold: '쏠린 판은 오래 못 가는 법이지.',
+    warm: ['서로 남는 거래라면 좋겠습니다.', '양쪽에 이득이면 좋겠습니다.', '균형이 맞는 제안이면 받아들이겠습니다.'],
+    neutral: ['한쪽만 좋은 거래는 어렵습니다.', '서로 손해가 없어야 합니다.', '조건이 균형을 봐서 정하겠습니다.'],
+    cold: ['쏠린 판은 오래 못 갑니다.', '지금은 균형부터 맞춰야 합니다.', '한쪽으로 기운 상태로는 어렵습니다.'],
   },
 };
 
-/** 성향별 마무리 한 마디 — 협상 종류에 맞춰 붙인다 */
+/** 성향별 마무리 한 마디 — 사실 문장이 없을 때만 붙인다(전부 존댓말) */
 const HABIT_LINE: Record<PersonaLabel, string> = {
-  경제형: '값을 맞춰 오게.',
-  발전형: '다음 라운드 생산을 보고 정하게.',
-  경쟁형: '판을 키울 자신이 있다면 말을 걸게.',
-  외교형: '서로 남는 장사면 좋겠군.',
-  균형형: '한쪽으로 쏠리지 않게 하지.',
+  경제형: '값을 맞춰 오시면 받아들이겠습니다.',
+  발전형: '다음 라운드 생산을 보고 정하겠습니다.',
+  경쟁형: '판을 키울 자신이 있으시면 말을 걸어 주세요.',
+  외교형: '서로 남는 장사면 좋겠습니다.',
+  균형형: '한쪽으로 쏠리지 않게 하겠습니다.',
 };
+
+/**
+ * v9.4 — 같은 나라가 같은 첫 문장을 연속으로 쓰지 않게 최근 대사를 기억한다.
+ * 나라별로 최근 2개를 남기고, 후보(3개) 중 그 둘에 없는 것을 고른다.
+ * → 연속 중복 0. (3개를 모두 기억하면 후보가 떨어지므로 2개만 남긴다)
+ */
+const RECENT_MAX = 2;
+const recentOpeners: Partial<Record<CountryId, string[]>> = {};
+
+function freshOpener(countryId: CountryId, label: PersonaLabel, tone: RelTone): string {
+  const pool = OPENERS[label][tone];
+  const used = recentOpeners[countryId] ?? [];
+  const pick = pool.find((line) => !used.includes(line)) ?? pool[0];
+  recentOpeners[countryId] = [...used.filter((line) => line !== pick), pick].slice(-RECENT_MAX);
+  return pick;
+}
+
+/** 단위 시험·확인용 — 지금까지 같은 나라에 쓴 최근 첫 문장 */
+export function recentPersonaOpeners(countryId: CountryId): string[] {
+  return [...(recentOpeners[countryId] ?? [])];
+}
+
+/** 단위 시험용 — 성향·관계별 첫 문장 후보(전부 존댓말인지 검사한다) */
+export function personaOpenerPool(label: PersonaLabel, tone: RelTone): string[] {
+  return [...OPENERS[label][tone]];
+}
 
 const RES_ORDER: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
 
@@ -171,7 +201,7 @@ export function personaLine(game: GameState, me: Player, targetId: string, ctx: 
   const persona = personaFor(target);
   const rel = relationOf(game, me.id, target.id);
   const tone: RelTone = rel.score >= 2 ? 'warm' : rel.score <= -2 ? 'cold' : 'neutral';
-  const opener = OPENERS[persona.label][tone];
+  const opener = freshOpener(target.country, persona.label, tone);
   const fact = factLine(game, me, target, ctx);
   if (!fact) return `${opener} ${HABIT_LINE[persona.label]}`;
   return `${opener} ${fact}`;
@@ -196,47 +226,47 @@ function factLine(game: GameState, me: Player, target: Player, ctx: PersonaCtx):
   const wants = tradeDemand(game, target).wants;
 
   if (ctx.phase === 'blocked') {
-    return ctx.reason ? `지금은 안 되네 — ${ctx.reason}` : `${short}${subject(short)} 지금은 응할 수 없네.`;
+    return ctx.reason ? `지금은 어렵습니다 — ${ctx.reason}` : `${short}${subject(short)} 지금은 응할 수 없습니다.`;
   }
 
   if (ctx.kind === 'trade') {
     const record =
       trades > 0
-        ? `우리는 이미 ${trades}번 교역했지.`
-        : '아직 우리 사이 교역 기록은 없네.';
+        ? `우리는 이미 ${trades}번 교역했습니다.`
+        : '아직 우리 사이 교역 기록은 없습니다.';
     if (ctx.phase === 'refused') {
-      return ctx.reason ? `이번 조건은 어렵네 — ${ctx.reason}` : '이번 조건은 내게 남는 게 없군.';
+      return ctx.reason ? `이번 조건은 어렵습니다 — ${ctx.reason}` : '이번 조건은 제게 남는 게 없습니다.';
     }
     if (ctx.phase === 'accepted') {
-      return `이번 거래로 ${trades}번째 교역이 됐군.`;
+      return `이번 거래로 ${trades}번째 교역이 됐습니다.`;
     }
-    const ask = wants.length ? ` 지금 우리가 찾는 건 ${icons(wants)}일세.` : '';
+    const ask = wants.length ? ` 지금 저희가 찾는 건 ${icons(wants)}입니다.` : '';
     return `${record} 현재 ${rank}위 ⭐${target.stars}.${ask}`;
   }
 
   if (ctx.kind === 'alliance') {
     if (ctx.phase === 'refused') {
-      return ctx.reason ? `동맹은 지금 어렵네 — ${ctx.reason}` : '동맹은 지금 어렵네.';
+      return ctx.reason ? `동맹은 지금 어렵습니다 — ${ctx.reason}` : '동맹은 지금 어렵습니다.';
     }
-    if (allyNow) return `R${allySince ?? game.round}부터 동맹 중이지.`;
-    if (noAlly >= game.round) return `R${noAlly + 1}까지는 재동맹이 막혀 있네.`;
-    if (betray) return `R${betray.round}의 일은 아직 기억하고 있네.`;
+    if (allyNow) return `R${allySince ?? game.round}부터 동맹 중입니다.`;
+    if (noAlly >= game.round) return `R${noAlly + 1}까지는 재동맹이 어렵습니다.`;
+    if (betray) return `R${betray.round}의 일은 아직 기억하고 있습니다.`;
     const slots = (target.allyIds ?? []).length;
-    return `동맹 자리는 ${slots}/${RULES.alliance.max}일세 — 현재 ${rank}위 ⭐${target.stars}.`;
+    return `동맹 자리는 ${slots}/${RULES.alliance.max}입니다 — 현재 ${rank}위 ⭐${target.stars}.`;
   }
 
   // aid
   if (ctx.phase === 'accepted') {
-    return allyNow ? '동맹끼리 주고받는 건 언제나 좋지.' : '이번 원조는 기록해 두겠네.';
+    return allyNow ? '동맹끼리 주고받는 건 언제나 좋습니다.' : '이번 원조는 기록해 두겠습니다.';
   }
   if (ctx.phase === 'refused') {
-    return ctx.reason ? `원조는 어렵네 — ${ctx.reason}` : '지금은 원조할 여유가 없네.';
+    return ctx.reason ? `원조는 어렵습니다 — ${ctx.reason}` : '지금은 원조할 여유가 없습니다.';
   }
   if (aidLast !== undefined) {
-    return `R${aidLast}에 원조를 주고받았지 — 같은 나라와는 ${RULES.aid.cooldownRounds}라운드 뒤에 다시 가능하네.`;
+    return `R${aidLast}에 원조를 주고받았습니다 — 같은 나라와는 ${RULES.aid.cooldownRounds}라운드 뒤에 다시 가능합니다.`;
   }
-  if (allyNow) return '아직 우리 사이 원조 기록은 없네.';
-  return `원조는 동맹국끼리만 한네 — 우리는 아직 동맹이 아니지.`;
+  if (allyNow) return '아직 우리 사이 원조 기록은 없습니다.';
+  return `원조는 동맹국끼리만 할 수 있습니다 — 우리는 아직 동맹이 아닙니다.`;
 }
 
 /** 수락 직후 배너 옆에 붙는 한 줄 */
