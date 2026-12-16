@@ -1,9 +1,55 @@
 # 🌍 세계 외교 대전 (WORLD DIPLOMACY)
 
-8개국 중 4개국이 **한 턴 한 행동**으로 겨루는 교차 턴 전략 웹 보드게임입니다. (v9.4)
+8개국 중 4개국이 **한 턴 한 행동**으로 겨루는 교차 턴 전략 웹 보드게임입니다. (v9.5)
 **4대 핵심 행동**(발전·무역·외교·🎁 원조)으로 압축하고, 행동하면 성공 여부와 무관하게 **즉시 1턴**이 지나갑니다.
 **조기 종료 없이 항상 10라운드를 완주**한 뒤 **최다 별**이 승리하며, **비밀임무(⭐+1~3)**와
 **공개상 3종(경제·무역·원조 1위, 각 ⭐+1)**까지 합산합니다. 최종 별이 같으면 **경제력(자원 환산)이 높은 나라**가 단독 우승합니다.
+
+## v9.5 — PWA 자동 업데이트: 배포하면 앱을 다시 열지 않아도 최신으로
+
+**게임 규칙·로직·화면·에셋은 그대로**이고 PWA 갱신 경로만 고쳤습니다.
+증상은 두 가지였습니다.
+
+| 증상 | 원인 |
+| --- | --- |
+| 배포 후에도 홈 화면이 **구버전 화면·구 번들**을 보여 줌 | Workbox가 `index.html`까지 **precache(캐시 먼저)** 에 넣고 `navigateFallback`으로 그 캐시를 먼저 돌려줌 |
+| 새 버전은 **앱을 완전히 종료했다 다시 열어야** 반영 | v8.5가 `registerType: 'prompt'`(skipWaiting·clientsClaim 끔)라 새 워커가 '대기'만 하고, 플레이 중에 넘어간 경우 홈으로 돌아와도 그대로 |
+
+### 1) `vercel.json` — 화면·워커는 절대 캐시하지 않는다
+
+`/sw.js`·`/workbox-:hash.js`에 더해 **`/`·`/index.html`·`/join/:code`** 응답에
+`Cache-Control: no-cache, no-store, must-revalidate`를 붙였습니다(브라우저 HTTP 캐시·CDN이 구 HTML을 물고 있지 않게).
+기존 `/join/:code → /index.html` rewrite와 `manifest.json` 헤더는 그대로입니다.
+해시가 붙은 `assets/*`·이미지·아이콘은 지금처럼 길게 캐시합니다.
+
+### 2) `vite.config.ts` — HTML은 NetworkFirst, 나머지는 precache 그대로
+
+- `index.html`을 `globPatterns`에서 빼 **precache에서 제외**(`navigateFallback`도 끔 — `/join/:code`는 Vercel rewrite가 처리).
+- `runtimeCaching`: `request.mode === 'navigate'` → **`NetworkFirst`**(캐시 `wd-html`, 네트워크 10초, 실패·오프라인일 때만 캐시).
+  해시 자산·건물 WebP·아이콘은 이전처럼 precache라 오프라인도 그대로 동작합니다.
+- `cleanupOutdatedCaches: true` · `skipWaiting: false` · `clientsClaim: false` 유지, 홈 화면 아이콘(`manifest.json`·`apple-touch-icon.png`)도 그대로.
+
+### 3) `src/pwa.ts` — 홈에서는 즉시, 플레이 중에는 절대 새로고침 없음
+
+| 상황 | v9.4 | v9.5 |
+| --- | --- | --- |
+| 홈(플레이 아님)에 새 버전 감지 | SKIP_WAITING → 새 워커 활성화 → 새로고침 | 같음 (**NetworkFirst** 덕에 새로고침하면 항상 그 시점 최신 HTML·번들) |
+| 플레이 중 새 버전 감지 | 미루기만 함 | 같음 — **새로고침 0**, 화면·입력 그대로 |
+| 플레이를 마치고 홈 복귀 | **아무 일도 없음**(대기 워커가 이미 사라져 `waiting === null`) → 앱을 다시 열어야 반영 | **미뤄 둔 갱신을 한 번 반영**(새 워커 활성화 또는 1회 새로고침) |
+| 탭 복귀·`pageshow` | 새 버전 확인만 | 확인 + 미뤄 둔 갱신 처리 |
+
+### 4) 검증 (2026-12-16)
+
+| 항목 | 결과 |
+| --- | --- |
+| `tsc --noEmit` | **0오류** |
+| `npm run check` | **1,206개 통과 · 0실패** (규칙 점검은 v9.4와 동일) |
+| `npm run pwa:v95` (로컬, 배포 3회 흉내) | **7/7** — ①홈에서 새 버전 감지 → 자동 전환·새 HTML ②플레이 중 새 버전 → **새로고침 0**(화면·입력 유지, 새 워커는 대기) ③홈 복귀 → 미뤄 둔 갱신 1회 반영 ④추가 새로고침 없음 ⑤콘솔 오류 0 |
+| `dist/sw.js` | precache **47항목**(index.html 없음) · `navigate` → `NetworkFirst wd-html` · `SKIP_WAITING` 메시지 처리 유지 |
+| 라이브 헤더 | `curl -I`로 `/sw.js`·`/`·`/index.html` `Cache-Control: no-cache, no-store, must-revalidate` 확인 |
+| 번들 | `assets/index-Dz8efELY.js` 724.28kB(gzip 232.85) · `assets/index-B4_L9Kbc.css` 150.70kB(gzip 29.91) |
+
+- 재현: `npm run pwa:v95` (headless chromium — `CHROME_PATH`·`LD_LIBRARY_PATH`·`TMPDIR`는 기존 검증과 동일)
 
 ## v9.4 — 사용자 수정 3건 + 첫 플레이 경험 · 초대 링크 · 최근 20경기
 

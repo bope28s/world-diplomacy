@@ -33,7 +33,8 @@
     "verify:v93": "node scripts/v93-verify.mjs",
     "verify:v94": "node scripts/v94-verify.mjs",
     "online:v94": "node scripts/v94-online.mjs",
-    "play:v94": "node scripts/v94-playthrough.mjs"
+    "play:v94": "node scripts/v94-playthrough.mjs",
+    "pwa:v95": "node scripts/v95-pwa.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
