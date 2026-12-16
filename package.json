@@ -32,7 +32,8 @@
     "final:v93": "tsx scripts/make-v93-final.ts",
     "verify:v93": "node scripts/v93-verify.mjs",
     "verify:v94": "node scripts/v94-verify.mjs",
-    "online:v94": "node scripts/v94-online.mjs"
+    "online:v94": "node scripts/v94-online.mjs",
+    "play:v94": "node scripts/v94-playthrough.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
