@@ -109,39 +109,39 @@ type RelTone = 'warm' | 'neutral' | 'cold';
  */
 const OPENERS: Record<PersonaLabel, Record<RelTone, string[]>> = {
   경제형: {
-    warm: ['값을 맞춰 준 사이니, 이야기는 짧게 하겠습니다.', '지난번 거래는 셈이 맞았습니다.', '서로 계산이 통했던 사이라 기대가 큽니다.'],
-    neutral: ['먼저 숫자부터 보겠습니다.', '계산이 맞아야 다음 이야기를 하겠습니다.', '조건부터 정리해 보겠습니다.'],
-    cold: ['지난 계산이 아직 남아 있습니다.', '지난번 셈은 기억하고 있습니다.', '이번에는 조건을 꼼꼼히 보겠습니다.'],
+    warm: ['값이 맞았습니다.', '지난 거래는 셈이 맞았어요.', '서로 계산이 통했어요.'],
+    neutral: ['숫자부터 보겠습니다.', '조건을 정리해 보겠습니다.', '계산이 먼저입니다.'],
+    cold: ['지난 셈이 아직 남았습니다.', '지난 계산은 기억합니다.', '조건을 꼼꼼히 보겠습니다.'],
   },
   발전형: {
-    warm: ['함께 크는 건 언제나 반갑습니다.', '같이 성장할 수 있다니 기쁩니다.', '서로 도움이 되는 관계면 좋겠습니다.'],
-    neutral: ['지금은 다음 라운드 생산이 먼저입니다.', '다음 라운드 생산을 보고 판단하겠습니다.', '조금씩 쌓아 가는 쪽이 편합니다.'],
-    cold: ['밀린 쪽과 손잡을 생각은 없습니다.', '지금은 관계를 새로 열기 어렵습니다.', '서두르지 않고 지켜보겠습니다.'],
+    warm: ['함께 크면 좋겠습니다.', '같이 성장해서 반갑습니다.', '서로 도움이 되면 좋겠습니다.'],
+    neutral: ['다음 생산이 먼저입니다.', '생산을 보고 판단하겠습니다.', '조금씩 쌓아 가겠습니다.'],
+    cold: ['지금은 관계를 열기 어렵습니다.', '서두르지 않겠습니다.', '조용히 지켜보겠습니다.'],
   },
   경쟁형: {
-    warm: ['당신과 손잡으면 판이 커집니다.', '함께라면 더 크게 벌 수 있습니다.', '서로 힘을 보태면 좋겠습니다.'],
-    neutral: ['이 판에서 누가 남을지 궁금합니다.', '이번 판의 주인공을 가려 봅시다.', '판이 커지는 쪽으로 움직이겠습니다.'],
-    cold: ['이번엔 밀릴 생각이 없습니다.', '양보할 생각은 없습니다.', '이번 판은 제가 가져가겠습니다.'],
+    warm: ['손잡으면 판이 커집니다.', '함께라면 더 크게 법니다.', '서로 힘을 보태면 좋겠습니다.'],
+    neutral: ['누가 남을지 궁금합니다.', '판의 주인공을 가려 봅시다.', '판을 키우겠습니다.'],
+    cold: ['밀릴 생각이 없습니다.', '양보는 없습니다.', '이번 판은 제가 가져갑니다.'],
   },
   외교형: {
-    warm: ['우리 사이는 나쁘지 않습니다.', '지금까지 관계는 좋았습니다.', '서로 신뢰가 쌓인 사이라 반갑습니다.'],
-    neutral: ['대화는 언제나 환영입니다.', '이야기는 열린 마음으로 듣겠습니다.', '먼저 이야기를 들어 보겠습니다.'],
-    cold: ['말은 듣겠지만 신뢰는 따로입니다.', '지난 일이 있어 조심스럽습니다.', '관계를 되돌리려면 시간이 필요합니다.'],
+    warm: ['우리는 나쁘지 않습니다.', '관계가 좋았습니다.', '신뢰가 쌓였으면 좋겠습니다.'],
+    neutral: ['대화를 환영합니다.', '이야기를 듣겠습니다.', '열린 마음으로 보겠습니다.'],
+    cold: ['듣기는 하겠습니다.', '지난 일은 따로입니다.', '시간이 필요합니다.'],
   },
   균형형: {
-    warm: ['서로 남는 거래라면 좋겠습니다.', '양쪽에 이득이면 좋겠습니다.', '균형이 맞는 제안이면 받아들이겠습니다.'],
-    neutral: ['한쪽만 좋은 거래는 어렵습니다.', '서로 손해가 없어야 합니다.', '조건이 균형을 봐서 정하겠습니다.'],
-    cold: ['쏠린 판은 오래 못 갑니다.', '지금은 균형부터 맞춰야 합니다.', '한쪽으로 기운 상태로는 어렵습니다.'],
+    warm: ['서로 남았으면 좋겠습니다.', '양쪽 이득이면 좋겠습니다.', '균형이라면 받겠습니다.'],
+    neutral: ['한쪽만 좋으면 어렵습니다.', '손해가 없어야 합니다.', '균형을 보고 정하겠습니다.'],
+    cold: ['쏠린 판은 싫습니다.', '균형부터 맞춥시다.', '기운 상태로는 어렵습니다.'],
   },
 };
 
 /** 성향별 마무리 한 마디 — 사실 문장이 없을 때만 붙인다(전부 존댓말) */
 const HABIT_LINE: Record<PersonaLabel, string> = {
-  경제형: '값을 맞춰 오시면 받아들이겠습니다.',
-  발전형: '다음 라운드 생산을 보고 정하겠습니다.',
-  경쟁형: '판을 키울 자신이 있으시면 말을 걸어 주세요.',
+  경제형: '값을 맞춰 주세요.',
+  발전형: '생산을 보고 정하겠습니다.',
+  경쟁형: '말을 걸어 주세요.',
   외교형: '서로 남는 장사면 좋겠습니다.',
-  균형형: '한쪽으로 쏠리지 않게 하겠습니다.',
+  균형형: '균형을 보겠습니다.',
 };
 
 /**
@@ -176,11 +176,6 @@ function icons(keys: ResourceKey[]): string {
   return keys.map((k) => RESOURCE_LABEL[k].icon).join('');
 }
 
-function subject(word: string): string {
-  const code = word.charCodeAt(word.length - 1);
-  if (code < 0xac00 || code > 0xd7a3) return '가';
-  return (code - 0xac00) % 28 === 0 ? '가' : '이';
-}
 
 export type PersonaPhase = 'offer' | 'incoming' | 'accepted' | 'refused' | 'counter' | 'blocked';
 
@@ -226,47 +221,44 @@ function factLine(game: GameState, me: Player, target: Player, ctx: PersonaCtx):
   const wants = tradeDemand(game, target).wants;
 
   if (ctx.phase === 'blocked') {
-    return ctx.reason ? `지금은 어렵습니다 — ${ctx.reason}` : `${short}${subject(short)} 지금은 응할 수 없습니다.`;
+    return ctx.reason ? `지금은 어렵습니다 — ${ctx.reason}` : `${short}은 응할 수 없습니다.`;
   }
 
   if (ctx.kind === 'trade') {
-    const record =
-      trades > 0
-        ? `우리는 이미 ${trades}번 교역했습니다.`
-        : '아직 우리 사이 교역 기록은 없습니다.';
+    const record = trades > 0 ? `우리는 ${trades}번 교역했습니다.` : '아직 교역 기록은 없습니다.';
     if (ctx.phase === 'refused') {
-      return ctx.reason ? `이번 조건은 어렵습니다 — ${ctx.reason}` : '이번 조건은 제게 남는 게 없습니다.';
+      return ctx.reason ? `조건이 안 맞습니다 — ${ctx.reason}` : '남는 게 없습니다.';
     }
     if (ctx.phase === 'accepted') {
-      return `이번 거래로 ${trades}번째 교역이 됐습니다.`;
+      return `이번이 ${trades}번째 교역입니다.`;
     }
-    const ask = wants.length ? ` 지금 저희가 찾는 건 ${icons(wants)}입니다.` : '';
-    return `${record} 현재 ${rank}위 ⭐${target.stars}.${ask}`;
+    const ask = wants.length ? ` ${icons(wants)} 원합니다.` : '';
+    return `${record} ${rank}위 ⭐${target.stars}.${ask}`;
   }
 
   if (ctx.kind === 'alliance') {
     if (ctx.phase === 'refused') {
-      return ctx.reason ? `동맹은 지금 어렵습니다 — ${ctx.reason}` : '동맹은 지금 어렵습니다.';
+      return ctx.reason ? `지금은 어렵습니다 — ${ctx.reason}` : '동맹은 어렵습니다.';
     }
-    if (allyNow) return `R${allySince ?? game.round}부터 동맹 중입니다.`;
-    if (noAlly >= game.round) return `R${noAlly + 1}까지는 재동맹이 어렵습니다.`;
-    if (betray) return `R${betray.round}의 일은 아직 기억하고 있습니다.`;
+    if (allyNow) return `R${allySince ?? game.round}부터 동맹입니다.`;
+    if (noAlly >= game.round) return `R${noAlly + 1}까지 재동맹 불가입니다.`;
+    if (betray) return `R${betray.round}의 일은 기억합니다.`;
     const slots = (target.allyIds ?? []).length;
-    return `동맹 자리는 ${slots}/${RULES.alliance.max}입니다 — 현재 ${rank}위 ⭐${target.stars}.`;
+    return `동맹 자리 ${slots}/${RULES.alliance.max} · ${rank}위 ⭐${target.stars}.`;
   }
 
   // aid
   if (ctx.phase === 'accepted') {
-    return allyNow ? '동맹끼리 주고받는 건 언제나 좋습니다.' : '이번 원조는 기록해 두겠습니다.';
+    return allyNow ? '동맹끼리 반갑습니다.' : '기록해 두겠습니다.';
   }
   if (ctx.phase === 'refused') {
-    return ctx.reason ? `원조는 어렵습니다 — ${ctx.reason}` : '지금은 원조할 여유가 없습니다.';
+    return ctx.reason ? `지금은 어렵습니다 — ${ctx.reason}` : '지금은 여유가 없습니다.';
   }
   if (aidLast !== undefined) {
-    return `R${aidLast}에 원조를 주고받았습니다 — 같은 나라와는 ${RULES.aid.cooldownRounds}라운드 뒤에 다시 가능합니다.`;
+    return `R${aidLast} 원조 완료 · ${RULES.aid.cooldownRounds}라운드 뒤 가능합니다.`;
   }
-  if (allyNow) return '아직 우리 사이 원조 기록은 없습니다.';
-  return `원조는 동맹국끼리만 할 수 있습니다 — 우리는 아직 동맹이 아닙니다.`;
+  if (allyNow) return '아직 원조 기록은 없습니다.';
+  return '원조는 동맹끼리만 가능합니다.';
 }
 
 /** 수락 직후 배너 옆에 붙는 한 줄 */
@@ -339,9 +331,9 @@ export function worldBriefModel(game: GameState): BriefModel {
     teams,
     groups,
     lines: [
-      `R1 — ${names} ${teams.length}개국 대표단이 한자리에 모였습니다.`,
-      `특화 구도는 ${comp}.`,
-      `첫 특별 계약 R${firstBid} · 첫 동맹 별 +1 · 신규 교역 별 +2 · 유지비는 R10까지 오릅니다.`,
+      `R1 · ${names} ${teams.length}개국`,
+      `특화 ${comp}`,
+      `첫 계약 R${firstBid} · 첫 동맹 ⭐+1 · 신규 교역 ⭐+2`,
     ],
   };
 }

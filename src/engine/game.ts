@@ -44,6 +44,7 @@ import {
   type UpkeepCost,
 } from '../data/rules';
 import { mulberry32, shuffle } from './rng';
+import { GOLDEN_ROUTE_BONUS, goldenRouteFor, isGoldenPair } from './golden';
 import { SAVE_VERSION } from './migrate';
 import { aiAidVerdict, aiAllianceVerdict, aiTradeVerdict, chooseAIAction, pickAIMission } from './ai';
 
@@ -803,6 +804,8 @@ export function startRound(state: GameState, round: number): GameState {
   next.roundReport = state.roundReport;
 
   next.event = isEventRound(round) ? pickEvent(next.seed, round, next.event?.id ?? null) : null;
+  // v10.0 — 이번 라운드 황금 항로(무작위 1쌍). 시드+라운드로만 정해 모든 기기가 같은 쌍을 본다
+  next.goldenRoute = goldenRouteFor(next.seed, round, next.players.map((p) => p.id));
 
   const bidRound = nextBidRound(round);
   next.contract = contractForRound(next.seed, bidRound ?? RULES.contract.rounds[RULES.contract.rounds.length - 1]);
@@ -832,13 +835,18 @@ export function startRound(state: GameState, round: number): GameState {
 
   log(next, 'event', `R${round} 시작`);
   if (next.proposals.length) {
-    news(next, '📨', `지난 라운드 제안 ${next.proposals.length}건 — 이번 라운드까지 응답할 수 있습니다`, 'plain');
+    news(next, '📨', `지난 제안 ${next.proposals.length}건 · 이번 라운드까지`, 'plain');
   }
   if (next.event) {
     news(next, next.event.icon, `R${round} ${next.event.title} — ${next.event.detail}`, next.event.tone);
   }
+  if (next.goldenRoute && next.goldenRoute[0]) {
+    const ga = playerOf(next, next.goldenRoute[0]);
+    const gb = playerOf(next, next.goldenRoute[1]);
+    news(next, '✨', `황금 항로 ${country(ga.country).flag}${country(ga.country).short} ↔ ${country(gb.country).flag}${country(gb.country).short} · 제안 성사 시 💰+${GOLDEN_ROUTE_BONUS}`, 'good', undefined, 1);
+  }
   if (isBidRound(round)) {
-    news(next, '🏆', `R${round} ${next.contract.title} 비공개 입찰 시작 — 최소 ${next.contract.minBid}개`, 'plain');
+    news(next, '🏆', `R${round} ${next.contract.title} 입찰 · 최소 ${next.contract.minBid}개`, 'plain');
     pushEvent(next, 'bidOpen', 'all', `R${round} ${next.contract.title} 입찰 공고`, {
       title: next.contract.title,
       icon: next.contract.icon,
@@ -847,7 +855,7 @@ export function startRound(state: GameState, round: number): GameState {
       reward: next.contract.reward,
     });
   } else if (bidRound) {
-    news(next, '📜', `다음 특별 계약 R${bidRound} — ${next.contract.title}`, 'plain');
+    news(next, '📜', `다음 계약 R${bidRound} · ${next.contract.title}`, 'plain');
   }
 
   return advanceTurn(next);
@@ -1195,12 +1203,12 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
     const humans = s.players.filter((p) => !p.isAI);
     if (humans.every((p) => p.goal)) {
       s.phase = 'play';
-      news(s, '🎯', '모두 목표를 정했습니다. R1 시작', 'plain');
+      news(s, '🎯', 'R1 시작', 'plain');
       if (playerOf(s, s.activeId).isAI) {
         return { ok: true, state: runAITurns(s), message: '목표를 정했습니다.', major: false };
       }
     }
-    return { ok: true, state: s, message: '목표를 정했습니다.', major: false };
+    return { ok: true, state: s, message: '목표 선택 완료', major: false };
   }
 
   if (s.phase !== 'play') return fail(s, '지금은 행동할 수 없습니다.');
@@ -2000,6 +2008,13 @@ function finalizeTrade(
     to.res.money += bonus;
   }
 
+  // v10.0 황금 항로 — 이번 라운드의 두 나라가 실질 교역을 성사하면 양국 자금 +1
+  const golden = substant && isGoldenPair(s.goldenRoute, from.id, to.id);
+  if (golden) {
+    // v10.0 — 황금 항로 보너스는 교역을 제안해 성사시킨 쪽(originId)에게 💰+1
+    playerOf(s, originId).res.money += GOLDEN_ROUTE_BONUS;
+  }
+
   // v8.0 한국 능력 — 기술을 2개 이상 주는 직접 무역이 성사되면 자금 +1 (받는 쪽이 한국이면 want 기준)
   // v8.1: 단순 맞교환으로 자금을 긁지 못하게 실질 교환일 때만
   // v8.5: '순수출' 기준 — 기술 2개를 주고 2개를 돌려받으며 다른 자원 1개만 섞어도 발동하지 않는다
@@ -2043,12 +2058,12 @@ function finalizeTrade(
   log(
     s,
     'trade',
-    `${from.name} ↔ ${to.name} 무역 체결 (품목 비공개)${substant && bonus ? ` · 무역 보너스 +💰${bonus}` : ''}`,
+    `${from.name} ↔ ${to.name} 무역 체결 (품목 비공개)${substant && bonus ? ` · 무역 보너스 +💰${bonus}` : ''}${golden ? ` · 황금 항로 💰+${GOLDEN_ROUTE_BONUS}` : ''}`,
   );
   news(
     s,
-    '🤝',
-    `${country(from.country).flag}${country(from.country).short} ↔ ${country(to.country).flag}${country(to.country).short} 무역 체결${fresh.length ? ' · 신규 교역 ⭐+2' : ''}`,
+    golden ? '✨' : '🤝',
+    `${country(from.country).flag}${country(from.country).short} ↔ ${country(to.country).flag}${country(to.country).short} 무역 체결${fresh.length ? ' · 신규 교역 ⭐+2' : ''}${golden ? ` · 황금 항로 💰+${GOLDEN_ROUTE_BONUS}` : ''}`,
     'good',
     { trade: { aId: from.id, bId: to.id, terms: `${resToText(give)} ↔ ${resToText(want)}` } },
   );
@@ -2056,8 +2071,8 @@ function finalizeTrade(
     s,
     'tradeDone',
     'all',
-    `${country(from.country).short} ↔ ${country(to.country).short} 무역 체결${fresh.length ? ' · 신규 교역 ⭐+2' : ''}`,
-    { aId: from.id, bId: to.id, kind: 'trade', give, want, fresh: fresh.length > 0 },
+    `${country(from.country).short} ↔ ${country(to.country).short} 무역 체결${fresh.length ? ' · 신규 교역 ⭐+2' : ''}${golden ? ` · 황금 항로 💰+${GOLDEN_ROUTE_BONUS}` : ''}`,
+    { aId: from.id, bId: to.id, kind: 'trade', give, want, fresh: fresh.length > 0, golden },
   );
   return fresh;
 }
@@ -2114,10 +2129,11 @@ function formAlliance(s: GameState, a: Player, b: Player) {
     s,
     'alliance',
     `${a.name} 🤝 ${b.name} 동맹 — ${pairNew ? `즉시 ${RES_NAME[sb]} +${gainA}·${RES_NAME[sa]} +${gainB}` : '이미 체결 보상을 받은 사이(즉시 보상 없음)'}${starNote}`,
-  );  news(
+  );
+  news(
     s,
     '🤝',
-    `${country(a.country).flag}${country(a.country).short} 🤝 ${country(b.country).flag}${country(b.country).short} 동맹${pairNew ? ` — 즉시 ${RES_NAME[sb]} +${gainA} · ${RES_NAME[sa]} +${gainB}` : ''}${starNote}`,
+    `${country(a.country).flag}${country(a.country).short} ↔ ${country(b.country).flag}${country(b.country).short} 동맹${pairNew ? ` · 즉시 ${RES_NAME[sb]}+${gainA} ${RES_NAME[sa]}+${gainB}` : ''}${starNote}`,
     'good',
     undefined,
     2,
@@ -2128,7 +2144,7 @@ function formAlliance(s: GameState, a: Player, b: Player) {
     s,
     'allianceOther',
     'all',
-    `${country(a.country).short} · ${country(b.country).short} 동맹${pairNew ? ` — 즉시 ${RES_NAME[sb]} +${gainA} · ${RES_NAME[sa]} +${gainB}` : ''}${starNote}`,
+    `${country(a.country).short} ↔ ${country(b.country).short} 동맹${pairNew ? ` · 즉시 ${RES_NAME[sb]}+${gainA} ${RES_NAME[sa]}+${gainB}` : ''}${starNote}`,
     { aId: a.id, bId: b.id, kind: 'alliance' },
   );
 }

@@ -1,5 +1,6 @@
 import type { GameState, Player } from '../types';
 import { goalDefs } from '../data/goals';
+import { goldenRouteFor } from './golden';
 
 /**
  * 세이브 형식 v9.1 — version 13.
@@ -10,7 +11,7 @@ import { goalDefs } from '../data/goals';
  *    version 10: `marketSold`·`tradeCounts`.
  * 그보다 오래된 형식은 규칙이 달라 초기화한다(화면에서 '이어하기'가 사라진다).
  */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 export const SAVE_KEY = 'wd.game.v7';
 /** v6.x 시절 키 — 마이그레이션 뒤 지운다 */
@@ -111,6 +112,8 @@ export function migrateSave(raw: unknown): GameState | null {
     // v9.1 — 예전 세이브는 빈 배열(결과 화면이 차트·타임라인을 숨긴다)
     starHistory: parsed.starHistory ?? [],
     history: parsed.history ?? [],
+    // v10.0 — 예전 세이브에는 황금 항로가 없다. 지금 라운드 기준으로 시드·순서에서 다시 계산한다
+    goldenRoute: parsed.goldenRoute ?? goldenRouteFor(parsed.seed, parsed.round, parsed.players.map((p) => p.id)),
   };
   if (!migrated.activeId) migrated.activeId = migrated.players[0].id;
   return migrated;

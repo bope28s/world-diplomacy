@@ -23,14 +23,14 @@ export interface TipDef {
 export const TIP_ORDER: TipKey[] = ['upkeep', 'final', 'start', 'dev', 'trade', 'diplomacy', 'aid', 'contract'];
 
 export const TIP_DEFS: Record<TipKey, TipDef> = {
-  start: { key: 'start', text: '한 턴에 행동 1개입니다. 아래 네 버튼 중 하나를 고르면 다음 나라로 넘어가요.' },
-  dev: { key: 'dev', text: '발전하면 별을 받고 다음 라운드부터 특화 생산이 늘어요. Lv.3에서는 전략 분기를 고릅니다.' },
-  trade: { key: 'trade', text: '새 나라와 처음 거래하면 양국 ⭐+2 — 같은 나라와 반복하면 별은 없어요.' },
-  diplomacy: { key: 'diplomacy', text: '동맹은 최대 2개국 — 첫 동맹은 양국 ⭐+1, 다음 라운드부터 상대 특화 생산이 늘어요.' },
-  aid: { key: 'aid', text: '원조는 동맹국끼리만, 제공하면 ⭐+1(최대 2회) — 같은 나라와는 3라운드 뒤 다시 가능해요.' },
-  contract: { key: 'contract', text: '특별 계약은 3·6·9라운드에만 — 최다 입찰국이 ⭐+3, 결과는 라운드 끝에 공개돼요.' },
-  upkeep: { key: 'upkeep', text: '유지비는 라운드 끝에 한 번에 빠져요. 모자라면 그 자원이 0이 되고 ⭐−1입니다.' },
-  final: { key: 'final', text: '마지막 라운드입니다 — 비밀임무와 공개상 3종까지 더해 최다 별이 우승해요.' },
+  start: { key: 'start', text: '1턴 1행동 — 나라를 눌러 바로 행동하세요.' },
+  dev: { key: 'dev', text: '발전하면 별을 받고 특화 생산이 늘어요.' },
+  trade: { key: 'trade', text: '새 나라 첫 거래는 양국 ⭐+2예요.' },
+  diplomacy: { key: 'diplomacy', text: '동맹 2국 — 첫 동맹 ⭐+1 · 매 라운드 특화 +1이에요.' },
+  aid: { key: 'aid', text: '원조는 동맹끼리 ⭐+1 · 3라운드 쿨타임이에요.' },
+  contract: { key: 'contract', text: '특별 계약은 R3·6·9 · 최다 입찰 ⭐+3이에요.' },
+  upkeep: { key: 'upkeep', text: '유지비는 라운드 끝 — 부족하면 ⭐−1이에요.' },
+  final: { key: 'final', text: '마지막 라운드 — 임무·공개상까지 더해 최다 별이 승리해요.' },
 };
 
 export const TIPS_OFF_KEY = 'wd.tips.off';

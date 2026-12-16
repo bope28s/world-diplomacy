@@ -66,7 +66,7 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
   // 1) 배신 피해 — 가장 급한 결정(1턴을 써서 보복할 수 있다)
   if ((me.retaliationChoices ?? []).length) {
     return {
-      text: '⚔️ 배신당했어요 — 내 차례에 1턴을 쓰면 보복할 수 있습니다.',
+      text: '⚔️ 배신 피해 — 1턴으로 보복 가능.',
       sheet: 'alliance',
       label: '외교 열기',
     };
@@ -81,17 +81,16 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
     const via = partner ? `${whoAndWith(partner, '과', '와')} 무역하거나 ` : '';
     // 식량만 모자란 경우가 가장 흔하다 — 사용자가 읽기 쉬운 예문 그대로
     if (lack.length === 1 && lack[0] === 'food') {
-      const price = marketBuyPrice(game, me, 'food') * Math.min(up.food, RULES.market.limit.food);
-      const trade = partner ? `${whoAndWith(partner, '과', '와')} 무역해 보세요` : '무역으로 채워 보세요';
+      const trade = partner ? `${whoAndWith(partner, '과', '와')} 무역` : '무역';
       return {
-        text: `🌾 식량 ${up.food}개가 부족해요. ${trade}(시장 매수 💰${price}).`,
+        text: `🌾 식량 ${up.food}개가 부족해요. ${trade} · 시장 💰${marketBuyPrice(game, me, 'food') * Math.min(up.food, RULES.market.limit.food)}.`,
         sheet: 'trade',
         label: '무역 열기',
         targetId: partner?.id,
       };
     }
     return {
-      text: `⚠️ 유지비로 ${resAmounts(up)} 부족해요 — 이대로면 ⭐−1. ${via}시장에서 채우세요.`,
+      text: `⚠️ 유지비 ${resAmounts(up)} 부족 — ⭐−1. ${via}시장.`,
       sheet: 'trade',
       label: '무역 열기',
       targetId: partner?.id,
@@ -103,9 +102,9 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
   if (gap > 0) {
     const partner = bestPartnerFor(game, me, 'food');
     const price = marketBuyPrice(game, me, 'food') * Math.min(gap, RULES.market.limit.food);
-    const via = partner ? `${whoAndWith(partner, '과', '와')} 무역해 보세요` : '무역으로 채워 보세요';
+    const via = partner ? `${whoAndWith(partner, '과', '와')} 무역` : '무역';
     return {
-      text: `🌾 식량 ${gap}개가 부족해요. ${via}(시장 매수 💰${price}).`,
+      text: `🌾 식량 ${gap}개가 부족해요. ${via} · 시장 💰${price}.`,
       sheet: 'trade',
       label: '무역 열기',
       targetId: partner?.id,
@@ -116,7 +115,7 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
   if (bidOpen(game) && !game.contract.submitted.includes(me.id)) {
     const c = game.contract;
     return {
-      text: `🏆 「${c.title}」 ${RESOURCE_LABEL[c.resource].name} ${c.minBid}개부터 · 수주 ⭐+${c.reward} (보유 ${me.res[c.resource]}개).`,
+      text: `🏆 ${c.title} · ${RESOURCE_LABEL[c.resource].name} ${c.minBid}개~ · ⭐+${c.reward} (보유 ${me.res[c.resource]})`,
       sheet: 'bid',
       label: '입찰 열기',
     };
@@ -143,7 +142,7 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
   if (fresh.length) {
     const t = fresh[0];
     return {
-      text: `🤝 ${whoAndWith(t, '과', '와')} 아직 교역이 없어요 — 처음 거래하면 양국 ⭐+2.`,
+      text: `🤝 ${whoAndWith(t, '과', '와')} 교역 없음 — 첫 거래 ⭐+2.`,
       sheet: 'trade',
       label: '무역 열기',
       targetId: t.id,
@@ -158,8 +157,8 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
         .sort((a, b) => a.id.localeCompare(b.id))[0] ?? null;
     return {
       text: target
-        ? `🌐 동맹 자리가 남았어요 — ${whoAndWith(target, '과', '와')} 맺으면 양국 ⭐+${RULES.alliance.firstStar}.`
-        : `🌐 동맹은 최대 ${RULES.alliance.max}개국 — 첫 동맹은 양국 ⭐+${RULES.alliance.firstStar}.`,
+        ? `🌐 동맹 자리 있음 — ${whoAndWith(target, '과', '와')} 첫 동맹 ⭐+${RULES.alliance.firstStar}.`
+        : `🌐 동맹 최대 ${RULES.alliance.max}국 · 첫 동맹 ⭐+${RULES.alliance.firstStar}.`,
       sheet: 'alliance',
       label: '외교 열기',
     };
@@ -171,15 +170,15 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
     const ally = game.players.find((p) => (me.allyIds ?? []).includes(p.id)) ?? null;
     return {
       text: ally
-        ? `🎁 동맹국 ${country(ally.country).short}에 원조하면 ⭐+1 (제공 ${me.aidGiven}/${RULES.aid.maxGive}).`
-        : `🎁 원조는 동맹국끼리만 — 제공 ${me.aidGiven}/${RULES.aid.maxGive}회까지 ⭐+1.`,
+        ? `🎁 ${country(ally.country).short}에 원조 ⭐+1 (${me.aidGiven}/${RULES.aid.maxGive})`
+        : `🎁 원조 동맹끼리 · 제공 ${me.aidGiven}/${RULES.aid.maxGive}회`,
       sheet: 'aid',
       label: '원조 열기',
     };
   }
 
   return {
-    text: `🏆 계약과 발전을 저울질해 보세요 — ${game.maxRounds}라운드 뒤 최다 별(동점은 경제력).`,
+    text: `🏆 ${game.maxRounds}R 뒤 최다 별 · 동점은 경제력.`,
     sheet: null,
     label: '',
   };

@@ -35,7 +35,10 @@
     "online:v94": "node scripts/v94-online.mjs",
     "play:v94": "node scripts/v94-playthrough.mjs",
     "pwa:v95": "node scripts/v95-pwa.mjs",
-    "live:v95": "node scripts/v95-live.mjs"
+    "live:v95": "node scripts/v95-live.mjs",
+    "states:v100": "tsx scripts/v100-states.ts",
+    "verify:v100": "node scripts/v100-verify.mjs",
+    "online:v100": "node scripts/v100-online.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

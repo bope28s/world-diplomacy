@@ -8,9 +8,9 @@ import { personaAcceptedLine, worldBriefModel } from '../data/aiPersona';
 import { advisorAdvice } from '../lib/advisor';
 import { TIP_DEFS, loadSeenTips, nextTip, resetTips, saveSeenTips, setTipsEnabled, tipsEnabled, type TipKey } from '../lib/tips';
 import {
-  alliesOf,
   applyAction,
   bidOpen,
+  isAllied,
   devCost,
   economyWorth,
   liveAwards,
@@ -18,13 +18,16 @@ import {
   playerOf,
   rankInfo,
   relationOf,
+  relationship,
+  REL_ICON,
   resToText,
-  starRank,
   stepAITurn,
   upkeepFor,
   upkeepForNext,
   upkeepGap,
+  upcomingBidRound,
 } from '../engine/game';
+import { isGoldenPair } from '../engine/golden';
 import { standInCandidates } from '../engine/online';
 import WorldMap, { type MapFx } from './WorldMap';
 import Modal from './Modal';
@@ -90,7 +93,8 @@ type Sheet =
   | 'country'
   | 'res'
   | 'goal'
-  | 'awards';
+  | 'awards'
+  | 'info';
 
 const RES_ORDER = ['money', 'food', 'energy', 'tech'] as const;
 /** 자동으로 사라지는 배너 종류 — engine/events의 BANNER_KINDS를 쓴다 */
@@ -145,7 +149,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
+  const [aidTarget, setAidTarget] = useState<string | null>(null);
   const [countryId, setCountryId] = useState<string | null>(null);
+  /** v10.0 — 지도에서 직접 누른 나라(플로팅 미니 액션 팝업) */
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [tradeFx, setTradeFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [betrayFx, setBetrayFx] = useState<{ key: number; a: string; b: string } | null>(null);
@@ -673,7 +680,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     ...(devNeed.energy > me.res.energy ? [{ k: 'energy' as const, n: devNeed.energy - me.res.energy }] : []),
     ...(devNeed.tech > me.res.tech ? [{ k: 'tech' as const, n: devNeed.tech - me.res.tech }] : []),
   ];
-  const myAllies = alliesOf(game, me);
   // 자원 바 — 이번 라운드 유지비를 내고 나면 1개 이하로 남는 칸은 '유지비 주의'
   // (정확히 맞아 0개가 남는 경우도 경고, 이미 모자란 칸은 기존 빨강 '−n' 표시)
   const upkeepWatch = (k: 'money' | 'food' | 'energy' | 'tech'): number | null => {
@@ -705,21 +711,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const event = game.event;
   const openBid = bidOpen(game);
   const c = game.contract;
-  const myBid = c.bids[game.myId] ?? 0;
   const iBid = c.submitted.includes(game.myId);
   const prod = game.production[game.myId];
   const nextId = game.turnOrder[game.turnIndex + 1];
   const nextP = nextId ? playerOf(game, nextId) : null;
-  const nextLabel = nextP ? (
-    <>
-      <CountryFlag id={nextP.country} /> {country(nextP.country).short}
-    </>
-  ) : (
-    '다음 라운드'
-  );
   const econOrder = [...game.players].sort((a, b) => economyWorth(b.res) - economyWorth(a.res));
   const econRank = econOrder.findIndex((p) => p.id === game.myId) + 1;
-  const aidGiveLeft = RULES.aid.maxGive - me.aidGiven;
   const banner =
     activeEvent && BANNER_KINDS.includes(activeEvent.kind) ? eventBannerText(game, activeEvent) : null;
   // 행동 연출 — 국가 카드·지도·자원 바에 같은 종류의 강조를 붙인다(약 0.5~0.9초)
@@ -799,35 +796,124 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     setSheet('country');
   };
 
-  return (
-    <div className={`bd v51 ${myTurn ? 'is-my-turn' : ''}`}>
-      <header className="bd-top">
-        <div className="bd-id">
-          <span>
-            <CountryFlag id={me.country} title={`${country(me.country).short} 국기`} />
-          </span>
-          <b>{country(me.country).short}</b>
-          <em>내 국가</em>
+  /* ── v10.0 지도 직접 터치 — 선택한 나라 옆 플로팅 미니 액션 ── */
+  const nextBid = upcomingBidRound(game);
+  const selPlayer = selectedId ? game.players.find((p) => p.id === selectedId) ?? null : null;
+  const selIsMe = !!selPlayer && selPlayer.id === game.myId;
+  const selDef = selPlayer ? country(selPlayer.country) : null;
+  const selRel = selPlayer && !selIsMe ? relationship(game, me.id, selPlayer.id) : 'neutral';
+  const selAlly = !!selPlayer && !selIsMe && isAllied(game, me.id, selPlayer.id);
+  const selGolden = !!selPlayer && !selIsMe && isGoldenPair(game.goldenRoute, game.myId, selPlayer.id);
+  const closePop = () => setSelectedId(null);
+  const popupNode = selPlayer && selDef ? (
+    <div className="map-pop" role="menu" aria-label={`${selDef.short} 행동`}>
+      <div className="mp-head">
+        <CountryFlag id={selPlayer.country} title={`${selDef.short} 국기`} />
+        <b>{selDef.short}</b>
+        {selIsMe ? (
+          <em className="mp-me">내 나라</em>
+        ) : selAlly ? (
+          <em className="mp-ally">동맹</em>
+        ) : (
+          <em className={`mp-rel is-${selRel}`}>{REL_ICON[selRel]}</em>
+        )}
+      </div>
+      {selGolden && <div className="mp-gold">✨ 황금 항로 — 제안해 성사하면 💰+1</div>}
+      {selIsMe ? (
+        <div className="mp-btns">
+          <button
+            type="button"
+            className="mp-btn is-dev"
+            onClick={() => {
+              closePop();
+              setSheet('dev');
+            }}
+          >
+            <UIIcon k="dev" size={17} /> 발전
+          </button>
+          <button
+            type="button"
+            className="mp-btn is-info"
+            onClick={() => {
+              closePop();
+              openCountry(game.myId);
+            }}
+          >
+            <UIIcon k="compass" size={17} /> 내 정보
+          </button>
         </div>
+      ) : (
+        <div className="mp-btns">
+          <button
+            type="button"
+            className="mp-btn is-trade"
+            disabled={!canAct}
+            onClick={() => {
+              closePop();
+              openTrade(selPlayer.id);
+            }}
+          >
+            <UIIcon k="trade" size={17} /> 무역
+          </button>
+          <button
+            type="button"
+            className="mp-btn is-ally"
+            disabled={!canAct}
+            onClick={() => {
+              closePop();
+              setSheet('alliance');
+            }}
+          >
+            <UIIcon k="diplomacy" size={17} /> 동맹
+          </button>
+          <button
+            type="button"
+            className="mp-btn is-aid"
+            disabled={!canAct}
+            onClick={() => {
+              closePop();
+              setAidTarget(selPlayer.id);
+              setSheet('aid');
+            }}
+          >
+            <UIIcon k="aid" size={17} /> 원조
+          </button>
+          <button
+            type="button"
+            className="mp-btn is-info"
+            onClick={() => {
+              closePop();
+              openCountry(selPlayer.id);
+            }}
+          >
+            <UIIcon k="compass" size={17} /> 정보
+          </button>
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  return (
+    <div className={`bd v51 v10 ${myTurn ? 'is-my-turn' : ''}`}>
+      <header className="bd-top v10-top">
         <div className="bd-round" title={`${game.round} / ${game.maxRounds} 라운드`}>
           <b>R{game.round}</b>
           <span>/{game.maxRounds}</span>
-          <em className="bd-ch" title={chapterLabel(game.round)}>
-            CH.{chapterOf(game.round).roman}
-          </em>
+        </div>
+        <div className="v10-title" aria-hidden>
+          세계 외교 대전
         </div>
         <button
           type="button"
           className="bd-stars"
           onClick={() => setSheet('star')}
           aria-label={`내 별 ${me.stars} · ${info.rank}위${info.gap ? ` · 선두와 ${info.gap}별 차` : ' · 선두'}`}
-          title={`내 별 ${me.stars} · ${info.rank}위${info.gap ? ` (선두와 ${info.gap}별 차)` : ' (선두)'}`}
+          title={`내 별 ${me.stars} · ${info.rank}위`}
         >
           <b>
-            <ResourceIcon k="star" size={13} /> {me.stars}
+            <ResourceIcon k="star" size={18} /> {me.stars}
           </b>
-          <em>{info.gap ? `−${info.gap}` : '선두'}</em>
-          {info.rank > 1 && <i>{info.rank}위</i>}
+          {info.gap > 0 && <em>−{info.gap}</em>}
         </button>
         <button
           type="button"
@@ -835,91 +921,17 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           onClick={() => setSheet('goal')}
           aria-label="내 비밀 목표와 진행 상황"
         >
-          <UIIcon k="goal" size={17} title="비밀임무" />
+          <UIIcon k="goal" size={19} title="비밀임무" />
         </button>
         <button type="button" className="icon-btn" onClick={onToggleMute} aria-label="소리 전환">
-          <UIIcon k={muted ? 'mute' : 'sound'} size={17} title={muted ? '소리 꺼짐' : '소리 켜짐'} />
+          <UIIcon k={muted ? 'mute' : 'sound'} size={19} title={muted ? '소리 꺼짐' : '소리 켜짐'} />
         </button>
         <button type="button" className="icon-btn" onClick={() => setSheet('menu')} aria-label="메뉴">
           ☰
         </button>
       </header>
 
-      <div className="bd-rank">
-        {starRank(game).map((p, i) => {
-          const d = country(p.country);
-          const isMe = p.id === game.myId;
-          const isActive = p.id === game.activeId;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              className={`bc ${isMe ? 'is-me' : ''} ${isActive ? 'is-active' : ''} ${i === 0 ? 'is-first' : ''} ${
-                pulse[p.id] ? `is-fx-${pulse[p.id]}` : ''
-              }`}
-              style={{ ['--cc' as string]: d.color }}
-              onClick={() => openCountry(p.id)}
-              aria-label={`${d.name} 전황 보기`}
-            >
-              <span className="bc-n">{i === 0 ? <UIIcon k="crown" size={12} /> : i + 1}</span>
-              <span className="bc-flag">
-                <CountryFlag id={p.country} title={`${d.short} 국기`} />
-              </span>
-              <span className="bc-main2">
-                <b>
-                  <i className="bc-spec" aria-hidden>
-                    <ResourceIcon k={d.specialty} size={12} />
-                  </i>
-                  {d.short}
-                </b>
-                <span>
-                  <ResourceIcon k="star" size={11} /> {p.stars} · Lv{p.dev}
-                  {(p.allyIds ?? []).length ? ` ·🤝${p.allyIds.length}` : ''}
-                  {(p.retaliationChoices ?? []).length ? ' ·⚔️' : ''}
-                </span>
-                <span className={`bc-last ${p.lastAction ? '' : 'is-idle'}`}>
-                  {p.lastAction ? `직전 ${p.lastAction}` : '대기'}
-                </span>
-              </span>
-              {isActive && <i className="bc-turn">{game.pendingDeal ? '협상' : isMe ? '내 차례' : '차례'}</i>}
-              {p.aiStandIn && (
-                <i className="bc-ai" aria-label="AI 대행 중">
-                  🤖 AI
-                </i>
-              )}
-              {upkeepGap(game, p).any && <i className="bc-warn">!</i>}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 입찰은 하단 4버튼에서 빠지고, R3·6·9에만 지도 위에 눈에 띄는 전용 버튼으로 뜬다 */}
-      {openBid && (
-        <button type="button" className="bd-contract is-open bid-loud" onClick={() => setSheet('bid')}>
-          <span className="bc-ico">{c.icon}</span>
-          <span className="bc-main">
-            <b>지금 입찰 — {c.title}</b>
-            <span>
-              <ResourceIcon k={c.resource} size={12} /> 최소 {c.minBid}개 · 수주 <em>+{c.reward}</em>
-            </span>
-          </span>
-          <span className="bc-lead">
-            {iBid ? (
-              <>
-                <b>🔒 입찰 완료</b>
-                <em>{myBid}개 제출</em>
-              </>
-            ) : (
-              <>
-                <b>{c.submitted.length}개국 입찰</b>
-                <em>비공개 →</em>
-              </>
-            )}
-          </span>
-        </button>
-      )}
-
-      <div className={`bd-res ${myFx ? `is-fx-${myFx.kind}` : ''}`}>
+      <div className={`bd-res v10-res ${myFx ? `is-fx-${myFx.kind}` : ''}`}>
         {RES_ORDER.map((k) => {
           const watch = upkeepWatch(k);
           const need = upkeepNeed[k];
@@ -932,15 +944,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               onClick={() => setSheet('res')}
               title={
                 short
-                  ? `유지비 부족 — 이번 라운드 ${RESOURCE_LABEL[k].icon}${need} 필요 (${RESOURCE_LABEL[k].name} ${up[k]} 부족)`
+                  ? `유지비 부족 — 이번 라운드 ${RESOURCE_LABEL[k].name} ${need} 필요`
                   : watch !== null
-                    ? `유지비 주의 — ${RESOURCE_LABEL[k].icon}${need}를 내면 ${RESOURCE_LABEL[k].name} ${watch}개만 남습니다`
+                    ? `유지비 주의 — ${need}개 내면 ${watch}개 남음`
                     : undefined
               }
               aria-label={`${RESOURCE_LABEL[k].name} ${me.res[k]}${short ? ' — 유지비 부족' : !short && watch !== null ? ' — 유지비 주의' : ''} — 자원 상세 보기`}
             >
               <span className="brs-ic">
-                <ResourceIcon k={k} size={16} />
+                <ResourceIcon k={k} size={22} />
               </span>
               <b>{me.res[k]}</b>
               {prod && <i className="lock">+{prod[k]}</i>}
@@ -949,16 +961,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </button>
           );
         })}
-        <button type="button" className="brs-dev" onClick={() => setSheet('dev')} aria-label={`국가 발전 Lv.${me.dev} — 발전 시트 열기`}>
-          <span className="brs-ic"><UIIcon k="dev" size={16} /></span>
-          <b>Lv{me.dev}</b>
-        </button>
       </div>
 
-      <div className="v51-stage">
+      <div className="v51-stage v10-stage">
         {online?.offline && (
           <div className="net-alert is-offline" role="status">
-            ⚠️ 연결이 끊겼습니다 · 재연결 시도 중 · 입력 잠김
+            ⚠️ 연결이 끊겼습니다 · 입력 잠김
           </div>
         )}
         {onlineNotice && (
@@ -966,29 +974,106 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             {onlineNotice.text}
           </div>
         )}
-        <div className="v51-map-wrap">
-          <div className="bd-map">
+        <div className="v51-map-wrap v10-map-wrap">
+          <div className="bd-map v10-map">
             <WorldMap
               state={game}
-              onSelect={(id) => openCountry(id)}
+              selectedId={selectedId}
+              onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
+              onDeselect={() => setSelectedId(null)}
               tradeFx={tradeFx}
               betrayFx={betrayFx}
               pulse={pulse}
               allyFx={allyFx}
               fx={mapFx}
+              popup={popupNode}
+              overlay={
+                <>
+                  <div className="v10-map-top">
+                    <div className={`v10-turnchip ${myTurn ? 'is-mine' : ''}`}>
+                      {dealElsewhere && dealTarget ? (
+                        <b>⏳ {country(dealTarget.country).short} 응답 대기</b>
+                      ) : myTurn ? (
+                        <b className="is-mine">내 차례 {actionNo}/2</b>
+                      ) : active ? (
+                        <b>
+                          <CountryFlag id={active.country} /> {country(active.country).short} 차례
+                        </b>
+                      ) : null}
+                      {!myTurn && !dealElsewhere && nextP && <em>다음 {country(nextP.country).short}</em>}
+                      {up.any && (
+                        <span className="tc-short">
+                          {up.short.map((k) => (
+                            <ResourceIcon key={k} k={k} size={16} />
+                          ))}{' '}
+                          부족
+                        </span>
+                      )}
+                      {online?.code && (
+                        <button type="button" className="bt-room" onClick={copyRoom} aria-label={`방 코드 ${online.code} 복사`}>
+                          {copied ? '복사됨' : `방 ${online.code}`}
+                          {!copied && isOnline ? ` · ${humans.length}인` : ''}
+                        </button>
+                      )}
+                      {online?.busy && <span className="bt-sending">⏳</span>}
+                    </div>
+                    {event && (
+                      <button type="button" className="v51-event v10-event" onClick={() => setSheet('news')}>
+                        {event.icon} {event.title}
+                      </button>
+                    )}
+                  </div>
+                  <div className="v10-map-bottom">
+                    {advice && (
+                      <div className="bd-advisor is-advice v10-advisor">
+                        <span className="adv-line">
+                          <UIIcon k="compass" size={17} /> {advice.text}
+                        </span>
+                        {advice.sheet && (
+                          <button type="button" className="adv-open" onClick={openAdvice} aria-label={`${advice.label} — 해당 화면 열기`}>
+                            {advice.label} ›
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {tipVisible && (
+                      <div className="mini-tip v10-tip" role="status" aria-live="polite">
+                        <span className="mt-tag">TIP</span>
+                        <span className="mt-text">{TIP_DEFS[tip].text}</span>
+                        <button type="button" className="mt-close" onClick={() => setTip(null)} aria-label="팁 닫기">
+                          ✕
+                        </button>
+                        <button
+                          type="button"
+                          className="mt-off"
+                          onClick={() => {
+                            setTipsOff(true);
+                            setTipsEnabled(false);
+                            setTip(null);
+                          }}
+                        >
+                          다시 보지 않기
+                        </button>
+                      </div>
+                    )}
+                    <button type="button" className="bd-news v10-news" onClick={() => setSheet('news')} aria-label="속보 전체 보기">
+                      <span className="bn-live">📡</span>
+                      <span className={`bn-text ${newsImportant ? 'is-important' : ''}`}>
+                        {latestNews ? cleanFlags(latestNews.text) : '아직 속보가 없습니다.'}
+                      </span>
+                      <span className="bn-more">›</span>
+                    </button>
+                  </div>
+                  {toast && !activeEvent && !game.pendingDeal && !sheet && !briefOpen && <div className="toast v10-toast">{toast}</div>}
+                </>
+              }
             />
-            {event && (
-              <button type="button" className="v51-event" onClick={() => setSheet('news')}>
-                {event.icon} {event.title}
-              </button>
-            )}
           </div>
-          {/* v9.3 — 세계 정세 브리핑은 중앙 팝업 카드: 지도 위에 겹쳐 작은 글씨로 읽던 방식을 버렸다 */}
           {briefOpen && (
-            <Modal onClose={closeBrief} title="세계 정세 브리핑">
+            <Modal onClose={closeBrief} title="세계 정세">
               <div className="brief-card">
                 <span className="eyebrow">R1 · {chapterLabel(1)}</span>
-                <h3 className="brief-title">세계 정세 브리핑</h3>
+                <h3 className="brief-title">세계 정세</h3>
                 <div className="brief-teams">
                   {worldBriefModel(game).teams.map((t) => (
                     <div key={t.country} className={`brief-team ${t.country === me.country ? 'is-me' : ''}`}>
@@ -997,24 +1082,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                       </span>
                       <b>{t.short}</b>
                       <span className="bt-spec">
-                        <ResourceIcon k={t.specialty} size={13} /> {t.specialtyLabel}
+                        <ResourceIcon k={t.specialty} size={17} /> {t.specialtyLabel}
                       </span>
                       <em>{t.label}</em>
                     </div>
                   ))}
                 </div>
                 <ul className="brief-lines">
-                  <li>{worldBriefModel(game).lines[0]}</li>
-                  <li className="brief-comp">
-                    {worldBriefModel(game).groups.map((g) => (
-                      <span key={g.key} className="bc-group">
-                        <ResourceIcon k={g.key} size={14} />
-                        {g.label} {g.count}개국
-                        <em>({g.names.join('·')})</em>
-                      </span>
-                    ))}
-                  </li>
-                  <li>{worldBriefModel(game).lines[2]}</li>
+                  {worldBriefModel(game).lines.map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
                 </ul>
                 <button type="button" className="btn btn-primary btn-block" onClick={closeBrief}>
                   확인
@@ -1022,207 +1099,153 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               </div>
             </Modal>
           )}
-          {/* 범례는 지도 바깥 아래로 — 어떤 나라의 마커·별 배지도 가리지 않는다 */}
-          <div className="bd-legend is-below">
+          <div className="bd-legend is-below v10-legend">
             <span>
               <i className="blg lg-ally" /> 동맹
             </span>
             <span>
+              <i className="blg lg-trade" /> 교역
+            </span>
+            <span>
               <i className="blg lg-betray" /> 배신
             </span>
+            <span>
+              <i className="blg lg-golden" /> 황금 항로
+            </span>
             <button type="button" className="lg-awards" onClick={() => setSheet('awards')} aria-label="공개상 실시간 현황">
-              <UIIcon k="medal" size={13} /> 공개상
+              <UIIcon k="medal" size={17} /> 공개상
             </button>
-            <span className="lg-hint">나라를 누르면 전황</span>
+            <span className="lg-hint">눌러서 행동</span>
           </div>
         </div>
-
-        <button type="button" className="bd-news" onClick={() => setSheet('news')} aria-label="속보 전체 보기">
-          <span className="bn-live">📡 속보</span>
-          <span className={`bn-text ${newsImportant ? 'is-important' : ''}`}>
-            {latestNews ? cleanFlags(latestNews.text) : '아직 속보가 없습니다.'}
-          </span>
-          <span className="bn-more">전체 ›</span>
-        </button>
-        {toast && !activeEvent && !game.pendingDeal && !sheet && !briefOpen && <div className="toast">{toast}</div>}
       </div>
 
-      <div className="v51-deck">
-        {/* v9.4 — 첫 플레이 1줄 팁(레이아웃을 밀지 않는 띠) */}
-        {tipVisible && (
-          <div className="mini-tip" role="status" aria-live="polite">
-            <span className="mt-tag">TIP</span>
-            <span className="mt-text">{TIP_DEFS[tip].text}</span>
-            <button type="button" className="mt-close" onClick={() => setTip(null)} aria-label="팁 닫기">
-              ✕
-            </button>
-            <button
-              type="button"
-              className="mt-off"
-              onClick={() => {
-                setTipsOff(true);
-                setTipsEnabled(false);
-                setTip(null);
-              }}
-            >
-              다시 보지 않기
-            </button>
-          </div>
-        )}
-        {advice && (
-          <div className="bd-advisor is-advice">
-            <span className="adv-line">
-              <UIIcon k="compass" size={13} /> {advice.text}
-            </span>
-            {advice.sheet && (
-              <button type="button" className="adv-open" onClick={openAdvice} aria-label={`${advice.label} — 해당 화면 열기`}>
-                {advice.label} ›
-              </button>
-            )}
-          </div>
-        )}
-
-        <div className={`bd-turn ${myTurn ? 'is-mine' : ''} ${deal ? 'is-dealing' : ''}`}>
-          <div className="bt-text">
-            {dealElsewhere && dealTarget ? (
-              <>
-                <b className="bt-wait">⏳ {country(dealTarget.country).short} 응답 대기 중…</b>
-                <span>
-                  {deal!.kind === 'trade' ? '무역' : deal!.kind === 'aid' ? '원조' : '동맹'} 협상 · 응답 오면 자동 진행
-                </span>
-              </>
-            ) : (
-              <>
-                <b>
-                  {myTurn ? (
-                    `내 차례 ${actionNo}/2`
-                  ) : active ? (
-                    <>
-                      <CountryFlag id={active.country} /> {country(active.country).short} 차례
-                    </>
-                  ) : (
-                    ''
-                  )}
-                </b>
-                <span>
-                  {myTurn ? '' : active?.isAI ? 'AI가 움직이는 중 · ' : '상대 입력 대기 · '}
-                  다음 {nextLabel}
-                </span>
-              </>
-            )}
-          </div>
-          {up.any && (
-            <div className="bt-food is-short">
-              {up.short.map((k) => (
-                <ResourceIcon key={k} k={k} size={12} />
-              ))}{' '}
-              부족 ⭐−1
-            </div>
-          )}
-          {online?.code && (
-            <button type="button" className="bt-room" onClick={copyRoom} aria-label={`방 코드 ${online.code} 복사`}>
-              {copied ? '복사됨' : `방 ${online.code}`}
-              {!copied && isOnline ? ` · ${humans.length}인` : ''}
-            </button>
-          )}
-          {online?.busy && (
-            <span className="bt-sending" role="status">
-              ⏳ 저장 중
-            </span>
-          )}
-          {canAct && (
-            <button type="button" className="bt-pass" onClick={() => run({ type: 'pass' })}>
-              패스
-            </button>
-          )}
+      {turnFlash !== null && !briefOpen && (
+        <div
+          className={`turn-flash ${banner ? 'is-over-banner' : ''} ${game.pendingDeal ? 'is-over-sheet' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          ⚡ 내 차례 {turnFlash}/2
         </div>
+      )}
 
-        <div className="bd-actions is-four">
+      <div className="v51-deck v10-deck">
+        <div className="bd-actions is-three v10-dock">
           <button
             type="button"
-            className="bact act-dev"
-            disabled={!canAct || devMaxed || devLack.length > 0}
+            className="bact act-dev v10-act is-primary"
             onClick={() => setSheet('dev')}
+            aria-label={`내 나라 발전 Lv.${me.dev} — 발전 시트 열기`}
           >
             <span className="bact-ico">
-              <UIIcon k="dev" size={20} />
+              <UIIcon k="dev" size={25} />
             </span>
             <span className="bact-tx">
-              <b>발전</b>
+              <b>내 나라 발전</b>
               <em className={devMaxed ? 'is-done' : devLack.length ? 'is-lack' : ''}>
                 {devMaxed ? (
-                  '발전 완료'
+                  '완료 · Lv5'
                 ) : devLack.length ? (
                   <>
                     {devLack.map((x, i) => (
                       <span key={x.k} className="bact-lack">
                         {i > 0 ? ' ' : ''}
-                        <ResourceIcon k={x.k} size={11} /> {x.n}
+                        <ResourceIcon k={x.k} size={17} /> {x.n}
                       </span>
                     ))}{' '}
                     부족
                   </>
                 ) : me.dev + 1 === 3 ? (
-                  '분기 선택 · 1턴'
+                  'Lv3 · 분기 선택'
                 ) : (
                   <>
-                    <ResourceIcon k="star" size={11} />+{devStarReward(me.dev + 1)} · Lv{me.dev + 1}
+                    <ResourceIcon k="star" size={17} />+{devStarReward(me.dev + 1)} · Lv{me.dev + 1}
                   </>
                 )}
               </em>
             </span>
           </button>
-          <button type="button" className="bact act-trade" disabled={!canAct} onClick={() => openTrade()}>
+          <button type="button" className="bact act-bid v10-act" onClick={() => setSheet('bid')} aria-label="특별 계약">
             <span className="bact-ico">
-              <UIIcon k="trade" size={20} />
+              <UIIcon k="trophy" size={25} />
             </span>
             <span className="bact-tx">
-              <b>무역</b>
-              <em>협상·시장</em>
-            </span>
-          </button>
-          <button type="button" className="bact act-ally" disabled={!canAct} onClick={() => setSheet('alliance')}>
-            <span className="bact-ico">
-              <UIIcon k="diplomacy" size={20} />
-            </span>
-            <span className="bact-tx">
-              <b>외교</b>
-              <em className={(me.retaliationChoices ?? []).length ? 'is-warn' : ''}>
-                {(me.retaliationChoices ?? []).length
-                  ? '⚔️ 보복 가능'
-                  : myAllies.length
-                    ? `🤝 ${myAllies.length}/${RULES.alliance.max} 동맹 중`
-                    : '동맹 체결'}
+              <b>특별 계약</b>
+              <em className={openBid ? 'is-warn' : ''}>
+                {openBid ? (iBid ? '입찰 완료' : `입찰 중 · ${c.title}`) : nextBid ? `R${nextBid}에 열림` : '종료'}
               </em>
             </span>
           </button>
-          <button type="button" className="bact act-aid" disabled={!canAct} onClick={() => setSheet('aid')}>
-            <span className="bact-ico">
-              <UIIcon k="aid" size={20} />
-            </span>
-            <span className="bact-tx">
-              <b>원조</b>
-              <em className={aidGiveLeft <= 0 ? 'is-done' : !myAllies.length ? 'is-lack' : ''}>
-                {!myAllies.length
-                  ? '동맹 필요'
-                  : aidGiveLeft > 0
-                    ? `+1 · ${me.aidGiven}/${RULES.aid.maxGive}`
-                    : '제공 완료'}
-              </em>
-            </span>
-          </button>
-        </div>
-
-        {turnFlash !== null && !briefOpen && (
-          <div
-            className={`turn-flash ${banner ? 'is-over-banner' : ''} ${game.pendingDeal ? 'is-over-sheet' : ''}`}
-            role="status"
-            aria-live="polite"
-          >
-            ⚡ 내 차례입니다! ({turnFlash}/2)
+          <div className="bact act-passinfo v10-act is-split">
+            <button
+              type="button"
+              className="bpi-pass"
+              disabled={!canAct}
+              onClick={() => run({ type: 'pass' })}
+              aria-label="턴 넘기기"
+            >
+              <b>턴 넘기기</b>
+              <em>{myTurn ? `${actionNo}/2 남음` : '대기'}</em>
+            </button>
+            <button type="button" className="bpi-info" onClick={() => setSheet('info')} aria-label="정보 메뉴">
+              <UIIcon k="compass" size={19} />
+              <b>정보</b>
+            </button>
           </div>
-        )}
+        </div>
       </div>
+
+      {sheet === 'info' && (
+        <Modal onClose={() => setSheet(null)} title="정보 · 턴" center={false}>
+          <div className="info-pass">
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              disabled={!canAct}
+              onClick={() => {
+                setSheet(null);
+                run({ type: 'pass' });
+              }}
+            >
+              턴 넘기기
+            </button>
+            <span>{myTurn ? `내 차례 ${actionNo}/2` : active ? `${country(active.country).short} 차례` : ''}</span>
+          </div>
+          <div className="info-grid">
+            <button type="button" onClick={() => setSheet('trade')}>
+              <UIIcon k="trade" size={19} /> 무역 · 시장
+            </button>
+            <button type="button" onClick={() => setSheet('alliance')}>
+              <UIIcon k="diplomacy" size={19} /> 외교 · 동맹
+            </button>
+            <button type="button" onClick={() => setSheet('aid')}>
+              <UIIcon k="aid" size={19} /> 원조
+            </button>
+            <button type="button" onClick={() => setSheet('news')}>
+              📡 속보
+            </button>
+            <button type="button" onClick={() => setSheet('awards')}>
+              <UIIcon k="medal" size={19} /> 공개상
+            </button>
+            <button type="button" onClick={() => setSheet('goal')}>
+              <UIIcon k="goal" size={19} /> 비밀임무
+            </button>
+            <button type="button" onClick={() => setSheet('res')}>
+              자원 상세
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSheet(null);
+                openCountry(game.myId);
+              }}
+            >
+              내 나라 전황
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {sheet === 'country' && countryId && (
         <CountrySheet
@@ -1243,15 +1266,17 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {sheet === 'alliance' && (
         <AllianceSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />
       )}
-      {sheet === 'aid' && <AidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />}
+      {sheet === 'aid' && (
+        <AidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => { setSheet(null); setAidTarget(null); }} initialTarget={aidTarget} />
+      )}
       {sheet === 'res' && <ResourceSheet game={game} me={me} onClose={() => setSheet(null)} />}
       {sheet === 'goal' && <GoalSheet game={game} me={me} onClose={() => setSheet(null)} />}
       {sheet === 'news' && (
         <Modal onClose={() => setSheet(null)} title="외교 속보" center={false}>
           <div className="sheet-head">
             <div>
-              <h3>📡 외교 속보</h3>
-              <p>세계 이벤트와 나라들의 움직임.</p>
+              <h3>📡 속보</h3>
+              <p>세계 소식</p>
             </div>
             <button type="button" className="icon-btn" onClick={() => setSheet(null)} aria-label="닫기">
               ✕
@@ -1272,7 +1297,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               );
             })}
           </div>
-          <p className="tiny-note">남의 무역은 체결 사실만 — 교환 품목·수량은 당사자만 봅니다.</p>
+          <p className="tiny-note">남의 무역은 체결만 표시</p>
         </Modal>
       )}
 
@@ -1281,9 +1306,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <div className="sheet-head">
             <div>
               <h3>
-                <UIIcon k="medal" size={16} /> 공개상 3종 — 지금 선두
+                <UIIcon k="medal" size={18} /> 공개상 3종
               </h3>
-              <p>10라운드가 끝날 때 이 순위 그대로면 각 ⭐+1 · 동률이면 해당 나라 모두.</p>
+              <p>종료 시 1위 ⭐+1 · 동률 모두</p>
             </div>
             <button type="button" className="icon-btn" onClick={() => setSheet(null)} aria-label="닫기">
               ✕
@@ -1317,7 +1342,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                         <em>{row.metric[p.id]}</em>
                         {lead && (
                           <i className="awstar">
-                            <ResourceIcon k="star" size={11} />+1
+                            <ResourceIcon k="star" size={14} />+1
                           </i>
                         )}
                       </div>
@@ -1328,10 +1353,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             })}
           </div>
           <p className="tiny-note">
-            경제 = 자원 환산(
-            <ResourceIcon k="money" size={11} />1 <ResourceIcon k="food" size={11} />2{' '}
-            <ResourceIcon k="energy" size={11} />3 <ResourceIcon k="tech" size={11} />3) · 무역 = 교역 횟수 · 원조 ={' '}
-            <b>제공 성공</b> 횟수.
+            경제=환산(<ResourceIcon k="money" size={15} />1 <ResourceIcon k="food" size={15} />2{' '}
+            <ResourceIcon k="energy" size={15} />3 <ResourceIcon k="tech" size={15} />3) · 무역=교역 · 원조=제공
           </p>
         </Modal>
       )}
@@ -1341,16 +1364,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <div className="sheet-head">
             <div>
               <h3>
-                <ResourceIcon k="star" size={18} /> {me.stars}{' '}
+                <ResourceIcon k="star" size={20} /> {me.stars}{' '}
                 <em className="dim">
-                  {info.rank}위 · {game.maxRounds}라운드 뒤 최다 별
+                  {info.rank === 1 && <UIIcon k="crown" size={16} title="선두" />}
+                  {info.rank}위
                 </em>
               </h3>
-              <p>
-                {info.rank === 1
-                  ? '지금 선두입니다. 모두가 나를 견제합니다.'
-                  : `선두와 ${info.gap}별 차 · 남은 라운드 ${game.maxRounds - game.round + 1}회.`}
-              </p>
+              <p>{info.rank === 1 ? '선두' : `선두와 ${info.gap}별 · ${game.maxRounds - game.round + 1}R 남음`}</p>
             </div>
             <button type="button" className="icon-btn" onClick={() => setSheet(null)} aria-label="닫기">
               ✕
@@ -1358,14 +1378,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </div>
           <div className="star-break">
             {[
-              { k: 'dev' as const, label: '국가 발전', hint: 'Lv.2 +1 · Lv.3 +1 · Lv.4 +2 · Lv.5 +2' },
-              { k: 'trade' as const, label: '신규 교역', hint: '새 나라와 첫 거래 +2 (최대 3개국)' },
-              { k: 'contract' as const, label: '특별 계약', hint: '수주 +3 (3·6·9R)' },
-              { k: 'alliance' as const, label: '첫 동맹', hint: `양국 +${RULES.alliance.firstStar} (게임당 1회)` },
-              { k: 'aid' as const, label: '원조', hint: `제공 성사 +1 (최대 ${RULES.aid.maxGive}회)` },
-              { k: 'betray' as const, label: '배신 페널티', hint: `2번째 배신부터 ${RULES.betray.penalty}` },
-              { k: 'upkeep' as const, label: '유지비', hint: '라운드마다 4자원 점진 상승 · 부족 −1' },
-              { k: 'economy' as const, label: '경제력', hint: `종료 시 환산 가치 1위 +${RULES.economy.bonus}` },
+              { k: 'dev' as const, label: '발전', hint: 'Lv2 +1 · Lv3 +1 · Lv4 +2 · Lv5 +2' },
+              { k: 'trade' as const, label: '신규 교역', hint: '새 나라 +2 · 3국' },
+              { k: 'contract' as const, label: '특별 계약', hint: '수주 +3 · R3·6·9' },
+              { k: 'alliance' as const, label: '첫 동맹', hint: `양국 +${RULES.alliance.firstStar} · 1회` },
+              { k: 'aid' as const, label: '원조', hint: `제공 +1 · 최대 ${RULES.aid.maxGive}회` },
+              { k: 'betray' as const, label: '배신', hint: `2번째부터 ${RULES.betray.penalty}` },
+              { k: 'upkeep' as const, label: '유지비', hint: '부족 시 −1' },
+              { k: 'economy' as const, label: '경제력', hint: `1위 +${RULES.economy.bonus}` },
             ].map((r) => (
               <div key={r.k} className="sb-row">
                 <span>
@@ -1381,24 +1401,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <button type="button" className="sb-row sb-goal" onClick={() => setSheet('goal')}>
               <span>
                 <b>비밀임무</b>
-                <em>{me.goal ? '진행 상황 · 나에게만' : '종료 시 공개'}</em>
+                <em>{me.goal ? '진행' : '종료 시 공개'}</em>
               </span>
               <strong>{me.goal ? '진행 ›' : '—'}</strong>
             </button>
             <button type="button" className="sb-row sb-goal" onClick={() => setSheet('awards')}>
               <span>
                 <b>공개상 3종</b>
-                <em>경제·무역·원조 1위</em>
+                <em>3종</em>
               </span>
               <strong>현황 ›</strong>
             </button>
             <div className="sb-row">
               <span>
                 <b>내 경제력</b>
-                <em>
-                  <ResourceIcon k="money" size={10} />1 <ResourceIcon k="food" size={10} />2{' '}
-                  <ResourceIcon k="energy" size={10} />3 <ResourceIcon k="tech" size={10} />3 환산 · {econRank}위
-                </em>
+                <em>환산 · {econRank}위</em>
               </span>
               <strong>{economyWorth(me.res)}</strong>
             </div>
@@ -1417,7 +1434,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <strong className={up.any ? 'minus' : ''}>
                 {RES_ORDER.filter((k) => upkeepNeed[k] > 0).map((k) => (
                   <span key={k} className="nu-item">
-                    <ResourceIcon k={k} size={11} />
+                    <ResourceIcon k={k} size={14} />
                     {upkeepNeed[k]}
                   </span>
                 ))}
@@ -1426,10 +1443,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <div className="sb-row total">
               <span>
                 <b>목표</b>
-                <em>{game.maxRounds}라운드 완주 후 최다 별 · 동점은 경제력 우위</em>
+                <em>{game.maxRounds}R 후 최다 별 · 동점 경제력</em>
               </span>
               <strong>
-                <ResourceIcon k="star" size={12} />
+                <ResourceIcon k="star" size={15} />
                 {me.stars} · {info.rank}위
               </strong>
             </div>
@@ -1454,8 +1471,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       )}
       {sheet === 'menu' && (
         <Modal onClose={() => setSheet(null)} title="메뉴">
-          <h3>잠시 멈추기</h3>
-          <p>진행 상황은 이 기기에 저장됩니다. 나갔다가 이어할 수 있어요.</p>
+          <h3>메뉴</h3>
+          <p>이 기기에 저장됩니다</p>
           <label className="toggle-line" style={{ marginTop: 12 }}>
             <input
               type="checkbox"
@@ -1471,9 +1488,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             />
             <span>행동 참고 안내 받기</span>
           </label>
-          <p className="tiny-note">
-            켜면 속보 아래에 지금 할 만한 행동을 숫자·상대와 함께 알려 줍니다(강제 아님).
-          </p>
+          <p className="tiny-note">속보 아래 추천 행동 한 줄</p>
           <label className="toggle-line">
             <input
               type="checkbox"
@@ -1486,7 +1501,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             />
             <span>첫 플레이 팁 보기</span>
           </label>
-          <p className="tiny-note">한 번 본 팁은 다시 뜨지 않습니다(게임 진행에는 영향 없음).</p>
+          <p className="tiny-note">본 팁은 다시 안 뜹니다</p>
           <button
             type="button"
             className="btn btn-ghost btn-block"
@@ -1497,7 +1512,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               seenTips.current = [];
               setTip(null);
               setTipsOff(!tipsEnabled());
-              showToast('팁 기록을 초기화했습니다 — 다시 도움말이 뜹니다');
+              showToast('팁 기록 초기화');
             }}
           >
             본 팁 기록 초기화
@@ -1505,10 +1520,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           {standInTargets.length > 0 && (
             <div className="standin-box">
               <h3>🤖 AI 대행</h3>
-              <p className="tiny-note">
-                잠시 자리를 비운 참가자의 차례·협상을 AI가 대신합니다. 그 사람이 다시 접속하면 자동으로 직접
-                조작으로 돌아갑니다.
-              </p>
+              <p className="tiny-note">자리를 비운 참가자의 차례·협상을 AI가 대신</p>
               <div className="standin-list">
                 {standInTargets.map((p) => {
                   const d = country(p.country);
@@ -1554,18 +1566,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
 
       {game.phase === 'goal' && (
         <Modal onClose={() => {}} title="비밀임무 선택">
-          <span className="eyebrow">Secret Mission · 4장 중 1장</span>
+          <span className="eyebrow">4장 중 1장</span>
           <h3 style={{ marginTop: 6 }}>
-            <UIIcon k="goal" size={16} /> 비밀임무를 고르세요
+            <UIIcon k="goal" size={18} /> 비밀임무
           </h3>
-          <p>
-            네 장 모두 같은 조건으로 주어집니다. 다른 나라에 공개되지 않고, 게임이 끝날 때 달성하면 카드의 보상 별을 받습니다.
-          </p>
+          <p>종료 때 공개 · 달성 시 보상 별</p>
           {me.goal ? (
             <div className="goal-wait">
-              🕐 선택 완료 — {goalDef(me.goal)?.label ?? '임무'} 선택
-              <br />
-              다른 참가자를 기다리는 중입니다…
+              선택 완료 · {goalDef(me.goal)?.label ?? '임무'} · 상대 대기 중…
             </div>
           ) : (
             <div className="goal-list is-mission">
@@ -1586,7 +1594,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                     <span className="gm-top">
                       <b>{g.label}</b>
                       <em className="gm-star">
-                        달성 <ResourceIcon k="star" size={11} />+{goalBonus(g)}
+                        달성 <ResourceIcon k="star" size={14} />+{goalBonus(g)}
                       </em>
                     </span>
                     <span className="gm-hint">{g.hint}</span>
@@ -1595,7 +1603,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               })}
             </div>
           )}
-          {!me.goal && <p className="tiny-note" style={{ marginTop: 10 }}>한 번 고르면 바꿀 수 없습니다. 상단 <UIIcon k="goal" size={12} /> 버튼으로 진행 상황을 언제든 확인하세요.</p>}
+          {!me.goal && <p className="tiny-note" style={{ marginTop: 10 }}>1회 선택 · 상단 <UIIcon k="goal" size={17} />에서 진행 확인</p>}
         </Modal>
       )}
 
@@ -1606,7 +1614,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {/* ── 이벤트 대기열 — 엔진이 붙인 순서대로 하나씩 보여 준다 ── */}
       {activeEvent?.kind === 'bidOpen' && (
         <Modal onClose={closeEvent} title="특별 계약 입찰 공고" center>
-          <span className="eyebrow">Contract auction · R{activeEvent.round}</span>
+          <span className="eyebrow">R{activeEvent.round} 계약</span>
           <h3 style={{ marginTop: 6 }}>
             {activeEvent.data?.icon} {activeEvent.data?.title}
           </h3>
@@ -1615,7 +1623,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <div>
               <span>요구 자원</span>
               <b>
-                <ResourceIcon k={activeEvent.data?.resource ?? 'food'} size={12} />{' '}
+                <ResourceIcon k={activeEvent.data?.resource ?? 'food'} size={15} />{' '}
                 {RESOURCE_LABEL[activeEvent.data?.resource ?? 'food'].name} · 최소 {activeEvent.data?.minBid}개
               </b>
             </div>
@@ -1628,13 +1636,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <b>이번 라운드에만 · 1회 한정</b>
             </div>
           </div>
-          <p className="tiny-note">
-            비공개 입찰 — 라운드 종료 때 동시 공개됩니다. 증액·취소할 수 없고, 탈락국은 제출분을 돌려받습니다. 입찰은{' '}
-            <b>1턴</b>을 씁니다.
-          </p>
+          <p className="tiny-note">비공개 입찰 · 라운드 끝 공개 · 1턴</p>
           <div className="sheet-cta is-row">
             <button type="button" className="btn btn-ghost" onClick={closeEvent}>
-              나중에
+              닫기
             </button>
             <button
               type="button"
@@ -1644,7 +1649,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 setSheet('bid');
               }}
             >
-              입찰하러 가기
+              입찰
             </button>
           </div>
         </Modal>
@@ -1659,11 +1664,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {/* 내가 당한 배신 — 탈취 내역과 보복 가능 여부(여러 명에게 연속 배신당해도 각각 남는다) */}
       {activeEvent?.kind === 'betrayed' && (
         <Modal onClose={closeEvent} title="배신" center>
-          <span className="eyebrow">Betrayal</span>
+          <span className="eyebrow">배신</span>
           <h3 style={{ marginTop: 6 }}>
             🚨 {country(playerOf(game, activeEvent.data?.byId ?? game.myId).country).short}의 배신
           </h3>
-          <p>동맹이 깨졌습니다 — 내 특화 자원을 빼앗겼습니다.</p>
+          <p>동맹 파기 · 특화 자원 탈취</p>
           <div className="betray-plunder">
             <span>
               <ResourceIcon k={activeEvent.data?.resource ?? 'money'} size={26} />
@@ -1675,16 +1680,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </div>
           <p className="tiny-note">
             {(me.retaliationChoices ?? []).some((x) => x.betrayerId === activeEvent.data?.byId)
-              ? `보복할 수 있습니다 — 내 다음 차례에 1턴을 쓰면 다음 라운드 ${country(
-                  playerOf(game, activeEvent.data?.byId ?? game.myId).country,
-                ).short} 특화 생산 −${RULES.retaliation.prodPenalty}·${RULES.alliance.noAllyRounds}라운드 전 세계 동맹 금지.`
-              : '이번 라운드 보복 기회는 이미 지났습니다.'}{' '}
-            이번 판에는 같은 나라와 R
+              ? `보복 가능 — 1턴 · 특화 −${RULES.retaliation.prodPenalty} · ${RULES.alliance.noAllyRounds}R 동맹 금지`
+              : '보복 기회 지남'}{' '}
+            · R
             {Math.max(
               game.round + RULES.alliance.noAllyRounds,
               (relationOf(game, game.myId, activeEvent.data?.byId ?? game.myId).noAllyUntil ?? 0) + 1,
             )}
-            까지 재동맹할 수 없습니다.
+            까지 재동맹 불가
           </p>
           <div className="sheet-cta is-row">
             <button type="button" className="btn btn-ghost" onClick={closeEvent}>
@@ -1707,24 +1710,22 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {/* 유지비 부족 — 부족 자원과 별 감소 안내 */}
       {activeEvent?.kind === 'upkeepShort' && (
         <Modal onClose={closeEvent} title="유지비 부족" center>
-          <span className="eyebrow">Upkeep</span>
-          <h3 style={{ marginTop: 6 }}>⚠️ 유지비를 내지 못했습니다</h3>
+          <span className="eyebrow">유지비</span>
+          <h3 style={{ marginTop: 6 }}>⚠️ 유지비 부족</h3>
           <p>
-            부족한 자원은 0으로 차감되고 이번 라운드 <b>⭐−{Math.abs(activeEvent.data?.star ?? 1)}</b>이 적용됐습니다.
+            부족 자원 0 처리 · <b>⭐−{Math.abs(activeEvent.data?.star ?? 1)}</b>
           </p>
           <div className="deal-terms">
             {(activeEvent.data?.short ?? []).map((k) => (
               <div key={k}>
                 <span>{RESOURCE_LABEL[k].name}</span>
                 <b className="bad">
-                  <ResourceIcon k={k} size={12} /> 부족
+                  <ResourceIcon k={k} size={15} /> 부족
                 </b>
               </div>
             ))}
           </div>
-          <p className="tiny-note">
-            자원 바를 누르면 자원별 보유·생산·이번/다음 라운드 유지비를 볼 수 있습니다. 다음 라운드에는 유지비가 더 오릅니다.
-          </p>
+          <p className="tiny-note">다음 라운드 유지비가 오릅니다</p>
           <button type="button" className="btn btn-primary btn-block" onClick={closeEvent}>
             확인
           </button>
@@ -1734,7 +1735,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {/* 내 제안 거절 — 거절 사유 팝업 */}
       {activeEvent?.kind === 'tradeRefused' && (
         <Modal onClose={closeEvent} title="제안 거절" center>
-          <span className="eyebrow">Declined · R{activeEvent.round}</span>
+          <span className="eyebrow">거절 · R{activeEvent.round}</span>
           <h3 style={{ marginTop: 6 }}>
             ❌{' '}
             {activeEvent.data?.kind === 'aid'
@@ -1767,7 +1768,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               </div>
             </div>
           )}
-          <p className="tiny-note">제안은 성공 여부와 무관하게 1턴을 씁니다. 조건을 바꿔 다시 시도할 수 있습니다.</p>
+          <p className="tiny-note">결과와 무관하게 1턴 · 조건 변경 재시도 가능</p>
           <button type="button" className="btn btn-primary btn-block" onClick={closeEvent}>
             확인
           </button>
@@ -1864,18 +1865,12 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
         {e.data?.icon ?? '🏆'} {e.data?.title}
       </h3>
       <p>
-        R{e.round} 정산 — 비공개 입찰이 공개되었습니다.
-        {e.data?.resource && (
-          <>
-            {' '}
-            요구 자원 {res.icon} {res.name}.
-          </>
-        )}
+        R{e.round} 정산{e.data?.resource ? ` · 요구 ${res.icon} ${res.name}` : ''}
       </p>
       <div className={`bid-win ${done ? 'is-open' : ''}`} role="status" aria-live="polite">
         {!done ? (
           <b>
-            비공개 입찰 공개 중… {shown}/{total}
+            공개 중… {shown}/{total}
           </b>
         ) : winnerPlayer ? (
           <>
@@ -1912,7 +1907,7 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
               <em>
                 {open ? (
                   <>
-                    <ResourceIcon k={e.data?.resource ?? 'food'} size={12} />
+                    <ResourceIcon k={e.data?.resource ?? 'food'} size={15} />
                     {r.qty} · {won ? `수주 ⭐+${e.data?.reward}` : '환불'}
                   </>
                 ) : (
@@ -1923,9 +1918,7 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
           );
         })}
       </div>
-      <p className="tiny-note">
-        제출 수량은 정산과 함께 공개됩니다. 수주국만 자원을 내고, 탈락국은 제출분을 그대로 돌려받습니다.
-      </p>
+      <p className="tiny-note">수주국만 지불 · 탈락국 환불</p>
       {!done ? (
         <button type="button" className="btn btn-ghost btn-block" onClick={() => setShown(total)}>
           모두 보기 ⏭

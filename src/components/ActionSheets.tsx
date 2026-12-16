@@ -123,7 +123,7 @@ function demandLine(game: GameState, p: Player): string {
   const d = tradeDemand(game, p);
   const want = d.wants.length ? d.wants.map((k) => RESOURCE_LABEL[k].name).join('·') : '급한 자원 없음';
   const sell = d.sells.length ? d.sells.map((k) => RESOURCE_LABEL[k].name).join('·') : '여유 없음';
-  return `상대가 원함 ${want} · 내놓을 수 있음 ${sell}`;
+  return `원함 ${want} · 내놓음 ${sell}`;
 }
 
 
@@ -158,7 +158,7 @@ function NegoBlock({
       <div className="nego-need">
         {ORDER.map((k) => (
           <span key={k} className={`nn is-${need[k]}`}>
-            <ResourceIcon k={k} size={12} /> {NEED_LABEL[need[k]]}
+            <ResourceIcon k={k} size={15} /> {NEED_LABEL[need[k]]}
           </span>
         ))}
       </div>
@@ -168,14 +168,14 @@ function NegoBlock({
           <>
             부족{' '}
             {after.short.map((k) => (
-              <ResourceIcon key={k} k={k} size={11} />
+              <ResourceIcon key={k} k={k} size={14} />
             ))}
           </>
         )}
         {' · '}이번 라운드{' '}
         {ORDER.filter((k) => after.need[k] > 0).map((k) => (
           <span key={k} className="nu-item">
-            <ResourceIcon k={k} size={11} />
+            <ResourceIcon k={k} size={14} />
             {after.need[k]}
           </span>
         ))}
@@ -292,7 +292,7 @@ export function TradeSheet({
       <div className="sheet-head">
         <div>
           <h3>무역 · 국제시장</h3>
-          <p>제안 1턴 · 응답 무료 · 역제안 1회. 시장도 1턴.</p>
+          <p>제안 1턴 · 응답 무료 · 역제안 1회</p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
@@ -312,7 +312,7 @@ export function TradeSheet({
         <>
           {recs.length > 0 && (
             <div className="rec-list">
-              <div className="inbox-head">이런 거래가 어때요?</div>
+              <div className="inbox-head">추천 거래</div>
               {recs.map((r) => {
                 const o = playerOf(game, r.targetId);
                 return (
@@ -327,11 +327,11 @@ export function TradeSheet({
                     </span>
                     <span className="rec-main">
                       <b>
-                        <ResText r={r.give} size={11} /> ↔ <ResText r={r.want} size={11} />
+                        <ResText r={r.give} size={14} /> ↔ <ResText r={r.want} size={14} />
                       </b>
                       <em>{r.reason}</em>
                     </span>
-                    <span className="rec-go">{simple?.targetId === r.targetId ? '선택됨' : '조건 채우기'}</span>
+                    <span className="rec-go">{simple?.targetId === r.targetId ? '선택됨' : '선택'}</span>
                   </button>
                 );
               })}
@@ -354,7 +354,7 @@ export function TradeSheet({
                     <span className="sd-tag">신규 교역 별 소진</span>
                   ) : (
                     <span className="sd-star">
-                      <ResourceIcon k="star" size={11} />+2 최초 교역
+                      <ResourceIcon k="star" size={14} />+2 최초 교역
                     </span>
                   )}
                 </div>
@@ -365,7 +365,7 @@ export function TradeSheet({
                       {ORDER.filter((k) => (simple.give[k] ?? 0) > 0 || (simple.want[k] ?? 0) > 0).map((k) =>
                         (simple.give[k] ?? 0) > 0 ? (
                           <div key={k} className="sd-step">
-                            <ResourceIcon k={k} size={13} />
+                            <ResourceIcon k={k} size={16} />
                             <button
                               type="button"
                               aria-label={`${RESOURCE_LABEL[k].name} 주는 수량 줄이기`}
@@ -395,7 +395,7 @@ export function TradeSheet({
                       {ORDER.filter((k) => (simple.give[k] ?? 0) > 0 || (simple.want[k] ?? 0) > 0).map((k) =>
                         (simple.want[k] ?? 0) > 0 ? (
                           <div key={k} className="sd-step">
-                            <ResourceIcon k={k} size={13} />
+                            <ResourceIcon k={k} size={16} />
                             <button
                               type="button"
                               aria-label={`${RESOURCE_LABEL[k].name} 받는 수량 줄이기`}
@@ -422,7 +422,7 @@ export function TradeSheet({
                 <div className="sd-deltas">
                   {sdDeltas.map((d) => (
                     <span key={d.k} className={`sd-delta ${d.diff > 0 ? 'up' : d.diff < 0 ? 'down' : ''}`}>
-                      <ResourceIcon k={d.k} size={12} /> {d.before} → {d.after}
+                      <ResourceIcon k={d.k} size={15} /> {d.before} → {d.after}
                       <i>
                         ({d.diff > 0 ? '+' : ''}
                         {d.diff})
@@ -430,9 +430,7 @@ export function TradeSheet({
                     </span>
                   ))}
                 </div>
-                <p className="sd-note">
-                  거래 후 내 자원입니다. 제안은 성공 여부와 무관하게 1턴을 씁니다.
-                </p>
+                <p className="sd-note">거래 후 내 자원 · 제안은 턴 1회</p>
               </div>
 
               <p className="hint-line">{tradeHint(game, me, simple.give, simple.want)}</p>
@@ -441,10 +439,10 @@ export function TradeSheet({
                   직접 조절
                 </button>
                 <button type="button" className="btn btn-primary" disabled={!myTurn} onClick={submitSimple}>
-                  무역 제안 (턴 소모)
+                  무역 제안 · 1턴
                 </button>
               </div>
-              {!myTurn && <p className="tiny-note">제안은 내 차례에만. 받은 협상은 즉시 응답(턴 무료).</p>}
+              {!myTurn && <p className="tiny-note">내 차례에만 제안 · 응답 무료</p>}
             </>
           ) : (
             <>
@@ -454,7 +452,7 @@ export function TradeSheet({
                 </button>
               )}
               <div className="field">
-                <label>상대 국가 · 원하는 자원 / 내놓을 수 있는 자원</label>
+                <label>상대</label>
             <div className="rival-row">
               {others.map((o) => {
                 const rel = relationship(game, me.id, o.id);
@@ -480,7 +478,7 @@ export function TradeSheet({
                 );
               })}
             </div>
-            {target && <p className="tiny-note">상대 방향 — {demandLine(game, target)}</p>}
+            {target && <p className="tiny-note">{demandLine(game, target)}</p>}
           </div>
 
           {target && (
@@ -492,7 +490,7 @@ export function TradeSheet({
                     보유{' '}
                     {ORDER.map((k) => (
                       <span key={k} className="hk-item">
-                        <ResourceIcon k={k} size={10} />
+                        <ResourceIcon k={k} size={13} />
                         {me.res[k]}
                       </span>
                     ))}
@@ -501,7 +499,7 @@ export function TradeSheet({
                 {ORDER.map((k) => (
                   <div key={k} className="tb-row">
                     <span className="tb-res">
-                      <ResourceIcon k={k} size={14} /> {RESOURCE_LABEL[k].name}
+                      <ResourceIcon k={k} size={17} /> {RESOURCE_LABEL[k].name}
                     </span>
                     <Stepper
                       label={`${RESOURCE_LABEL[k].name} 주기`}
@@ -519,7 +517,7 @@ export function TradeSheet({
                     상대{' '}
                     {ORDER.map((k) => (
                       <span key={k} className="hk-item">
-                        <ResourceIcon k={k} size={10} />
+                        <ResourceIcon k={k} size={13} />
                         {target.res[k]}
                       </span>
                     ))}
@@ -528,7 +526,7 @@ export function TradeSheet({
                 {ORDER.map((k) => (
                   <div key={k} className="tb-row">
                     <span className="tb-res">
-                      <ResourceIcon k={k} size={14} /> {RESOURCE_LABEL[k].name}
+                      <ResourceIcon k={k} size={17} /> {RESOURCE_LABEL[k].name}
                     </span>
                     <Stepper
                       label={`${RESOURCE_LABEL[k].name} 받기`}
@@ -552,10 +550,10 @@ export function TradeSheet({
               disabled={!myTurn || !sum(give) || !sum(want)}
               onClick={submitDeal}
             >
-              무역 제안 (턴 소모)
+              무역 제안 · 1턴
             </button>
           </div>
-              {!myTurn && <p className="tiny-note">제안은 내 차례에만 할 수 있습니다. 받은 협상은 즉시 창에서 응답합니다(턴 무료).</p>}
+              {!myTurn && <p className="tiny-note">내 차례에만 제안 · 응답 무료</p>}
             </>
           )}
         </>
@@ -572,16 +570,16 @@ export function TradeSheet({
           <p className="tiny-note" style={{ marginBottom: 8 }}>
             {marketMode === 'buy' ? (
               <>
-                고정가 매수 · 한도 <ResourceIcon k="food" size={11} />
-                {RULES.market.limit.food} <ResourceIcon k="energy" size={11} />
-                {RULES.market.limit.energy} <ResourceIcon k="tech" size={11} />
+                고정가 매수 · 한도 <ResourceIcon k="food" size={14} />
+                {RULES.market.limit.food} <ResourceIcon k="energy" size={14} />
+                {RULES.market.limit.energy} <ResourceIcon k="tech" size={14} />
                 {RULES.market.limit.tech} · 1턴
               </>
             ) : (
               <>
-                고정가 매도 · 한도 <ResourceIcon k="food" size={11} />
-                {RULES.market.sellLimit.food} <ResourceIcon k="energy" size={11} />
-                {RULES.market.sellLimit.energy} <ResourceIcon k="tech" size={11} />
+                고정가 매도 · 한도 <ResourceIcon k="food" size={14} />
+                {RULES.market.sellLimit.food} <ResourceIcon k="energy" size={14} />
+                {RULES.market.sellLimit.energy} <ResourceIcon k="tech" size={14} />
                 {RULES.market.sellLimit.tech} · 1턴
               </>
             )}
@@ -592,11 +590,11 @@ export function TradeSheet({
               <span>
                 {marketMode === 'buy' ? (
                   <>
-                    사기 <em>−<ResourceIcon k="money" size={11} /></em>
+                    사기 <em>−<ResourceIcon k="money" size={14} /></em>
                   </>
                 ) : (
                   <>
-                    팔기 <em>+<ResourceIcon k="money" size={11} /></em>
+                    팔기 <em>+<ResourceIcon k="money" size={14} /></em>
                   </>
                 )}
               </span>
@@ -607,7 +605,7 @@ export function TradeSheet({
                 <div key={k} className="mg-row">
                   <div className="mg-name">
                     <b>
-                      <ResourceIcon k={k} size={14} /> {RESOURCE_LABEL[k].name}
+                      <ResourceIcon k={k} size={17} /> {RESOURCE_LABEL[k].name}
                     </b>
                     <span>
                       보유 {me.res[k]}
@@ -620,11 +618,11 @@ export function TradeSheet({
                     <span className="mg-cap">
                       {marketMode === 'buy' ? (
                         <>
-                          사기 <em>−<ResourceIcon k="money" size={11} />{marketBuyPrice(game, me, k)}</em>
+                          사기 <em>−<ResourceIcon k="money" size={14} />{marketBuyPrice(game, me, k)}</em>
                         </>
                       ) : (
                         <>
-                          팔기 <em>+<ResourceIcon k="money" size={11} />{marketSellPrice(game, me, k)}</em>
+                          팔기 <em>+<ResourceIcon k="money" size={14} />{marketSellPrice(game, me, k)}</em>
                         </>
                       )}
                     </span>
@@ -651,15 +649,15 @@ export function TradeSheet({
           <div className="market-total">
             {marketMode === 'buy' ? (
               <>
-                <span>매수 <ResourceIcon k="money" size={12} />{buyCost}</span>
+                <span>매수 <ResourceIcon k="money" size={15} />{buyCost}</span>
                 <b className={me.res.money - buyCost < 0 ? 'bad' : ''}>
-                  결과 <ResourceIcon k="money" size={12} />{me.res.money - buyCost}
+                  결과 <ResourceIcon k="money" size={15} />{me.res.money - buyCost}
                 </b>
               </>
             ) : (
               <>
-                <span>매도 +<ResourceIcon k="money" size={12} />{sellIncome}</span>
-                <b>결과 <ResourceIcon k="money" size={12} />{me.res.money + sellIncome}</b>
+                <span>매도 +<ResourceIcon k="money" size={15} />{sellIncome}</span>
+                <b>결과 <ResourceIcon k="money" size={15} />{me.res.money + sellIncome}</b>
               </>
             )}
           </div>
@@ -698,7 +696,7 @@ export function TradeSheet({
                 setSells(zero());
               }}
             >
-              {marketMode === 'buy' ? `사기${sum(buys) ? ` ${sum(buys)}개` : ''} (턴 소모)` : `팔기${sum(sells) ? ` ${sum(sells)}개` : ''} (턴 소모)`}
+              {marketMode === 'buy' ? `사기${sum(buys) ? ` ${sum(buys)}개` : ''} · 1턴` : `팔기${sum(sells) ? ` ${sum(sells)}개` : ''} · 1턴`}
             </button>
           </div>
         </>
@@ -714,15 +712,17 @@ function aidBundleFor(k: ResourceKey): Resources {
   return { ...zero(), [k]: Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k)))) };
 }
 
-export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
+export function AidSheet({ game, me, myTurn, onAction, onClose, initialTarget }: BaseProps & { initialTarget?: string | null }) {
   const others = otherPlayers(game, me.id);
   /** v7.3 — 원조는 동맹국끼리만. 동맹이 없으면 시트 안에서 외교로 안내한다 */
   const allies = others.filter((o) => isAllied(game, me.id, o.id));
   const [mode, setMode] = useState<'offer' | 'request'>('offer');
-  // 기본 상대는 '지금 바로 원조할 수 있는 동맹국' — 쿨타임 중인 나라가 먼저 잡히지 않게
-  const [targetId, setTargetId] = useState(
-    () => (allies.find((o) => aidPairAllowed(game, me, o)) ?? allies[0] ?? others[0])?.id ?? '',
-  );
+  // 기본 상대는 '지금 바로 원조할 수 있는 동맹국' — 지도에서 누른 상대가 있으면 그 나라부터
+  const [targetId, setTargetId] = useState(() => {
+    const pre = initialTarget ? others.find((o) => o.id === initialTarget) : null;
+    if (pre && isAllied(game, me.id, pre.id)) return pre.id;
+    return (allies.find((o) => aidPairAllowed(game, me, o)) ?? allies[0] ?? others[0])?.id ?? '';
+  });
   const demands = tradeDemand(game, me);
   const offerKey: ResourceKey =
     ORDER.filter((k) => k !== 'food').sort((a, b) => me.res[b] - me.res[a])[0] ?? 'money';
@@ -756,30 +756,30 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   };
 
   const blockedReason = !myTurn
-    ? '내 차례에만 원조할 수 있습니다.'
+    ? '내 차례에만 원조'
     : allies.length === 0
-      ? '원조는 동맹국끼리만 주고받을 수 있습니다 — 외교에서 먼저 동맹을 맺으세요.'
+      ? '동맹국만 원조 가능'
       : pairReason
         ? pairReason
-          : mode === 'offer' && giveLeft <= 0
-          ? `원조 제공은 게임당 ${RULES.aid.maxGive}회까지입니다.`
+        : mode === 'offer' && giveLeft <= 0
+          ? `제공 한도(${RULES.aid.maxGive}회) 소진`
           : mode === 'request' && takeLeft <= 0
-            ? `원조 요청 성공은 게임당 ${RULES.aid.maxTake}회까지입니다.`
+            ? `요청 한도(${RULES.aid.maxTake}회) 소진`
             : mode === 'request' && partnerMaxed
-              ? `${country(target!.country).short}이(가) 이미 원조 제공 한도를 다 썼습니다.`
+              ? '상대 제공 한도 소진'
               : !eligible
-                ? `환산 가치 ${RULES.aid.minValue} 이상이어야 합니다 (지금 가치 ${worth}).`
+                ? `가치 ${RULES.aid.minValue} 이상 필요 (지금 ${worth})`
                 : ORDER.some((k) => bundle[k] > capFor(k))
-                  ? '보유한 것보다 많이 담았습니다.'
+                  ? '보유보다 많음'
                   : '';
 
   return (
     <Modal onClose={onClose} title="원조" center={false}>
       <div className="sheet-head">
         <div>
-          <h3>원조 — 주고받는 별</h3>
+          <h3>원조</h3>
           <p>
-            <b>동맹국끼리만</b> · 주는 쪽 <b><ResourceIcon k="star" size={11} />+{RULES.aid.star}</b> · 제안 1턴, 응답 무료.
+            동맹끼리 · 주는 쪽 <b><ResourceIcon k="star" size={16} />+{RULES.aid.star}</b> · 1턴
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -799,15 +799,11 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       <div className="aid-counts">
         <span className={giveLeft <= 0 ? 'is-off' : ''}>제공 {me.aidGiven}/{RULES.aid.maxGive}</span>
         <span className={takeLeft <= 0 ? 'is-off' : ''}>요청 {me.aidTaken}/{RULES.aid.maxTake}</span>
-        <span>
-          동맹국만 · 같은 나라 {RULES.aid.cooldownRounds}라운드 뒤
-        </span>
+        <span>같은 나라 {RULES.aid.cooldownRounds}R 뒤</span>
       </div>
 
       {allies.length === 0 && (
-        <p className="aid-need-ally">
-          지금은 <b>동맹국이 없습니다.</b> 원조는 동맹국끼리만 — <b>외교</b>에서 먼저 동맹을 맺으세요.
-        </p>
+        <p className="aid-need-ally">동맹국 없음 — <b>외교</b>에서 먼저 동맹</p>
       )}
 
       <div className="field">
@@ -874,7 +870,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             onClick={() => pickOne(k)}
             aria-label={`${RESOURCE_LABEL[k].name} 원조 추천 수량`}
           >
-            <ResourceIcon k={k} size={13} />{' '}
+            <ResourceIcon k={k} size={16} />{' '}
             {Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k))))}
           </button>
         ))}
@@ -889,7 +885,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
               {mode === 'offer' ? '내 보유' : `${target ? country(target.country).short : '상대'} 보유`}{' '}
               {ORDER.map((k) => (
                 <span key={k} className="hk-item">
-                  <ResourceIcon k={k} size={10} />
+                  <ResourceIcon k={k} size={13} />
                   {mode === 'offer' ? me.res[k] : target?.res[k] ?? 0}
                 </span>
               ))}
@@ -898,7 +894,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
           {ORDER.map((k) => (
             <div key={k} className="tb-row">
               <span className="tb-res">
-                <ResourceIcon k={k} size={14} /> {RESOURCE_LABEL[k].name}
+                <ResourceIcon k={k} size={17} /> {RESOURCE_LABEL[k].name}
               </span>
               <Stepper
                 label={`${RESOURCE_LABEL[k].name} 원조 수량`}
@@ -916,7 +912,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
           <div>
             <span>원조 자원</span>
             <b>
-              <ResText r={bundle} size={11} />
+              <ResText r={bundle} size={14} />
             </b>
           </div>
           <div>
@@ -929,16 +925,15 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             <span>별</span>
             <b className="gold">
               {country(giver.country).short}{' '}
-              <ResourceIcon k="star" size={11} />+{RULES.aid.star}
+              <ResourceIcon k="star" size={14} />+{RULES.aid.star}
             </b>
           </div>
         </div>
       </div>
 
       <p className="tiny-note">
-        {qty}개 · 가치 {worth} — <b>환산 가치 {RULES.aid.minValue} 이상</b>이면 됩니다(
-        <ResourceIcon k="food" size={11} />4 · <ResourceIcon k="energy" size={11} />3 ·{' '}
-        <ResourceIcon k="tech" size={11} />3 · <ResourceIcon k="money" size={11} />7). 여러 자원을 섞어도 됩니다.
+        {qty}개 · 가치 {worth} · {RULES.aid.minValue} 이상 (<ResourceIcon k="food" size={16} />4{' '}
+        <ResourceIcon k="energy" size={16} />3 <ResourceIcon k="tech" size={16} />3 <ResourceIcon k="money" size={16} />7)
       </p>
       {target && <PersonaLine game={game} me={me} targetId={target.id} kind="aid" phase="offer" />}
       <AfterPreview
@@ -963,7 +958,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             else onAction({ type: 'aidRequest', target: target.id, want: bundle });
           }}
         >
-          {mode === 'offer' ? '원조 제안' : '원조 요청'} (턴 소모)
+          {mode === 'offer' ? '원조 제안' : '원조 요청'} · 1턴
         </button>
       </div>
     </Modal>
@@ -1019,15 +1014,15 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       <p>
         {maxed ? (
           <>
-            이미 최고 단계입니다. 발전 별 합계는 최대 <b><ResourceIcon k="star" size={12} />{RULES.dev.maxStars}</b>(Lv.5 +{devStarReward(5)}).
+            최고 단계 · 별 최대 <b><ResourceIcon k="star" size={17} />{RULES.dev.maxStars}</b>
           </>
         ) : atBranch ? (
           <>
-            이번 발전은 <b>Lv.3</b> — 별과 함께 <b>전략 분기</b>를 고릅니다. <b>1턴</b>을 씁니다.
+            <b>Lv.3</b> · <b>전략 분기</b> 선택 · 1턴
           </>
         ) : (
           <>
-            즉시 <b><ResourceIcon k="star" size={12} />+{devStarReward(me.dev + 1)}</b> · 다음 라운드부터 특화 +{qty} · 턴 <b>1회</b>.
+            즉시 <b><ResourceIcon k="star" size={17} />+{devStarReward(me.dev + 1)}</b> · 다음 라운드 특화 +{qty}
           </>
         )}
       </p>
@@ -1043,9 +1038,9 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             <div className="dev-cost">
               <span>비용</span>
               <b>
-                <ResourceIcon k="money" size={13} />
-                {cost.money} <ResourceIcon k="energy" size={13} />
-                {cost.energy} <ResourceIcon k="tech" size={13} />
+                <ResourceIcon k="money" size={16} />
+                {cost.money} <ResourceIcon k="energy" size={16} />
+                {cost.energy} <ResourceIcon k="tech" size={16} />
                 {cost.tech}
               </b>
               <em className={canPay ? 'ok' : 'bad'}>{canPay ? '지불 가능' : '자원 부족'}</em>
@@ -1054,16 +1049,16 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
               <div className="dev-reward">
                 <span>보상</span>
                 <b>
-                  <ResourceIcon k="star" size={12} /> +{starGain}
+                  <ResourceIcon k="star" size={15} /> +{starGain}
                 </b>
                 <span>
-                  다음 라운드부터 <ResourceIcon k={specialty} size={11} /> 생산 +{qty}
+                  다음 라운드 <ResourceIcon k={specialty} size={16} />+{qty}
                 </span>
               </div>
             )}
             {atBranch && (
               <div className="branch-pick" role="radiogroup" aria-label="Lv.3 전략 분기 선택">
-                <p className="branch-lead">Lv.3 전략 분기 — 한 번만 고를 수 있습니다</p>
+                <p className="branch-lead">Lv.3 전략 분기 · 1회 선택</p>
                 <button
                   type="button"
                   role="radio"
@@ -1079,9 +1074,9 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                   </span>
                   <b>경제 성장형</b>
                   <em>
-                    +{devStarReward(3)} · 다음 라운드부터 <ResourceIcon k={specialty} size={11} /> 생산 +{qty}
+                    +{devStarReward(3)} · 다음 라운드 <ResourceIcon k={specialty} size={16} />+{qty}
                   </em>
-                  <i>{Math.max(0, RULES.maxRounds - game.round + 1)}라운드 남음 — 길게 볼수록 유리</i>
+                  <i>{Math.max(0, RULES.maxRounds - game.round + 1)}라운드 남음</i>
                 </button>
                 <button
                   type="button"
@@ -1098,7 +1093,7 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                   </span>
                   <b>국제 영향력형</b>
                   <em>+{devStarReward(3) + 1} · 생산 증가 없음</em>
-                  <i>막판·추격일 때 — 즉시 별 1개</i>
+                  <i>즉시 ⭐+1</i>
                 </button>
               </div>
             )}
@@ -1107,22 +1102,20 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
                 {atBranch && <p className="branch-lead">남아공 고유 능력 — 늘릴 자원을 함께 고르세요</p>}
                 <div className="seg">
                   <button type="button" className={pick === 'energy' ? 'on' : ''} onClick={() => setPick('energy')}>
-                    <ResourceIcon k="energy" size={12} /> 에너지 +1
+                    <ResourceIcon k="energy" size={15} /> 에너지 +1
                   </button>
                   <button type="button" className={pick === 'tech' ? 'on' : ''} onClick={() => setPick('tech')}>
-                    <ResourceIcon k="tech" size={12} /> 기술 +1
+                    <ResourceIcon k="tech" size={15} /> 기술 +1
                   </button>
                 </div>
               </>
             )}
             {!atBranch && (
-              <p className="tiny-note">
-                {def.ability} — {def.abilityDetail}
-              </p>
+              <p className="tiny-note">{def.ability}</p>
             )}
           </>
         )}
-        {maxed && <p className="hint-line">이미 최고 단계입니다. 이제 무역·입찰·동맹으로 별을 쌓으세요.</p>}
+        {maxed && <p className="hint-line">최고 단계 · 무역·계약·동맹으로 별을</p>}
       </div>
       {!maxed && (
         <AfterPreview
@@ -1149,7 +1142,7 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             })
           }
         >
-          {atBranch ? `${branch === 'growth' ? '경제 성장형' : '국제 영향력형'}으로 발전 (턴 소모)` : '발전하기 (턴 소모)'}
+          {atBranch ? `${branch === 'growth' ? '경제 성장형' : '국제 영향력형'} · 1턴` : '발전 · 1턴'}
         </button>
       </div>
     </Modal>
@@ -1185,13 +1178,13 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         <div>
           <span>요구 자원</span>
           <b>
-            <ResourceIcon k={c.resource} size={13} /> {RESOURCE_LABEL[c.resource].name} · 최소 {c.minBid}개
+            <ResourceIcon k={c.resource} size={16} /> {RESOURCE_LABEL[c.resource].name} · 최소 {c.minBid}개
           </b>
         </div>
         <div>
           <span>수주 보상</span>
           <b className="gold">
-            <ResourceIcon k="star" size={12} /> +{c.reward}
+            <ResourceIcon k="star" size={15} /> +{c.reward}
           </b>
         </div>
         <div>
@@ -1201,18 +1194,8 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       </div>
 
       <div className="bid-tiebreak">
-        <b>수주 우선순위 — 3단계</b>
-        <ol>
-          <li>
-            <span>1</span> 제출 <b>수량</b>이 많은 나라
-          </li>
-          <li>
-            <span>2</span> 수량이 같으면 <b>현재 별이 적은 나라</b> 우선
-          </li>
-          <li>
-            <span>3</span> 그것도 같으면 <b>이번 라운드 턴 순서</b>가 빠른 나라
-          </li>
-        </ol>
+        <b>동률 순위</b>
+        <span>수량 → 별 적은 나라 → 턴 순서</span>
       </div>
 
       <div className="bid-list">
@@ -1245,15 +1228,12 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
               onChange={(v) => setQty(Math.max(c.minBid, v))}
             />
             <span className="bb-stock">
-              보유 <ResourceIcon k={c.resource} size={12} />
+              보유 <ResourceIcon k={c.resource} size={15} />
               {stock}
             </span>
           </div>
           <AfterPreview game={game} me={me} delta={{ [c.resource]: -qty } as Partial<Resources>} label="입찰" />
-          <p className="tiny-note">
-            <b>1회 한정</b> — 증액·취소 불가. 라운드 끝에 동시 공개, 최다 제출국만 수주하고 나머지는 돌려받습니다. 입찰 자원은
-            배신 탈취에서 보호됩니다.
-          </p>
+          <p className="tiny-note">1회 한정 · 증액·취소 불가 · 라운드 끝 공개 · 낙찰 외 환불 · 탈취 보호</p>
           <div className="sheet-cta">
             <button type="button" className="btn btn-ghost" onClick={onClose}>
               닫기
@@ -1273,7 +1253,7 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       {open && submitted && (
         <>
           <p className="hint-line">
-            🔒 <ResourceIcon k={c.resource} size={12} /> {myBid}개 제출 — R{game.round}이 끝날 때 함께 공개됩니다.
+            🔒 <ResourceIcon k={c.resource} size={17} /> {myBid}개 제출 · R{game.round} 공개
           </p>
           <button type="button" className="btn btn-ghost btn-block" onClick={onClose}>
             닫기
@@ -1283,14 +1263,10 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
 
       {!open && (
         <>
-          <p className="hint-line">
-            {next
-              ? `다음 특별 계약은 R${next}. 지금은 예고만 보이고, 입찰 메뉴는 그 라운드에만 열립니다.`
-              : '모든 특별 계약이 끝났습니다.'}
-          </p>
+          <p className="hint-line">{next ? `다음 계약 R${next}` : '모든 계약 종료'}</p>
           <p className="tiny-note">
-            <CountryFlag id={def.id} /> {def.short}의 특화는 <ResourceIcon k={def.specialty} size={12} />{' '}
-            {RESOURCE_LABEL[def.specialty].name} — 입찰 전에 모아 두면 유리합니다.
+            <CountryFlag id={def.id} /> {def.short} 특화 <ResourceIcon k={def.specialty} size={17} />{' '}
+            {RESOURCE_LABEL[def.specialty].name}
           </p>
           <button type="button" className="btn btn-ghost btn-block" onClick={onClose}>
             닫기
@@ -1314,10 +1290,10 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
     <Modal onClose={onClose} title="외교" center={false}>
       <div className="sheet-head">
         <div>
-          <h3>외교 — 동맹 · 배신</h3>
+          <h3>외교 · 동맹</h3>
           <p>
-            동맹 최대 {RULES.alliance.max}개국 · 배신 전까지 영구 · 매 라운드 서로 특화 +{RULES.alliance.productionBonus}(자금{' '}
-            +{RULES.alliance.moneyBonus}), 첫 동맹 양국 <b><ResourceIcon k="star" size={11} />+{RULES.alliance.firstStar}</b>.
+            최대 {RULES.alliance.max}국 · 매 라운드 특화 +{RULES.alliance.productionBonus}(자금 +{RULES.alliance.moneyBonus}) · 첫 동맹{' '}
+            <b><ResourceIcon k="star" size={16} />+{RULES.alliance.firstStar}</b>
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -1334,8 +1310,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               {country(betrayer.country).short}에게 배신당했습니다
             </b>
             <span>
-              보복하면 이번 차례(<b>1턴</b>)를 써서 다음 라운드 배신국 특화 생산 −{RULES.retaliation.prodPenalty},{' '}
-              {RULES.alliance.noAllyRounds}라운드 <b>전 세계 동맹 금지</b>. 턴을 아끼는 것도 선택입니다.
+              보복 1턴 · 배신국 특화 −{RULES.retaliation.prodPenalty} · {RULES.alliance.noAllyRounds}라운드 동맹 금지
             </span>
             {myTurn ? (
               <div className="row">
@@ -1387,11 +1362,11 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
                 <em>동맹 R{me.allySince?.[a.id] ?? game.round}</em>
               </div>
               <p>
-                상대 특화 <ResourceIcon k={sp} size={12} /> 체결 즉시 +{sign} · 매 라운드 +{bonus}. 무역도 우대됩니다.
+                특화 <ResourceIcon k={sp} size={17} /> 즉시 +{sign} · 매 라운드 +{bonus}
               </p>
               <p className="tiny-note">
-                상대 보유 <ResourceIcon k={sp} size={11} />
-                {a.res[sp]} · 배신하면 최대 {betrayCapFor(sp)}개 탈취
+                보유 <ResourceIcon k={sp} size={16} />
+                {a.res[sp]} · 탈취 최대 {betrayCapFor(sp)}
               </p>
               {confirm === null && (
                 <div className="row" style={{ marginTop: 8 }}>
@@ -1411,25 +1386,24 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               )}
               {confirm?.kind === 'betray' && confirm.id === a.id && (
                 <div className="betray-box">
-                  <b>🗡️ {country(a.country).short}을(를) 배신하면?</b>
+                  <b>🗡️ {country(a.country).short} 배신?</b>
                   <span>
-                    상대 특화 <ResourceIcon k={sp} size={11} /> 최대 {betrayCapFor(sp)}개 탈취(입찰분 보호), 동맹 소멸,{' '}
-                    {RULES.alliance.noAllyRounds}라운드 재동맹 금지. 피해국은 1턴을 써서 <b>보복</b>할 수 있습니다(특화 생산 −
-                    {RULES.retaliation.prodPenalty}·{RULES.alliance.noAllyRounds}라운드 전 세계 동맹 금지).
+                    특화 <ResourceIcon k={sp} size={16} /> 최대 {betrayCapFor(sp)} 탈취 · 동맹 소멸 ·{' '}
+                    {RULES.alliance.noAllyRounds}R 재동맹 금지
                     {me.betrayCount === 0
-                      ? ' 첫 배신은 감점 없음.'
-                      : ` 이번이 ${me.betrayCount + 1}번째 — ⭐−${Math.abs(RULES.betray.penalty)}.`}
+                      ? ' · 첫 배신 감점 없음'
+                      : ` · ${me.betrayCount + 1}번째 ⭐−${Math.abs(RULES.betray.penalty)}`}
                   </span>
                   <span className="tiny-note">
-                    지금 배신하면 <ResourceIcon k={sp} size={11} />
-                    {Math.min(betrayCapFor(sp), a.res[sp])}개를 가져갑니다.
+                    지금 <ResourceIcon k={sp} size={16} />
+                    {Math.min(betrayCapFor(sp), a.res[sp])}개 탈취
                   </span>
                   <div className="row">
                     <button type="button" className="btn btn-quiet" onClick={() => setConfirm(null)}>
                       취소
                     </button>
                     <button type="button" className="btn btn-danger" disabled={!myTurn} onClick={() => onAction({ type: 'betray', target: a.id })}>
-                      배신 단행 (턴 소모)
+                      배신 · 1턴
                     </button>
                   </div>
                 </div>
@@ -1475,8 +1449,8 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
               <span className="tc-main">
                 <b>{country(o.country).name}</b>
                 <em>
-                  {REL_ICON[rel]} <ResourceIcon k="star" size={10} />
-                  {o.stars} · 특화 <ResourceIcon k={sp} size={11} /> +{bonus}
+                  {REL_ICON[rel]} <ResourceIcon k="star" size={13} />
+                  {o.stars} · 특화 <ResourceIcon k={sp} size={14} /> +{bonus}
                   {slot > 0 ? ` (즉시 +${sign})` : ''}
                   {mine ? ' · 동맹 중' : ''}
                   {taken && !mine ? ' · 자리 없음' : ''}
@@ -1484,7 +1458,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
                   {blocked >= game.round ? ` · R${blocked + 1}부터` : ''}
                 </em>
                 <span className="tc-why">
-                  <ResourceIcon k={sp} size={10} /> {slot === 0 ? `매 라운드 +${bonus}` : `매 라운드 +${bonus} · 즉시 +${sign}`} ·{' '}
+                  <ResourceIcon k={sp} size={13} /> {slot === 0 ? `매 라운드 +${bonus}` : `매 라운드 +${bonus} · 즉시 +${sign}`} ·{' '}
                   {allyNeedReason(me, sp)}
                 </span>
               </span>
@@ -1500,10 +1474,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
           );
         })}
       </div>
-      <p className="tiny-note">
-        동맹 제안은 1턴 소모, 거절돼도 돌려받지 못합니다. AI는 이미 동맹 2개로 엮인 삼각 구도를 피하고, 고립된 나라·약자와
-        손을 잡습니다.
-      </p>
+      <p className="tiny-note">동맹 제안 1턴 · 거절돼도 턴 소모</p>
     </Modal>
   );
 }
@@ -1569,9 +1540,9 @@ export function DealSheet({
             <>
               <p>
                 {deal.aidKind === 'offer'
-                  ? `${country(from.country).short}이(가) 내게 원조를 제안합니다. 받으면 상대가 ⭐+${RULES.aid.star}을 받습니다.`
-                  : `${country(from.country).short}이(가) 내게 원조를 요청합니다. 수락하면 내가 ⭐+${RULES.aid.star}을 받습니다.`}{' '}
-                응답은 <b>턴을 쓰지 않습니다</b>.
+                  ? `받으면 ${country(from.country).short} ⭐+${RULES.aid.star}`
+                  : `수락하면 내 ⭐+${RULES.aid.star}`}{' '}
+                · 응답 무료
               </p>
               <div className="deal-terms">
                 <div>
@@ -1588,17 +1559,11 @@ export function DealSheet({
                   </b>
                 </div>
               </div>
-              <p className="tiny-note">
-                같은 나라와는 마지막 원조에서 {RULES.aid.cooldownRounds}라운드가 지나야 다시 주고받을 수 있습니다. 수락하면 즉시 자원이 옮겨지고
-                응답 뒤 제안국의 턴이 넘어갑니다.
-              </p>
+              <p className="tiny-note">{RULES.aid.cooldownRounds}라운드 쿨타임 · 수락 즉시 반영</p>
             </>
           ) : isTrade ? (
             <>
-              <p>
-                {deal.chain > 0 ? '내 제안에 대한 역제안입니다. ' : from.isAI ? 'AI가 먼저 무역을 걸어왔습니다. ' : '상대 나라가 무역을 제안했습니다. '}
-                응답은 <b>턴을 쓰지 않고</b>, 응답을 마치면 제안국의 턴이 넘어갑니다.
-              </p>
+              <p>{deal.chain > 0 ? '역제안 · ' : ''}응답 무료 · 응답 후 제안국 턴</p>
               <div className="deal-terms">
                 <div>
                   <span>
@@ -1619,20 +1584,19 @@ export function DealSheet({
               </div>
               {deal.note && <p className="hint-line">💬 {deal.note}</p>}
               <p className="tiny-note">
-                수락하면 즉시 자원이 교환되고{me.partners.includes(from.id) || from.partners.includes(me.id) ? '' : ' 신규 교역이면 양국 ⭐+2,'}{' '}
-                바로 다음 턴으로 넘어갑니다.
+                수락 즉시 교환{me.partners.includes(from.id) || from.partners.includes(me.id) ? '' : ' · 신규 교역 ⭐+2'}
               </p>
             </>
           ) : (
             <>
-              <p>{from.isAI ? 'AI가' : '상대 나라가'} 영구 동맹을 제안합니다. 응답은 <b>턴을 쓰지 않습니다</b>.</p>
+              <p>영구 동맹 제안 · 응답 무료</p>
               <div className="deal-terms">
                 <div>
                   <span>체결 즉시</span>
                   <b>
-                    <ResourceIcon k={country(from.country).specialty} size={12} /> +
+                    <ResourceIcon k={country(from.country).specialty} size={15} /> +
                     {allianceSignBonus(country(from.country).specialty, me.allyIds.length)} ↔{' '}
-                    <ResourceIcon k={country(me.country).specialty} size={12} /> +
+                    <ResourceIcon k={country(me.country).specialty} size={15} /> +
                     {allianceSignBonus(country(me.country).specialty, from.allyIds.length)}
                   </b>
                 </div>
@@ -1644,17 +1608,17 @@ export function DealSheet({
                       '이미 받음'
                     ) : (
                       <>
-                        <ResourceIcon k="star" size={12} /> +{RULES.alliance.firstStar}
+                        <ResourceIcon k="star" size={15} /> +{RULES.alliance.firstStar}
                       </>
                     )}
                   </b>
                 </div>
               </div>
               <p className="tiny-note">
-                다음 라운드부터 매 라운드 특화 생산 <ResourceIcon k={country(from.country).specialty} size={11} /> +
+                다음 라운드부터 <ResourceIcon k={country(from.country).specialty} size={16} /> +
                 {allianceBonusFor(country(from.country).specialty, me.allyIds.length)} ↔{' '}
-                <ResourceIcon k={country(me.country).specialty} size={11} /> +
-                {allianceBonusFor(country(me.country).specialty, from.allyIds.length)}. 배신 전까지 영구.
+                <ResourceIcon k={country(me.country).specialty} size={16} /> +
+                {allianceBonusFor(country(me.country).specialty, from.allyIds.length)} · 배신 전까지
               </p>
             </>
           )}
@@ -1665,7 +1629,7 @@ export function DealSheet({
             </button>
             {canCounter && (
               <button type="button" className="btn btn-ghost" onClick={startCounter}>
-                역제안 (1회)
+                역제안
               </button>
             )}
             <button type="button" className="btn btn-primary" onClick={() => onAction({ type: 'dealAccept' })}>
@@ -1675,9 +1639,7 @@ export function DealSheet({
         </>
       ) : (
         <>
-          <p>
-            조건을 바꿔 역제안합니다 — <b>1회까지</b>. 보내면 상대에게 최종 [거절 / 수락] 창이 뜨고, 응답은 턴 무료.
-          </p>
+          <p>역제안 1회 · 응답 무료</p>
           <div className="trade-board">
             <div className="tb-col">
               <div className="tb-head">
@@ -1686,7 +1648,7 @@ export function DealSheet({
                   보유{' '}
                   {ORDER.map((k) => (
                     <span key={k} className="hk-item">
-                      <ResourceIcon k={k} size={10} />
+                      <ResourceIcon k={k} size={13} />
                       {me.res[k]}
                     </span>
                   ))}
@@ -1695,7 +1657,7 @@ export function DealSheet({
               {ORDER.map((k) => (
                 <div key={k} className="tb-row">
                   <span className="tb-res">
-                    <ResourceIcon k={k} size={14} /> {RESOURCE_LABEL[k].name}
+                    <ResourceIcon k={k} size={17} /> {RESOURCE_LABEL[k].name}
                   </span>
                   <Stepper
                     label={`${RESOURCE_LABEL[k].name} 주기`}
@@ -1713,7 +1675,7 @@ export function DealSheet({
                   상대{' '}
                   {ORDER.map((k) => (
                     <span key={k} className="hk-item">
-                      <ResourceIcon k={k} size={10} />
+                      <ResourceIcon k={k} size={13} />
                       {from.res[k]}
                     </span>
                   ))}
@@ -1722,7 +1684,7 @@ export function DealSheet({
               {ORDER.map((k) => (
                 <div key={k} className="tb-row">
                   <span className="tb-res">
-                    <ResourceIcon k={k} size={14} /> {RESOURCE_LABEL[k].name}
+                    <ResourceIcon k={k} size={17} /> {RESOURCE_LABEL[k].name}
                   </span>
                   <Stepper
                     label={`${RESOURCE_LABEL[k].name} 받기`}
@@ -1745,7 +1707,7 @@ export function DealSheet({
               disabled={!sum(give) || !sum(want)}
               onClick={() => onAction({ type: 'dealCounter', give, want })}
             >
-              역제안 보내기 (턴 무료)
+              역제안 보내기 · 무료
             </button>
           </div>
         </>
@@ -1831,7 +1793,7 @@ function AfterPreview({
             <>
               부족{' '}
               {after.short.map((k) => (
-                <ResourceIcon key={k} k={k} size={11} />
+                <ResourceIcon key={k} k={k} size={14} />
               ))}
             </>
           )}
@@ -1842,7 +1804,7 @@ function AfterPreview({
           {rows.length ? (
             rows.map((r) => (
               <span key={r.key} className={`ap-row ${r.diff < 0 ? 'is-down' : 'is-up'}`} data-res={r.key}>
-                <ResourceIcon k={r.key} size={13} /> {r.before} → {r.after}{' '}
+                <ResourceIcon k={r.key} size={16} /> {r.before} → {r.after}{' '}
                 <i>
                   ({r.diff > 0 ? '+' : ''}
                   {r.diff})
@@ -1859,7 +1821,7 @@ function AfterPreview({
         {needKeys.length ? (
           needKeys.map((k) => (
             <span key={k} className="nu-item">
-              <ResourceIcon k={k} size={11} />
+              <ResourceIcon k={k} size={14} />
               {after.need[k]}
             </span>
           ))
@@ -1878,7 +1840,7 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
     <>
       {ORDER.filter((k) => cost[k] > 0).map((k) => (
         <span key={k} className="nu-item">
-          <ResourceIcon k={k} size={11} />
+          <ResourceIcon k={k} size={14} />
           {cost[k]}
         </span>
       ))}
@@ -1890,14 +1852,14 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
         <div>
           <h3>자원 상세</h3>
           <p>
-            이번 라운드 유지비 <b><Needy cost={pv.need} /></b> · 가치 {pv.value}
+            유지비 <b><Needy cost={pv.need} /></b> · 가치 {pv.value}
             {pv.next ? (
               <>
                 {' '}
-                — 다음 <Needy cost={pv.next} /> (가치 {pv.nextValue})
+                · 다음 <Needy cost={pv.next} />
               </>
             ) : (
-              ' — 마지막 라운드'
+              ' · 마지막'
             )}
           </p>
         </div>
@@ -1917,7 +1879,7 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
         {pv.rows.map((r) => (
           <div key={r.key} className={`rt-row ${r.gap > 0 ? 'is-short' : ''}`}>
             <span className="rt-name">
-              <ResourceIcon k={r.key} size={13} /> {RESOURCE_LABEL[r.key].name}
+              <ResourceIcon k={r.key} size={16} /> {RESOURCE_LABEL[r.key].name}
             </span>
             <b>{r.have}</b>
             <em>{r.prod > 0 ? `+${r.prod}` : '0'}</em>
@@ -1935,14 +1897,14 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
 
       <div className="res-summary">
         <div>
-          <span>이번 라운드 정산 후</span>
+          <span>정산 후</span>
           <b className={pv.rows.some((r) => r.gap > 0) ? 'bad' : 'ok'}>
             {pv.rows.some((r) => r.gap > 0) ? (
               <>
                 {pv.rows
                   .filter((r) => r.gap > 0)
                   .map((r) => (
-                    <ResourceIcon key={r.key} k={r.key} size={11} />
+                    <ResourceIcon key={r.key} k={r.key} size={14} />
                   ))}{' '}
                 부족 ⭐−1
               </>
@@ -1952,7 +1914,7 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
           </b>
         </div>
         <div>
-          <span>다음 라운드 증가 예고</span>
+          <span>다음 라운드 +</span>
           <b>
             {pv.next
               ? pv.rows.filter((r) => r.next > r.need).length
@@ -1960,7 +1922,7 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
                     .filter((r) => r.next > r.need)
                     .map((r) => (
                       <span key={r.key} className="nu-item">
-                        <ResourceIcon k={r.key} size={11} /> +{r.next - r.need}
+                        <ResourceIcon k={r.key} size={14} /> +{r.next - r.need}
                       </span>
                     ))
                 : '그대로'
@@ -1968,10 +1930,7 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
           </b>
         </div>
       </div>
-      <p className="tiny-note">
-        생산은 이번 라운드 시작 때 이미 들어간 양입니다. 유지비는 라운드 종료 때 한 번에 빠지고, 하나라도 모자라면 그 자원은 0이
-        되며 ⭐−1(부족 항목이 여럿이어도 −1).
-      </p>
+      <p className="tiny-note">유지비는 라운드 끝 차감 · 부족 시 그 자원 0 · ⭐−1</p>
       <button type="button" className="btn btn-ghost btn-block" onClick={onClose}>
         닫기
       </button>
@@ -1984,13 +1943,12 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
 export function GoalSheet({ game, me, onClose }: { game: GameState; me: Player; onClose: () => void }) {
   const def = goalDef(me.goal);
   const pr = goalProgressOf(game, me);
-  const others = game.players.filter((p) => p.id !== me.id);
   return (
     <Modal onClose={onClose} title="비밀임무" center={false}>
       <div className="sheet-head">
         <div>
           <h3>내 비밀임무</h3>
-          <p>나에게만 보입니다 — 게임이 끝날 때 공개되고, 달성하면 보너스 별을 받습니다.</p>
+          <p>나만 보기 · 종료 때 공개</p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
@@ -2004,7 +1962,7 @@ export function GoalSheet({ game, me, onClose }: { game: GameState; me: Player; 
             <div className="gl-top">
               <b>{def.label}</b>
               <em>
-                달성 <ResourceIcon k="star" size={11} />+{goalBonus(def)}
+                달성 <ResourceIcon k="star" size={14} />+{goalBonus(def)}
               </em>
             </div>
             <p>{def.hint}</p>
@@ -2019,10 +1977,7 @@ export function GoalSheet({ game, me, onClose }: { game: GameState; me: Player; 
               {pr.done ? '✅ 달성 — 종료 시 +별 확정' : '⏳ 진행 중'}
             </div>
           </div>
-          <p className="tiny-note">
-            상대 {others.length}개국은 내 목표를 볼 수 없습니다. 무역·동맹·입찰·원조 화면에서 목표에 맞는 행동을 고르면 달성에
-            가까워집니다.
-          </p>
+          <p className="tiny-note">달성 시 ⭐+{goalBonus(def)}</p>
         </>
       )}
       <button type="button" className="btn btn-ghost btn-block" onClick={onClose}>

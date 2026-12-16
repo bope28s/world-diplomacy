@@ -1,19 +1,23 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
-import CountryFlag from './CountryFlag';
 import ResourceIcon, { UIIcon } from './ResourceIcon';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
 import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
-import { BUILDING_H, buildingAsset } from '../lib/buildings';
+import { buildingAsset } from '../lib/buildings';
 
 export { BUILDING_H, buildingStage, buildingAsset } from '../lib/buildings';
 
 export const MAP_BG_W = 1600;
 export const MAP_BG_H = 667;
 export const MAP_VB_H = 417;
+const MAP_W = 1000;
+const MAP_H = 417;
 const FIT = { sx: 0.98, sy: 0.98, ox: -50, oy: 20 };
 const K = MAP_VB_H / 389;
+
+/** v10.0 — 지도 위 건물 확대(기존 25~38px → 40~62px). 값은 CSS `--bh`로도 넘긴다 */
+export const MAP_BUILDING_H = [46, 52, 58, 64, 70];
 
 export function projectOnMap(lon: number, lat: number): [number, number] {
   const [x, y] = projectLonLat(lon, lat);
@@ -24,8 +28,16 @@ export interface WorldMapProps {
   state: GameState;
   selectedId?: string | null;
   onSelect?: (id: string) => void;
+  /** 빈 바다를 눌렀을 때 선택 해제 */
+  onDeselect?: () => void;
   detailed?: boolean;
   className?: string;
+  /** v10.0 — 참전 4개국 좌표에 맞춰 동적 확대(기본 켬). 홈 배경 지도는 false로 전체 세계 */
+  zoom?: boolean;
+  /** v10.0 — 선택한 나라 옆에 뜨는 플로팅 미니 액션 팝업 */
+  popup?: ReactNode;
+  /** v10.0 — 지도 위에 겹쳐 그리는 상태 칩·속보·참모·팁 (지도 경계에 맞춰 잘린다) */
+  overlay?: ReactNode;
   tradeFx?: { key: number; a: string; b: string } | null;
   betrayFx?: { key: number; a: string; b: string } | null;
   /** v6.5 행동 연출 — 국가 id별 강조 종류(dev·trade·aid·alliance·betray·market·star·res·leader) */
@@ -73,14 +85,124 @@ function curve(a: [number, number], b: [number, number], bend: number, shift = 0
   return `M${x1.toFixed(1)} ${y1.toFixed(1)}Q${(mx + nx * off).toFixed(1)} ${(my + ny * off).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
+/** 곡선의 중간점(2차 베지어 t=0.5) — 선 이름표를 얹는다 */
+
+/** 곡선 위의 점(t=0..1) — 이름표를 겹치지 않는 자리에 놓기 위해 */
+function curvePoint(a: [number, number], b: [number, number], bend: number, t: number): [number, number] {
+  const [x1, y1] = a;
+  const [x2, y2] = b;
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const off = bend * Math.min(110, len * 0.35);
+  const cx = mx + nx * off;
+  const cy = my + ny * off;
+  const u = 1 - t;
+  return [u * u * x1 + 2 * u * t * cx + t * t * x2, u * u * y1 + 2 * u * t * cy + t * t * y2];
+}
+
+interface View {
+  vx: number;
+  vy: number;
+  vw: number;
+  vh: number;
+  s: number;
+  hStage: number;
+}
+
+/** 픽셀 여백 — 건물(위)·이름 카드(아래)·양옆 카드가 경계와 하단 정보 띠에 가리지 않게 */
+const PAD = { x: 56, top: 100, bottom: 112 };
+
 /**
- * 지도 위 3D 아이소메트릭 미니어처 건물(v8.2, 크기 v8.3, 나라별 24장 v9.3).
- * v9.3부터 같은 특화라도 나라마다 다른 모델을 쓴다 — 한국은 반도체 팹 → 첨단 타워,
- * 브라질은 농가 → 바이오 돔처럼 그 나라의 산업이 자라는 모습이다.
- * 같은 나라 안에서도 높이가 Lv.1 25px → Lv.5 38px로 커지고(Lv.5에는 금빛 빛무리),
- * 360px 폭에서도 국기·국가명·별 배지와 겹치지 않게 지도 마커 위쪽에만 그린다(CSS의 translate).
- * 위쪽 경계(독일 27.2% 지점)에 닿지 않도록 모바일 지도 높이를 함께 올렸다(index.css의 `.bd-map` 높이 규칙).
+ * v10.0 — 동적 확대 계산.
+ * 참전 4개국의 좌표 바운딩 박스가 화면에 최대한 크게 차도록 배율 s(px/지도단위)를 정하고,
+ * 건물·카드가 들어갈 픽셀 여백을 붙여 화면 비율에 맞는 viewBox와 지도 높이를 돌려준다.
+ * 4개국이 흩어져 있으면 지도 높이를 줄여 바다·극지 여백 없이 꽉 채운다.
  */
+function computeView(raw: Marker[], w: number, availH: number, zoom: boolean): { view: View; placed: { id: string; x: number; y: number }[] } {
+  if (!zoom || !w || !availH || raw.length === 0) {
+    const s = Math.min(w / MAP_W, availH / MAP_H) || 1;
+    const vw = w / s;
+    const vh = availH / s;
+    return {
+      view: { vx: (MAP_W - vw) / 2, vy: (MAP_H - vh) / 2, vw, vh, s, hStage: availH },
+      placed: raw.map((m) => ({ id: m.player.id, x: m.x, y: m.y })),
+    };
+  }
+  const bboxOf = (pts: { x: number; y: number }[]) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of pts) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    return { minX, maxX, minY, maxY, bw: Math.max(1, maxX - minX), bh: Math.max(1, maxY - minY) };
+  };
+  const padTop = w >= 900 ? 122 : PAD.top;
+  const padBottom = w >= 900 ? 124 : PAD.bottom;
+  const rawBb = bboxOf(raw);
+  // 1차 배율 — 겹침 최소 간격을 픽셀 기준으로 정하기 위한 어림값
+  const s0 = Math.max(
+    0.15,
+    Math.min((w - PAD.x * 2) / rawBb.bw, (availH - padTop - padBottom) / rawBb.bh, w / 300),
+  );
+  const minSep = Math.min(300, Math.max(74, 112 / s0));
+  // 2차 — 국가 앵커가 서로 겹치지 않게 밀어 낸다(지도 안으로 제한)
+  const pts = raw.map((m) => ({ id: m.player.id, x: m.x, y: m.y }));
+  for (let iter = 0; iter < 14; iter += 1) {
+    for (let i = 0; i < pts.length; i += 1) {
+      for (let j = i + 1; j < pts.length; j += 1) {
+        const a = pts[i];
+        const b = pts[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy) || 0.001;
+        if (d < minSep) {
+          const push = (minSep - d) / 2 + 0.5;
+          const ux = dx / d;
+          const uy = dy / d;
+          a.x -= ux * push;
+          a.y -= uy * push;
+          b.x += ux * push;
+          b.y += uy * push;
+        }
+      }
+    }
+    for (const p of pts) {
+      p.x = Math.max(24, Math.min(MAP_W - 24, p.x));
+      p.y = Math.max(14, Math.min(MAP_H - 14, p.y));
+    }
+  }
+  const bb = bboxOf(pts);
+  const cx = (bb.minX + bb.maxX) / 2;
+  const cy = (bb.minY + bb.maxY) / 2;
+  // 최대 확대 — viewBox 폭이 300 지도단위보다 좁아지지 않게(래스터 해상도·과대 확대 방지)
+  const sMax = w / 300;
+  let s = Math.min((w - PAD.x * 2) / bb.bw, Math.max(120, availH - PAD.top - PAD.bottom) / bb.bh, sMax);
+  s = Math.max(0.2, s);
+  const contentH = bb.bh * s + padTop + padBottom;
+  // 위아래로 약간의 지도 문맥(최대 약 48px 안팎)만 남기고 바다는 잘라 낸다
+  const contextMax = MAP_H * s + 210;
+  const want = Math.max(contentH, Math.min(contextMax, contentH * 1.25 + 40));
+  const hStage = Math.max(170, Math.min(availH, want));
+  const vw = w / s;
+  const vh = hStage / s;
+  let vx = cx - vw / 2;
+  let vy = cy - vh / 2;
+  if (vw <= MAP_W) vx = Math.max(0, Math.min(MAP_W - vw, vx));
+  if (vh <= MAP_H) vy = Math.max(0, Math.min(MAP_H - vh, vy));
+  // 가로도 지도 밖으로 못 나가게(세로는 바다 색과 이어지므로 바운딩을 부드럽게)
+  if (vw >= MAP_W) vx = cx - vw / 2;
+  return { view: { vx, vy, vw, vh, s, hStage }, placed: pts };
+}
 
 function Building({ stage, countryId }: { stage: number; countryId: Player['country'] }) {
   const lv = Math.min(5, Math.max(1, stage));
@@ -88,8 +210,8 @@ function Building({ stage, countryId }: { stage: number; countryId: Player['coun
     <img
       className={`building-img ${lv >= 5 ? 'is-max' : ''}`}
       src={buildingAsset(countryId, lv)}
-      height={BUILDING_H[lv - 1]}
-      style={{ ['--bh' as string]: BUILDING_H[lv - 1] }}
+      height={MAP_BUILDING_H[lv - 1]}
+      style={{ ['--bh' as string]: MAP_BUILDING_H[lv - 1] }}
       alt=""
       draggable={false}
       aria-hidden
@@ -101,14 +223,41 @@ export default function WorldMap({
   state,
   selectedId,
   onSelect,
+  onDeselect,
   detailed = false,
   className,
+  zoom = true,
+  popup,
+  overlay,
   tradeFx,
   betrayFx,
   pulse,
   allyFx,
   fx,
 }: WorldMapProps) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [popPos, setPopPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setSize((prev) => (Math.abs(prev.w - r.width) < 1 && Math.abs(prev.h - r.height) < 1 ? prev : { w: r.width, h: r.height }));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
   const markers = useMemo<Marker[]>(
     () =>
       state.players.map((p) => {
@@ -119,76 +268,202 @@ export default function WorldMap({
     [state.players],
   );
 
+  const { view, placed } = useMemo(() => computeView(markers, size.w, size.h, zoom), [markers, size.w, size.h, zoom]);
+  const { vx, vy, vw, vh, hStage } = view;
+  const u = size.w ? vw / size.w : 1; // 1px에 해당하는 지도 단위(선 굵기 보정)
+  const pctX = (x: number) => `${((x - vx) / vw) * 100}%`;
+  const pctY = (y: number) => `${((y - vy) / vh) * 100}%`;
+  const at = (id?: string | null) => (id ? placed.find((m) => m.id === id) : undefined);
+
   const alliancePairs = useMemo(() => {
     const out: { key: string; a: Marker; b: Marker }[] = [];
     for (let i = 0; i < markers.length; i += 1) {
       for (let j = i + 1; j < markers.length; j += 1) {
-        const a = markers[i];
-        const b = markers[j];
-        if (isAllied(state, a.player.id, b.player.id)) {
-          out.push({ key: `al-${a.player.id}-${b.player.id}`, a, b });
-        }
+        if (isAllied(state, markers[i].player.id, markers[j].player.id)) out.push({ key: `al-${markers[i].player.id}-${markers[j].player.id}`, a: markers[i], b: markers[j] });
       }
     }
     return out;
   }, [markers, state]);
 
-  const hostilePairs = useMemo(() => {
+  const tradePairs = useMemo(() => {
     const out: { key: string; a: Marker; b: Marker }[] = [];
+    for (let i = 0; i < markers.length; i += 1) {
+      for (let j = i + 1; j < markers.length; j += 1) {
+        const a = markers[i];
+        const b = markers[j];
+        if ((a.player.tradedThisRound ?? []).includes(b.player.id) || (b.player.tradedThisRound ?? []).includes(a.player.id)) {
+          out.push({ key: `tr-${a.player.id}-${b.player.id}`, a, b });
+        }
+      }
+    }
+    return out;
+  }, [markers]);
+
+  const hostilePairs = useMemo(() => {
+    const out: { key: string; a: Marker; b: Marker; betray: boolean }[] = [];
     for (let i = 0; i < markers.length; i += 1) {
       for (let j = i + 1; j < markers.length; j += 1) {
         const a = markers[i];
         const b = markers[j];
         if (isAllied(state, a.player.id, b.player.id)) continue;
-        if (relationOf(state, a.player.id, b.player.id).score <= -2) {
-          out.push({ key: `ho-${a.player.id}-${b.player.id}`, a, b });
+        const rel = relationOf(state, a.player.id, b.player.id);
+        if (rel.noAllyUntil >= state.round || rel.score <= -2) {
+          out.push({ key: `ho-${a.player.id}-${b.player.id}`, a, b, betray: rel.noAllyUntil >= state.round });
         }
       }
     }
     return out;
   }, [markers, state]);
 
-  const laidOut = useMemo(() => {
-    const pts = markers.map((m) => ({ ...m, ox: 0, oy: 0 }));
-    const MIN = 108;
-    for (let iter = 0; iter < 8; iter += 1) {
-      for (let i = 0; i < pts.length; i += 1) {
-        for (let j = i + 1; j < pts.length; j += 1) {
-          const a = pts[i];
-          const b = pts[j];
-          const ax = a.x + a.ox;
-          const ay = a.y + a.oy;
-          const bx = b.x + b.ox;
-          const by = b.y + b.oy;
-          const dx = bx - ax;
-          const dy = by - ay;
-          const d = Math.hypot(dx, dy) || 0.001;
-          if (d < MIN) {
-            const push = (MIN - d) / 2 + 1;
-            const ux = dx / d;
-            const uy = dy / d;
-            a.ox -= ux * push;
-            a.oy -= uy * push;
-            b.ox += ux * push;
-            b.oy += uy * push;
-          }
-        }
-      }
-    }
-    for (const m of pts) {
-      m.ox = Math.max(-m.x + 26, Math.min(1000 - m.x - 26, m.ox));
-      m.oy = Math.max(-m.y + 20, Math.min(417 - m.y - 20, m.oy));
-    }
-    return pts;
-  }, [markers]);
+  const golden = useMemo(() => {
+    const g = state.goldenRoute;
+    if (!g || !g[0] || !g[1]) return null;
+    const a = markers.find((m) => m.player.id === g[0]);
+    const b = markers.find((m) => m.player.id === g[1]);
+    if (!a || !b) return null;
+    return { a, b };
+  }, [markers, state.goldenRoute]);
 
   const bidding = bidOpen(state);
 
+  // 플로팅 팝업 — 선택한 나라(앵커) 옆에 붙이고 화면 경계 안쪽으로 밀어 넣는다
+  useLayoutEffect(() => {
+    const box = stageRef.current ?? boxRef.current;
+    const pp = popRef.current;
+    if (!selectedId || !box || !pp || !popup) {
+      setPopPos(null);
+      return;
+    }
+    const m = at(selectedId);
+    if (!m) {
+      setPopPos(null);
+      return;
+    }
+    const r = box.getBoundingClientRect();
+    const pr = pp.getBoundingClientRect();
+    const ax = ((m.x - vx) / vw) * r.width;
+    const ay = ((m.y - vy) / vh) * r.height;
+    let left = ax - pr.width / 2;
+    left = Math.max(6, Math.min(r.width - pr.width - 6, left));
+    let top = ay + 54;
+    if (top + pr.height > r.height - 6) top = ay - 84 - pr.height;
+    top = Math.max(6, Math.min(r.height - pr.height - 6, top));
+    setPopPos({ left, top });
+    // selectedId·popup·크기·뷰가 바뀔 때만 다시 잰다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, popup, size.w, size.h, view.vx, view.vy, view.vw, view.vh]);
+
+  const rankIdx = (id: string) => {
+    const sorted = [...state.players].sort((a, b) => b.stars - a.stars || a.id.localeCompare(b.id));
+    return sorted.findIndex((p) => p.id === id) + 1;
+  };
+  const meP = state.players.find((p) => p.id === state.myId);
+  const meShort = meP ? country(meP.country).short : '';
+
+  const nodeSub = (p: Player): string => {
+    const lv = `Lv.${p.dev}`;
+    if (p.id === state.myId) return `${lv} · ${rankIdx(p.id)}위`;
+    if (isAllied(state, state.myId, p.id)) return `${lv} · ${meShort} 동맹`;
+    const rel = relationOf(state, state.myId, p.id);
+    if (rel.noAllyUntil >= state.round) return `${lv} · 배신 R${rel.noAllyUntil + 1}`;
+    if (p.id === state.activeId) return `${lv} · 차례`;
+    return `${lv} · ${rankIdx(p.id)}위`;
+  };
+
+  const lineLabels: { key: string; x: number; y: number; cls: string; text: string }[] = [];
+  const placedPx: [number, number][] = [];
+  const pxPerMap = size.w ? size.w / vw : 1;
+  // 화면 픽셀 기준 최소 간격 — 선 이름표가 서로·나라 노드에 겹치지 않게 곡선 위 자리를 골라 옮긴다
+  const tooClose = (p: [number, number], minPx: number, others: [number, number][]) =>
+    others.some((q) => Math.hypot((p[0] - q[0]) * pxPerMap, (p[1] - q[1]) * pxPerMap) < minPx);
+  const nodePts: [number, number][] = placed.map((m) => [m.x, m.y]);
+  const TRIES = [0.5, 0.4, 0.6, 0.32, 0.68, 0.24, 0.76, 0.16, 0.84];
+  const pickOnCurve = (
+    a: Marker,
+    b: Marker,
+    bend: number,
+    minPillPx: number,
+    avoidPx: number,
+    fallback = false,
+  ): [number, number] | null => {
+    for (const t of TRIES) {
+      const p = curvePoint([a.x, a.y], [b.x, b.y], bend, t);
+      if (!tooClose(p, minPillPx, placedPx) && !tooClose(p, avoidPx, nodePts)) {
+        placedPx.push(p);
+        return p;
+      }
+    }
+    if (fallback) {
+      const p = curvePoint([a.x, a.y], [b.x, b.y], bend, 0.5);
+      placedPx.push(p);
+      return p;
+    }
+    return null;
+  };
+  // 황금 항로 핀은 가장 중요한 이름표 — 곡선 위 자리를 골라 잡되, 노드 카드와 겹치면 선 옆으로 살짝 띄운다
+  const goldenMid = (() => {
+    if (!golden) return null;
+    const dx = golden.b.x - golden.a.x;
+    const dy = golden.b.y - golden.a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
+      const base = curvePoint([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3, t);
+      for (const offPx of [0, 54, -54, 78, -78, 100, -100]) {
+        const off = offPx / pxPerMap;
+        const p: [number, number] = [base[0] + nx * off, base[1] + ny * off];
+        if (!tooClose(p, 0, placedPx) && !tooClose(p, 72, nodePts)) {
+          placedPx.push(p);
+          return p;
+        }
+      }
+    }
+    const fb = curvePoint([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3, 0.5);
+    placedPx.push(fb);
+    return fb;
+  })();
+  for (const pair of alliancePairs) {
+    const p = pickOnCurve(pair.a, pair.b, 0.14, 72, 60);
+    if (p) lineLabels.push({ key: `lb-${pair.key}`, x: p[0], y: p[1], cls: 'is-alliance', text: '동맹' });
+  }
+  for (const pair of tradePairs) {
+    const p = pickOnCurve(pair.a, pair.b, -0.13, 72, 60);
+    if (p) lineLabels.push({ key: `lb-${pair.key}`, x: p[0], y: p[1], cls: 'is-trade', text: '교역' });
+  }
+  for (const pair of hostilePairs) {
+    if (!pair.betray) continue;
+    const p = pickOnCurve(pair.a, pair.b, 0.22, 72, 60);
+    if (p) lineLabels.push({ key: `lb-${pair.key}`, x: p[0], y: p[1], cls: 'is-hostile', text: '배신' });
+  }
+
   return (
-    <div className={`worldmap ${detailed ? 'is-detailed' : ''} ${className ?? ''}`}>
-      <div className="worldmap-stage">
-        <div className="map-bg" style={{ backgroundImage: `url('/images/world-map.webp')` }} aria-hidden />
-        <svg viewBox={`0 0 1000 ${MAP_VB_H}`} className="worldmap-svg" role="img" aria-label="세계지도">
+    <div ref={boxRef} className={`worldmap ${zoom ? 'is-zoom' : 'is-full'} ${detailed ? 'is-detailed' : ''} ${className ?? ''}`}>
+      <div
+        ref={stageRef}
+        className="worldmap-stage"
+        style={zoom && size.w ? { height: `${Math.round(hStage)}px` } : undefined}
+        onClick={() => onDeselect?.()}
+        role="presentation"
+      >
+        <svg viewBox={`${vx.toFixed(2)} ${vy.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`} className="worldmap-svg" role="img" aria-label="세계지도" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="wd-ocean" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={MAP_VB_H}>
+              <stop offset="0" stopColor="#75bed6" />
+              <stop offset="0.55" stopColor="#5bafcb" />
+              <stop offset="1" stopColor="#48a2bf" />
+            </linearGradient>
+            <filter id="wd-glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="1.4" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <rect x={vx - 50} y={vy - 50} width={vw + 100} height={vh + 100} fill="url(#wd-ocean)" />
+          {/* 배경 지도(래스터)는 지도 좌표(0..1000 × 0..417) 그대로 — viewBox 확대에 맞춰 함께 잘린다 */}
+          <image href="/images/world-map.webp" x="0" y="0" width="1000" height="417" preserveAspectRatio="none" />
           <g transform={`translate(${FIT.ox} ${FIT.oy * K}) scale(${FIT.sx} ${FIT.sy * K})`}>
             {state.players.map((p) => {
               const d = COUNTRY_PATHS[p.country];
@@ -199,14 +474,44 @@ export default function WorldMap({
                   key={p.id}
                   d={d}
                   fill={def.color}
-                  fillOpacity={selectedId === p.id ? 0.55 : 0.3}
+                  fillOpacity={selectedId === p.id ? 0.55 : 0.34}
                   stroke={def.color}
-                  strokeWidth={selectedId === p.id ? 1.5 : 0.8}
-                  strokeOpacity={0.75}
+                  strokeWidth={selectedId === p.id ? 2.4 : 1.3}
+                  strokeOpacity={0.8}
+                  vectorEffect="non-scaling-stroke"
                 />
               );
             })}
           </g>
+
+          {/* 황금 항로 — 금빛 점선(가장 먼저 그려 다른 선 아래에 깔리게) */}
+          {golden && at(golden.a.player.id) && at(golden.b.player.id) && (
+            <g className="route-golden-wrap">
+              <path
+                d={curve([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3)}
+                className="route route-golden"
+                style={{ strokeWidth: 3.4 * u, strokeDasharray: `${7.5 * u} ${5.5 * u}` }}
+              />
+            </g>
+          )}
+
+          {hostilePairs.map((pair) => (
+            <path
+              key={pair.key}
+              d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.22)}
+              className={`route ${pair.betray ? 'route-betray' : 'route-hostile'}`}
+              style={{ strokeWidth: 2.6 * u, strokeDasharray: `${4.5 * u} ${4.5 * u}` }}
+            />
+          ))}
+
+          {tradePairs.map((pair) => (
+            <path
+              key={pair.key}
+              d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], -0.13)}
+              className="route route-trade"
+              style={{ strokeWidth: 2.8 * u, strokeDasharray: `${6 * u} ${5 * u}` }}
+            />
+          ))}
 
           {alliancePairs.map((pair) => {
             const fresh =
@@ -216,46 +521,30 @@ export default function WorldMap({
             return (
               <g key={pair.key}>
                 <path
-                  d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.16, 3)}
+                  d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.14)}
                   pathLength={1}
                   className={`route route-alliance ${fresh ? 'is-new' : ''}`}
-                />
-                <path
-                  d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.16, -3)}
-                  pathLength={1}
-                  className={`route route-alliance ${fresh ? 'is-new' : ''}`}
+                  style={{ strokeWidth: 3.6 * u }}
                 />
                 {fresh && (
-                  <text
-                    x={(pair.a.x + pair.b.x) / 2}
-                    y={(pair.a.y + pair.b.y) / 2 - 8}
-                    textAnchor="middle"
-                    className="ally-pop"
-                  >
+                  <text x={(pair.a.x + pair.b.x) / 2} y={(pair.a.y + pair.b.y) / 2 - 8} textAnchor="middle" className="ally-pop" style={{ fontSize: `${15 * u}px` }}>
                     🤝
                   </text>
                 )}
               </g>
             );
           })}
-          {hostilePairs.map((pair) => (
-            <path
-              key={pair.key}
-              d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], -0.24)}
-              className="route route-hostile"
-            />
-          ))}
 
           {tradeFx &&
             (() => {
-              const a = laidOut.find((m) => m.player.id === tradeFx.a);
-              const b = laidOut.find((m) => m.player.id === tradeFx.b);
+              const a = at(tradeFx.a);
+              const b = at(tradeFx.b);
               if (!a || !b) return null;
               return (
                 <g key={tradeFx.key}>
-                  <text className="ship" textAnchor="middle" dy="4">
+                  <text className="ship" textAnchor="middle" dy="4" style={{ fontSize: `${15 * u}px` }}>
                     🚢
-                    <animateMotion dur="0.85s" fill="freeze" path={curve([a.x, a.y], [b.x, b.y], 0.16)} />
+                    <animateMotion dur="0.85s" fill="freeze" path={curve([a.x, a.y], [b.x, b.y], -0.13)} />
                   </text>
                 </g>
               );
@@ -263,35 +552,34 @@ export default function WorldMap({
 
           {betrayFx &&
             (() => {
-              const a = laidOut.find((m) => m.player.id === betrayFx.a);
-              const b = laidOut.find((m) => m.player.id === betrayFx.b);
+              const a = at(betrayFx.a);
+              const b = at(betrayFx.b);
               if (!a || !b) return null;
-              const path = curve([a.x, a.y], [b.x, b.y], 0.2);
+              const path = curve([a.x, a.y], [b.x, b.y], 0.22);
               return (
                 <g key={betrayFx.key} className="betray-line">
-                  <path d={path} className="route route-betray" />
-                  <circle r="5" fill="#ff4d3d">
+                  <path d={path} className="route route-betray" style={{ strokeWidth: 2.8 * u, strokeDasharray: `${4.5 * u} ${4.5 * u}` }} />
+                  <circle r={5 * u} fill="#ff4d3d">
                     <animateMotion dur="0.55s" fill="freeze" path={path} />
                   </circle>
-                  <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} textAnchor="middle" className="betray-x">
+                  <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} textAnchor="middle" className="betray-x" style={{ fontSize: `${14 * u}px` }}>
                     ✖
                   </text>
                 </g>
               );
             })()}
 
-          {/* v9.1 — 원조: 지원국에서 수혜국으로 보급 아이콘이 건너간다(0.9초, 비차단) */}
           {(fx ?? [])
             .filter((f) => f.kind === 'aid' && f.a && f.b)
             .map((f) => {
-              const a = laidOut.find((m) => m.player.id === f.a);
-              const b = laidOut.find((m) => m.player.id === f.b);
+              const a = at(f.a);
+              const b = at(f.b);
               if (!a || !b) return null;
               const path = curve([a.x, a.y], [b.x, b.y], -0.16);
               return (
                 <g key={`aid-${f.key}`} className="fx-aid">
-                  <path d={path} className="route route-aid" />
-                  <text className="aid-gift" textAnchor="middle" dy="5">
+                  <path d={path} className="route route-aid" style={{ strokeWidth: 2.4 * u }} />
+                  <text className="aid-gift" textAnchor="middle" dy="5" style={{ fontSize: `${15 * u}px` }}>
                     🎁
                     <animateMotion dur="0.9s" fill="freeze" path={path} />
                   </text>
@@ -300,88 +588,130 @@ export default function WorldMap({
             })}
         </svg>
 
-        <div className="worldmap-markers">
-          {laidOut.map((m) => (
-            <div
-              key={`b-${m.player.id}`}
-              className={`building ${pulse?.[m.player.id] === 'dev' || pulse?.[m.player.id] === 'star' ? 'is-fx-dev' : ''}`}
-              style={{
-                left: `${((m.x + m.ox) / 1000) * 100}%`,
-                top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,
-              }}
-              aria-hidden
-            >
-              <Building stage={m.player.dev} countryId={m.player.country} />
-              {fx?.some((f) => f.kind === 'dev' && f.a === m.player.id) && <span className="fx-dev-ring" aria-hidden />}
-            </div>
+        {/* 선 이름표(동맹·교역·배신·황금 항로) — 화면 픽셀 크기 고정 */}
+        <div className="worldmap-labels" aria-hidden>
+          {lineLabels.map((l) => (
+            <span key={l.key} className={`line-pill ${l.cls}`} style={{ left: pctX(l.x), top: pctY(l.y) }}>
+              {l.text}
+            </span>
           ))}
+        </div>
 
-          {laidOut.map((m) => {
-            const def = country(m.player.country);
-            const isMe = m.player.id === state.myId;
-            const isBid = bidding && state.contract.submitted.includes(m.player.id);
-            const short = upkeepGap(state, m.player).any;
-            const rel = m.player.id === state.myId ? null : relationOf(state, state.myId, m.player.id);
+        {/* 나라 노드 — 건물 + 이름 카드가 한 버튼 */}
+        <div className="worldmap-markers">
+          {placed.map((m) => {
+            const player = markers.find((x) => x.player.id === m.id)!.player;
+            const branch = player.branchChoice;
+            return (
+              <div
+                key={`b-${player.id}`}
+                className={`building ${pulse?.[player.id] === 'dev' || pulse?.[player.id] === 'star' ? 'is-fx-dev' : ''} ${
+                  branch ? `is-branch-${branch}` : ''
+                }`}
+                style={{ left: pctX(m.x), top: pctY(m.y) }}
+                aria-hidden
+              >
+                <Building stage={player.dev} countryId={player.country} />
+                {fx?.some((f) => f.kind === 'dev' && f.a === player.id) && <span className="fx-dev-ring" aria-hidden />}
+                {branch && (
+                  <span className={`bld-branch is-${branch}`}>
+                    {branch === 'growth' ? <ResourceIcon k="money" size={13} /> : <ResourceIcon k="star" size={13} />}
+                    {branch === 'growth' ? '경제' : '외교'}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+
+          {placed.map((m) => {
+            const player = markers.find((x) => x.player.id === m.id)!.player;
+            const def = country(player.country);
+            const isMe = player.id === state.myId;
+            const isBid = bidding && state.contract.submitted.includes(player.id);
+            const short = upkeepGap(state, player).any;
+            const isTurn = player.id === state.activeId && state.phase === 'play';
             return (
               <button
-                key={m.player.id}
+                key={player.id}
                 type="button"
-                className={`marker ${isMe ? 'is-me' : ''} ${selectedId === m.player.id ? 'is-selected' : ''} ${
-                  pulse?.[m.player.id] ? `is-fx-${pulse[m.player.id]}` : ''
-                }`}
-                style={{
-                  left: `${((m.x + m.ox) / 1000) * 100}%`,
-                  top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,
-                  ['--mc' as string]: def.color,
+                className={`mnode ${isMe ? 'is-me' : ''} ${selectedId === player.id ? 'is-selected' : ''} ${isTurn ? 'is-turn' : ''} ${
+                  player.branchChoice ? `is-branch-${player.branchChoice}` : ''
+                } ${pulse?.[player.id] ? `is-fx-${pulse[player.id]}` : ''}`}
+                style={{ left: pctX(m.x), top: pctY(m.y), ['--mc' as string]: def.color }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect?.(player.id);
                 }}
-                onClick={() => onSelect?.(m.player.id)}
-                aria-label={`${def.name} 별 ${m.player.stars}`}
+                aria-label={`${def.name} 별 ${player.stars} Lv.${player.dev}${isMe ? ' 내 나라' : ''} — 누르면 행동`}
+                aria-pressed={selectedId === player.id}
               >
-                <span className="marker-dot">
-                  <span className="marker-flag">
-                    <CountryFlag id={m.player.country} title={`${def.short} 국기`} />
+                <span className="mn-card">
+                  <span className="mn-top">
+                    <b>{def.short}</b>
+                    {isMe && <i className="mn-me">나</i>}
+                    {isTurn && !isMe && <i className="mn-turn">차례</i>}
+                    <em className="mn-star">
+                      <ResourceIcon k="star" size={16} /> {player.stars}
+                    </em>
                   </span>
-                  {isBid && <span className="marker-contract">🔒</span>}
-                  {short && <span className="marker-warn">!</span>}
-                </span>
-                <span className="marker-score">
-                  <ResourceIcon k="star" size={10} />
-                  {m.player.stars}
-                  {rel && rel.score >= 2 ? ' 😊' : rel && rel.score <= -2 ? ' 😠' : ''}
-                  {(m.player.allyIds ?? []).length ? ' 🤝' : ''}
+                  <span className="mn-sub">{nodeSub(player)}</span>
+                  {isBid && <span className="mn-badge is-bid">🔒</span>}
+                  {short && <span className="mn-badge is-warn">!</span>}
                 </span>
               </button>
             );
           })}
         </div>
 
-        {/* v9.1 — 계약 수주·선두 탈환·유지비 위기: 마커 위에 겹치는 짧은 연출(누르기를 받지 않는다) */}
+        {golden &&
+          goldenMid &&
+          (() => {
+            const [mx, my] = goldenMid;
+            return (
+              <div className="worldmap-labels is-top" aria-hidden>
+                <span className="line-pill is-golden" style={{ left: pctX(mx), top: pctY(my) }}>
+                  황금 항로 · 제안 💰+1
+                </span>
+              </div>
+            );
+          })()}
+
         <div className="mapfx-layer" aria-hidden>
           {(fx ?? []).map((f) => {
             if (f.kind === 'aid' || f.kind === 'dev') return null;
-            const m = laidOut.find((x) => x.player.id === f.a);
+            const m = at(f.a);
             if (!m) return null;
-            const style = {
-              left: `${((m.x + m.ox) / 1000) * 100}%`,
-              top: `${((m.y + m.oy) / MAP_VB_H) * 100}%`,
-            };
+            const style = { left: pctX(m.x), top: pctY(m.y) };
             if (f.kind === 'contract') {
               return (
                 <span key={`ct-${f.key}`} className="mapfx is-contract" style={style}>
-                  <UIIcon k="trophy" size={20} />
+                  <UIIcon k="trophy" size={22} />
                 </span>
               );
             }
             if (f.kind === 'crown') {
               return (
                 <span key={`cr-${f.key}`} className="mapfx is-crown" style={style}>
-                  <UIIcon k="crown" size={20} />
+                  <UIIcon k="crown" size={22} />
                 </span>
               );
             }
             return <span key={`up-${f.key}`} className="mapfx is-crisis" style={style} />;
           })}
         </div>
+
+        {overlay && <div className="map-overlay-layer">{overlay}</div>}
+
+        {popup && selectedId && (
+          <div
+            ref={popRef}
+            className="map-pop-anchor"
+            style={popPos ? { left: popPos.left, top: popPos.top } : { left: '-9999px', top: '-9999px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {popup}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -213,6 +213,8 @@ export interface GameEvent {
     bids?: { id: string; country: CountryId; qty: number }[];
     /** 최초 교역 별을 받았는지 */
     fresh?: boolean;
+    /** v10.0 황금 항로 무역 — 양국 💰+1 */
+    golden?: boolean;
   };
 }
 
@@ -442,6 +444,8 @@ export interface GameState {
   starHistory?: StarPoint[];
   /** v9.1 — 핵심 사건 기록(첫 동맹·계약·배신·선두 탈환·유지비·최종) */
   history?: HistoryBeat[];
+  /** v10.0 — 이번 라운드 황금 항로(이 두 나라가 실질 교역을 성사하면 양국 💰+1) */
+  goldenRoute?: [string, string];
   /** 지도 붉은선 연출용 — 마지막 배신(탈취 내역 포함) */
   lastBetrayal: {
     byId: string;

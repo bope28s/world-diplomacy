@@ -1,20 +1,21 @@
+import { useId } from 'react';
 import type { ResourceKey } from '../types';
 
 /**
- * v9.2 — 게임 자체 SVG 아이콘.
+ * v10.0 — 게임 자체 SVG 아이콘(입체 그라데이션).
  *
  * 이모지(💰🌾⚡🔬⭐)는 기기·OS마다 모양과 크기가 달라 같은 화면에서도
  * 제각각으로 보였다. 자원 바·행동 버튼·미리보기·시트·결과 화면·지도 배지가
  * 모두 같은 그림을 쓰도록 한 벌의 SVG로 그린다.
  *
- *  · money  자금 — 아이보리 지폐 + 금빛 테두리(금화가 아니라 지폐라 식량·에너지와 헷갈리지 않는다)
- *  · food   식량 — 세이지 그린 줄기 + 밀 이삭
- *  · energy 에너지 — 골드 번개
- *  · tech   기술 — 오션 블루 반도체 칩(핀·회로)
+ *  · money  자금 — 금화(₩ 엠보싱) · 방사형 금빛 그라데이션 + 두툼한 테두리
+ *  · food   식량 — 굵직한 황금 이삭 + 초록 잎
+ *  · energy 에너지 — 주황·금빛 번개
+ *  · tech   기술 — 깔끔한 8각 톱니바퀴(파랑 그라데이션 · 가운데 구멍)
  *  · star   별 — 승점
  *
- * 색은 다크 보드(#0a1523)와 아이보리 시트(#fdf8ee) 양쪽에서 모두 읽히도록
- * 중간 밝기 몸통 + 진한 테두리를 쓴다. 장식용일 때는 aria-hidden,
+ * 각 아이콘은 <defs> 그라데이션을 자기 안에 두고(useId로 고유 id) 밝은 보드와
+ * 아이보리 시트 양쪽에서 같은 입체감으로 읽힌다. 장식용일 때는 aria-hidden,
  * 홀로 쓰일 때는 title로 이름을 붙인다.
  */
 export type IconKind = ResourceKey | 'star';
@@ -27,72 +28,178 @@ const NAME: Record<IconKind, string> = {
   star: '별',
 };
 
-function Body({ k }: { k: IconKind }) {
+/** 8각 톱니바퀴 — 둥근 이빨 + 가운데 구멍(evenodd로 구멍을 뚫는다) */
+function gearPath(): string {
+  const N = 8;
+  const OR = 10.1;
+  const RR = 7.35;
+  const HOLE = 3.15;
+  const step = (Math.PI * 2) / N;
+  const a0 = -Math.PI / 2;
+  const topHalf = step * 0.17;
+  const baseHalf = step * 0.29;
+  const pt = (r: number, a: number) => `${(12 + r * Math.cos(a)).toFixed(2)} ${(12 + r * Math.sin(a)).toFixed(2)}`;
+  let d = '';
+  for (let i = 0; i < N; i += 1) {
+    const c = a0 + i * step;
+    const p1 = pt(RR, c - baseHalf);
+    const p2 = pt(OR, c - topHalf);
+    const p3 = pt(OR, c + topHalf);
+    const p4 = pt(RR, c + baseHalf);
+    const n1 = pt(RR, c + step - baseHalf);
+    if (i === 0) d += `M${p1}`;
+    else d += `L${p1}`;
+    d += `L${p2}A${OR} ${OR} 0 0 1 ${p3}L${p4}`;
+    d += `A${RR} ${RR} 0 0 1 ${n1}`;
+  }
+  d += 'Z';
+  // 가운데 구멍(반대 방향 원) — fill-rule evenodd
+  d += `M${pt(HOLE, 0)}A${HOLE} ${HOLE} 0 1 0 ${pt(HOLE, Math.PI)}A${HOLE} ${HOLE} 0 1 0 ${pt(HOLE, 0)}Z`;
+  return d;
+}
+
+const GEAR_D = gearPath();
+
+function Body({ k, uid }: { k: IconKind; uid: string }) {
+  const g = (name: string) => `${uid}-${name}`;
   if (k === 'money') {
     return (
       <>
-        {/* 금화 — 작은 크기에서도 '동전'으로 읽히게 테두리를 두껍게 */}
-        <circle cx="12" cy="12" r="9.4" fill="#F3C24F" stroke="#A9761D" strokeWidth="1.8" />
-        <circle cx="12" cy="12" r="6.1" fill="#FFE39B" stroke="#D9A63A" strokeWidth="1.2" />
-        <path d="M9.4 9.8a3.6 3.6 0 0 1 5.2 0" stroke="#E0A93A" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+        <defs>
+          <radialGradient id={g('m-rim')} cx="34%" cy="26%" r="82%">
+            <stop offset="0" stopColor="#FFF4B8" />
+            <stop offset="0.45" stopColor="#FFD452" />
+            <stop offset="1" stopColor="#D08F14" />
+          </radialGradient>
+          <radialGradient id={g('m-in')} cx="36%" cy="30%" r="78%">
+            <stop offset="0" stopColor="#FFF6C8" />
+            <stop offset="0.6" stopColor="#FAD45C" />
+            <stop offset="1" stopColor="#EFB02E" />
+          </radialGradient>
+        </defs>
+        {/* 두툼한 금화 테두리 + 안쪽 판 */}
+        <circle cx="12" cy="12" r="10.1" fill={`url(#${g('m-rim')})`} stroke="#8A5A0C" strokeWidth="1.5" />
+        <circle cx="12" cy="12" r="7.7" fill={`url(#${g('m-in')})`} stroke="#C18A1A" strokeWidth="1.05" />
+        {/* ₩ 엠보싱 */}
+        <g fill="none" stroke="#7E5209" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8.1 9.5 10.05 15.2 12 10.2 13.95 15.2 15.9 9.5" />
+          <path d="M8.5 11.7h7" />
+          <path d="M8.7 13.5h6.6" />
+        </g>
+        {/* 입체 하이라이트 */}
+        <path d="M4.9 9.2a7.9 7.9 0 0 1 5-5" fill="none" stroke="#FFFBE2" strokeWidth="1.15" strokeLinecap="round" opacity="0.8" />
+        <circle cx="6.6" cy="6.6" r="0.85" fill="#FFFDEB" opacity="0.9" />
       </>
     );
   }
   if (k === 'food') {
+    const grains: [number, number, number][] = [
+      [15.9, 5.7, 2.0],
+      [12.5, 8.3, 1.9],
+      [15.2, 10.2, 1.9],
+      [10.3, 11.1, 1.9],
+      [13.0, 13.0, 1.9],
+      [8.3, 13.9, 1.8],
+      [10.9, 15.9, 1.8],
+      [9.0, 17.6, 1.55],
+    ];
     return (
       <>
+        <defs>
+          <radialGradient id={g('f-grain')} cx="35%" cy="30%" r="75%">
+            <stop offset="0" stopColor="#FFF2A8" />
+            <stop offset="0.55" stopColor="#F8CC54" />
+            <stop offset="1" stopColor="#D4921E" />
+          </radialGradient>
+          <linearGradient id={g('f-leaf')} x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stopColor="#2C8442" />
+            <stop offset="0.55" stopColor="#54B458" />
+            <stop offset="1" stopColor="#9BE07A" />
+          </linearGradient>
+          <linearGradient id={g('f-leaf2')} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#8ED873" />
+            <stop offset="1" stopColor="#3A9548" />
+          </linearGradient>
+        </defs>
+        {/* 초록 잎 두 장 */}
+        <path d="M3.2 20.8c.2-3.9 2.7-6.7 6.8-7.2-.2 3.7-2.7 6.5-6.8 7.2z" fill={`url(#${g('f-leaf')})`} stroke="#236E36" strokeWidth="0.95" strokeLinejoin="round" />
+        <path d="M20.8 18.4c-1.9-.5-3.6-1.8-4.7-3.9 2.3.2 4.1 1.4 4.7 3.9z" fill={`url(#${g('f-leaf2')})`} stroke="#236E36" strokeWidth="0.9" strokeLinejoin="round" />
         {/* 줄기 */}
-        <path d="M12 21.2V7.4" stroke="#5FA97C" strokeWidth="2" strokeLinecap="round" />
-        {/* 밀 이삭 — 좌우 세 쌍 + 끝 알 */}
-        <g fill="#EAC06A" stroke="#B9853A" strokeWidth="0.9">
-          <ellipse cx="9.1" cy="9.3" rx="2.3" ry="1.5" transform="rotate(-36 9.1 9.3)" />
-          <ellipse cx="14.9" cy="9.3" rx="2.3" ry="1.5" transform="rotate(36 14.9 9.3)" />
-          <ellipse cx="9.3" cy="13.1" rx="2.3" ry="1.5" transform="rotate(-32 9.3 13.1)" />
-          <ellipse cx="14.7" cy="13.1" rx="2.3" ry="1.5" transform="rotate(32 14.7 13.1)" />
-          <ellipse cx="9.7" cy="16.8" rx="2.1" ry="1.4" transform="rotate(-28 9.7 16.8)" />
-          <ellipse cx="14.3" cy="16.8" rx="2.1" ry="1.4" transform="rotate(28 14.3 16.8)" />
-          <ellipse cx="12" cy="5.6" rx="1.8" ry="2.6" />
+        <path d="M7 20.6C9.7 16.9 12.2 12.4 14.2 7.2" fill="none" stroke="#A9761F" strokeWidth="1.8" strokeLinecap="round" />
+        {/* 굵직한 황금 이삭 */}
+        <g>
+          {grains.map(([cx, cy, r], i) => (
+            <g key={i}>
+              <circle cx={cx} cy={cy} r={r} fill={`url(#${g('f-grain')})`} stroke="#A46812" strokeWidth="0.8" />
+              <circle cx={cx - r * 0.32} cy={cy - r * 0.34} r={r * 0.3} fill="#FFFBE0" opacity="0.8" />
+            </g>
+          ))}
         </g>
       </>
     );
   }
   if (k === 'energy') {
     return (
-      <path
-        d="M13.6 2.2 5.1 13.8h5.2L9.4 21.8 18.9 9.6h-5.4z"
-        fill="#F6C84A"
-        stroke="#C08F31"
-        strokeWidth="1.3"
-        strokeLinejoin="round"
-      />
+      <>
+        <defs>
+          <linearGradient id={g('e-bolt')} x1="0.2" y1="0" x2="0.8" y2="1">
+            <stop offset="0" stopColor="#FFF27A" />
+            <stop offset="0.45" stopColor="#FFAE24" />
+            <stop offset="1" stopColor="#EE541C" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M14.4 1.9 4.6 13.9h5.9L8.6 22.3 19.7 9.4h-6.2z"
+          fill={`url(#${g('e-bolt')})`}
+          stroke="#A63F0C"
+          strokeWidth="1.25"
+          strokeLinejoin="round"
+        />
+        <path d="M13.4 4.6 7 12.8h4.2l-1 5.4" fill="none" stroke="#FFFBD2" strokeWidth="0.95" strokeLinecap="round" strokeLinejoin="round" opacity="0.75" />
+      </>
     );
   }
   if (k === 'tech') {
-    // v9.4 — 플라스크(❌ 14px에서 약병으로 보임) → 반도체 칩.
-    //   네 면의 핀 + 밝은 회로판 + 금빛 코어로 14px에서도 '칩'으로 읽힌다.
     return (
       <>
-        <g stroke="#2F6F9E" strokeWidth="1.6" strokeLinecap="round">
-          <path d="M8.3 2.9v2.3M12 2.9v2.3M15.7 2.9v2.3M8.3 18.8v2.3M12 18.8v2.3M15.7 18.8v2.3M2.9 8.3h2.3M2.9 12h2.3M2.9 15.7h2.3M18.8 8.3h2.3M18.8 12h2.3M18.8 15.7h2.3" />
-        </g>
-        <rect x="5.2" y="5.2" width="13.6" height="13.6" rx="2.8" fill="#5AA9E0" stroke="#2F6F9E" strokeWidth="1.6" />
-        <rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.6" fill="#DCEFFC" stroke="#2F6F9E" strokeWidth="1.1" />
-        <path d="M12 8.4v2.2M12 13.4v2.2M8.4 12h2.2M13.4 12h2.2" stroke="#6FA9CE" strokeWidth="1.1" strokeLinecap="round" />
-        <circle cx="12" cy="12" r="1.7" fill="#F6C94E" stroke="#C08F31" strokeWidth="0.8" />
+        <defs>
+          <linearGradient id={g('t-gear')} x1="0.12" y1="0.08" x2="0.88" y2="0.95">
+            <stop offset="0" stopColor="#93C8FF" />
+            <stop offset="0.42" stopColor="#4C90F2" />
+            <stop offset="1" stopColor="#1D4DB4" />
+          </linearGradient>
+          <linearGradient id={g('t-rim')} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#2E6BD8" />
+            <stop offset="1" stopColor="#12317F" />
+          </linearGradient>
+        </defs>
+        {/* 8각 톱니바퀴 — 가운데 구멍은 evenodd */}
+        <path d={GEAR_D} fill={`url(#${g('t-gear')})`} stroke={`url(#${g('t-rim')})`} strokeWidth="1.15" strokeLinejoin="round" fillRule="evenodd" />
+        {/* 테두리 안쪽 비스듬한 하이라이트 + 구멍 둘레 그늘 */}
+        <path d="M4.6 8.6a8.1 8.1 0 0 1 5.3-4.3" fill="none" stroke="#D6EAFF" strokeWidth="1.15" strokeLinecap="round" opacity="0.75" />
+        <circle cx="12" cy="12" r="4.35" fill="none" stroke="#173E95" strokeWidth="0.9" opacity="0.55" />
+        <circle cx="12" cy="12" r="3.15" fill="none" stroke="#D9ECFF" strokeWidth="0.85" opacity="0.6" />
       </>
     );
   }
   if (k === 'star') {
     return (
       <>
+        <defs>
+          <linearGradient id={g('s-fill')} x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+            <stop offset="0" stopColor="#FFF6B0" />
+            <stop offset="0.5" stopColor="#F9CE52" />
+            <stop offset="1" stopColor="#DD971C" />
+          </linearGradient>
+        </defs>
         <path
-          d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.05 1.1-6.5-4.7-4.6 6.5-.95z"
-          fill="#F7C94D"
-          stroke="#C08F31"
-          strokeWidth="1.3"
+          d="M12 2.2l3 6.05 6.7.98-4.85 4.72 1.15 6.68L12 17.5l-6 3.13 1.15-6.68L2.3 9.23l6.7-.98z"
+          fill={`url(#${g('s-fill')})`}
+          stroke="#A9761D"
+          strokeWidth="1.25"
           strokeLinejoin="round"
         />
-        <path d="M12 6.1l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7z" fill="#FFE9A8" opacity="0.85" />
+        <path d="M12 5.7l1.75 3.55 3.9.57-2.85 2.75.7 3.9L12 14.6z" fill="#FFF7C8" opacity="0.75" />
       </>
     );
   }
@@ -101,17 +208,18 @@ function Body({ k }: { k: IconKind }) {
 
 export default function ResourceIcon({
   k,
-  size = 14,
+  size = 18,
   title,
   className,
 }: {
   k: IconKind;
-  /** px — 글자 옆에 쓸 때는 생략(14px)하고 CSS로 맞춘다 */
+  /** px — 글자 옆에 쓸 때는 생략(18px)하고 CSS로 맞춘다 */
   size?: number;
   /** 홀로 쓰일 때 읽어 줄 이름. 없으면 장식으로 본다 */
   title?: string;
   className?: string;
 }) {
+  const uid = useId().replace(/:/g, '');
   return (
     <svg
       className={`ri${className ? ` ${className}` : ''}`}
@@ -124,7 +232,7 @@ export default function ResourceIcon({
       aria-hidden={title ? undefined : true}
       focusable="false"
     >
-      <Body k={k} />
+      <Body k={k} uid={uid} />
     </svg>
   );
 }
@@ -284,7 +392,7 @@ function UiBody({ k }: { k: UiIconKind }) {
 /** 자원이 아닌 UI 아이콘 — 자원 아이콘과 같은 크기·정렬 규칙 */
 export function UIIcon({
   k,
-  size = 14,
+  size = 16,
   title,
   className,
 }: {
@@ -322,7 +430,7 @@ const RES_KEYS: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
  */
 export function ResText({
   r,
-  size = 12,
+  size = 15,
   empty = '없음',
 }: {
   r: Partial<Record<ResourceKey, number>>;

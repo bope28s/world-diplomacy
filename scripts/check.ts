@@ -53,6 +53,7 @@ import { goalProgressOf } from '../src/engine/game';
 import { aiAidVerdict, aiAllianceVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, bidReserveRisk, chooseAIAction, pickAIMission } from '../src/engine/ai';
 import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, mergeBacklog } from '../src/engine/events';
 import { mergeEvents, mergeOnlineState, setStandIn, standInCandidates } from '../src/engine/online';
+import { GOLDEN_ROUTE_BONUS, goldenRouteFor, isGoldenPair } from '../src/engine/golden';
 import { ROOM_STALE_MS, isStaleRoom, roomLastActiveAt } from '../src/net/cleanup';
 import { fallbackInstanceId, newInstanceId, sameInstance } from '../src/net/instance';
 import { evCursorKey, evCursorValue, parseEvCursor, sessionMatchesRoom } from '../src/onlineSession';
@@ -135,7 +136,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 13, '버전 13 (v9.1)');
+  eq(g.version, 14, '버전 14 (v10)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -662,7 +663,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 13, '세이브 버전 13');
+  eq(g.version, 14, '세이브 버전 14');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -2173,7 +2174,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 13, '세이브 버전 13');
+  eq(SAVE_VERSION, 14, '세이브 버전 14');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2181,7 +2182,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 13, '마이그레이션 후 버전 13');
+  eq(m?.version, 14, '마이그레이션 후 버전 14');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');
@@ -3100,7 +3101,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete v12.history;
   const m = migrateSave(v12);
   ok(!!m, 'v9.1 v12 세이브 이어하기');
-  eq(m?.version, 13, 'v9.1 v13으로 올린다');
+  eq(m?.version, 14, 'v10 v14로 올린다');
   ok(Array.isArray(m?.starHistory) && Array.isArray(m?.history), 'v9.1 새 필드 기본값(빈 배열)');
   eq(m?.players[0].res.food, g.players[0].res.food, 'v9.1 이어하기 — 자원 보존');
   const withHist = base(941);
@@ -3457,7 +3458,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v9\.4 ·/.test(home), 'v9.3 타이틀 — 버전 표기');
+  ok(/v10\.0 ·/.test(home), 'v10 타이틀 — 버전 표기');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -3489,16 +3490,30 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   );
   ok(/gm-hint/.test(src('../src/components/GameScreen.tsx')), 'v9.4 산업 강국 — 임무 카드가 같은 문구를 그린다');
 
-  /* (b) 기술 아이콘 = 반도체 칩 */
+  /* (b) v10.0 자원 아이콘 — 입체 톱니바퀴·금화·황금 이삭 + 그라데이션 */
   const techHtml = renderToStaticMarkup(createElement(ResourceIcon, { k: 'tech', title: '기술' }));
-  ok(/data-icon="tech"/.test(techHtml), 'v9.4 기술 아이콘 — 렌더');
-  ok(!/M9\.3 3\.4h5\.4/.test(techHtml), 'v9.4 기술 아이콘 — 플라스크 제거');
-  eq((techHtml.match(/<rect/g) ?? []).length, 2, 'v9.4 기술 아이콘 — 칩 몸통·회로판 두 겹');
-  ok(/x="5\.2"[^>]*width="13\.6"/.test(techHtml), 'v9.4 기술 아이콘 — 칩 몸통 크기');
-  ok(/M8\.3 2\.9v2\.3/.test(techHtml), 'v9.4 기술 아이콘 — 네 면의 핀');
-  ok(/<circle[^>]*fill="#F6C94E"/.test(techHtml), 'v9.4 기술 아이콘 — 금빛 코어(기존 톤)');
-  ok(/viewBox="0 0 24 24"/.test(techHtml) && /width="14"/.test(techHtml), 'v9.4 기술 아이콘 — 24×24 · 기본 14px');
-  ok(/aria-label="기술"/.test(techHtml), 'v9.4 기술 아이콘 — 접근성 이름');
+  ok(/data-icon="tech"/.test(techHtml), 'v10 기술 아이콘 — 렌더');
+  ok(!/M9\.3 3\.4h5\.4/.test(techHtml), 'v10 기술 아이콘 — 플라스크 없음');
+  eq((techHtml.match(/<rect/g) ?? []).length, 0, 'v10 기술 아이콘 — 반도체 칩(다리·사각 몸통) 제거');
+  ok(/linearGradient/.test(techHtml), 'v10 기술 아이콘 — 톱니바퀴 그라데이션');
+  ok(/fill-rule="evenodd"/.test(techHtml) && /A10\.1 10\.1/.test(techHtml), 'v10 기술 아이콘 — 8각 톱니 + 가운데 구멍');
+  ok(/viewBox="0 0 24 24"/.test(techHtml) && /width="18"/.test(techHtml), 'v10 기술 아이콘 — 24×24 · 기본 18px');
+  ok(/aria-label="기술"/.test(techHtml), 'v10 기술 아이콘 — 접근성 이름');
+  for (const [k, name] of [
+    ['money', '자금'],
+    ['food', '식량'],
+    ['energy', '에너지'],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(ResourceIcon, { k, title: name }));
+    ok(/Gradient/.test(html), `v10 ${name} 아이콘 — 입체 그라데이션`);
+    ok(/width="18"/.test(html), `v10 ${name} 아이콘 — 기본 18px 확대`);
+  }
+  const moneyIcon = renderToStaticMarkup(createElement(ResourceIcon, { k: 'money', title: '자금' }));
+  ok(/₩|M8\.1 9\.5/.test(moneyIcon) && /radialGradient/.test(moneyIcon), 'v10 자금 아이콘 — ₩ 엠보싱 금화');
+  const foodIcon = renderToStaticMarkup(createElement(ResourceIcon, { k: 'food', title: '식량' }));
+  ok(/f-leaf/.test(foodIcon) && (foodIcon.match(/<circle/g) ?? []).length >= 8, 'v10 식량 아이콘 — 굵은 황금 이삭 + 초록 잎');
+  const iconSrc = src('../src/components/ResourceIcon.tsx');
+  ok(/useId/.test(iconSrc) && /gel|gradient/i.test(iconSrc), 'v10 아이콘 — 고유 그라데이션 id');
 
   /* (c) AI 대사 — 전부 존댓말 + 연속 중복 방지 */
   const LABELS = ['경제형', '발전형', '경쟁형', '외교형', '균형형'] as const;
@@ -3813,7 +3828,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/changeMyCountry/.test(op94) && /pick-switch/.test(op94), 'v9.4 국가 변경 — 대기실에서 직접 선택');
   ok(/이미 다른 참가자가 고른 나라/.test(op94), 'v9.4 국가 변경 — 중복 방지 안내');
   ok(/next\.status === 'lobby'/.test(op94), 'v9.4 국가 변경 — 다른 기기도 대기실로');
-  ok(/국가 변경 후 재대전/.test(res), 'v9.4 국가 변경 — 결과 화면 버튼');
+  ok(/국가 변경 재대전/.test(res), 'v9.4 국가 변경 — 결과 화면 버튼');
   ok(/onRematchNewCountry=\{onRematchNewCountry\}/.test(gs4), 'v9.4 국가 변경 — 화면 배선');
 
   /* (m) v9.4 스타일 */
@@ -3826,6 +3841,130 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const sizes94 = [...css94.matchAll(/font-size:\s([\d.]+)px/g)].map((m2) => Number(m2[1]));
   ok(sizes94.length > 10 && sizes94.every((v) => v >= 11), 'v9.4 스타일 — 11px 미만 글자 없음', sizes94.filter((v) => v < 11).join(','));
   ok(/pointer-events: none/.test(css94), 'v9.4 팁 — 레이아웃을 막지 않는 띠');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v10.0 — 인터랙티브 지도 · 황금 항로 · 텍스트 다이어트 · 자원 아이콘
+   ═══════════════════════════════════════════════════════════ */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const css = src('../src/index.css');
+  const gs = src('../src/components/GameScreen.tsx');
+  const mapSrc = src('../src/components/WorldMap.tsx');
+  const home = src('../src/components/Home.tsx');
+  const sheets = src('../src/components/ActionSheets.tsx');
+  const personaSrc = src('../src/data/aiPersona.ts');
+
+  /* (a) 황금 항로 — 라운드마다 1쌍, 시드로 결정(온라인 동기화) */
+  const g = createGame({ simulation: true, countries: ['CN', 'DE', 'ZA', 'SA'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed: 10101 });
+  ok(Array.isArray(g.goldenRoute) && g.goldenRoute.length === 2, 'v10 황금 항로 — 상태에 저장');
+  ok(g.players.some((p) => p.id === g.goldenRoute![0]) && g.players.some((p) => p.id === g.goldenRoute![1]), 'v10 황금 항로 — 참가국 1쌍');
+  eq(goldenRouteFor(g.seed, g.round, g.players.map((p) => p.id)).join(','), g.goldenRoute!.join(','), 'v10 황금 항로 — 시드·라운드로 재현(온라인 동일)');
+  const ids = ['a', 'b', 'c', 'd'];
+  const seenPairs = new Set<string>();
+  for (let r = 1; r <= 10; r += 1) seenPairs.add([...goldenRouteFor(77, r, ids)].sort().join('|'));
+  ok(seenPairs.size >= 2, 'v10 황금 항로 — 라운드마다 쌍이 바뀐다', `${seenPairs.size}쌍`);
+  ok(isGoldenPair(g.goldenRoute, g.goldenRoute![1], g.goldenRoute![0]) && !isGoldenPair(g.goldenRoute, g.goldenRoute![0], g.goldenRoute![0]), 'v10 황금 항로 — 쌍 판정(방향 무관)');
+  const g2 = startRound(g, g.round + 1);
+  ok(Array.isArray(g2.goldenRoute) && g2.goldenRoute.length === 2, 'v10 황금 항로 — 다음 라운드에도 새로 정한다');
+  ok(g2.news.some((n) => /황금 항로/.test(n.text)), 'v10 황금 항로 — 라운드 소식');
+
+  /* (b) 황금 항로 교역 성사 → 양국 💰+1 */
+  let goldCheck = false;
+  let bonusOk = false;
+  for (const give of [{ money: 1 }, { money: 2 }, { food: 2 }] as Record<string, number>[]) {
+    for (const want of [{ food: 1 }, { food: 2 }, { money: 1 }] as Record<string, number>[]) {
+      const run = (withGolden: boolean) => {
+        const gg = structuredClone(g);
+        gg.event = null;
+        const actor = gg.players.find((p) => p.id === gg.activeId)!;
+        const target = gg.players.find((p) => p.id !== gg.activeId)!;
+        gg.goldenRoute = withGolden ? [actor.id, target.id] : [gg.players[2].id, gg.players[3].id];
+        actor.tradedThisRound = [];
+        target.tradedThisRound = [];
+        actor.partners = [];
+        target.partners = [];
+        const r = applyAction(gg, { type: 'tradeOffer', target: target.id, give: give as never, want: want as never }, actor.id, false);
+        return { r, actorId: actor.id, targetId: target.id };
+      };
+      const a = run(true);
+      if (!a.r.ok || !/성사/.test(a.r.message)) continue;
+      const b = run(false);
+      const dA = playerOf(a.r.state, a.actorId).res.money - playerOf(b.r.state, b.actorId).res.money;
+      const dT = playerOf(a.r.state, a.targetId).res.money - playerOf(b.r.state, b.targetId).res.money;
+      goldCheck = true;
+      // 제안해 성사시킨 쪽(actor)만 +1, 상대는 0
+      bonusOk = dA === GOLDEN_ROUTE_BONUS && dT === 0;
+      if (bonusOk) break;
+    }
+    if (bonusOk) break;
+  }
+  ok(goldCheck, 'v10 황금 항로 — 교역 성사 시나리오');
+  ok(bonusOk, 'v10 황금 항로 — 제안 성사 시 제안자 💰+1');
+  eq(GOLDEN_ROUTE_BONUS, 1, 'v10 황금 항로 보너스 — 💰+1');
+
+  /* (c) 세이브 마이그레이션 — 예전 세이브에도 황금 항로를 채운다 */
+  const legacy = structuredClone(g) as unknown as Record<string, unknown>;
+  delete legacy.goldenRoute;
+  const mig = migrateSave(legacy);
+  ok(!!mig && Array.isArray(mig.goldenRoute) && mig.goldenRoute.length === 2, 'v10 마이그레이션 — 황금 항로 기본값');
+
+  /* (d) 동적 확대 지도 — 월드맵이 화면 크기를 재고 바운딩 박스로 자른다 */
+  ok(/ResizeObserver/.test(mapSrc), 'v10 지도 — 컨테이너 크기 측정');
+  ok(/computeView/.test(mapSrc) && /bboxOf/.test(mapSrc), 'v10 지도 — 참전국 바운딩 박스 계산');
+  ok(/viewBox=\{`\$\{vx\.toFixed\(2\)\}/.test(mapSrc), 'v10 지도 — 동적 viewBox');
+  ok(/<image href="\/images\/world-map\.webp"/.test(mapSrc), 'v10 지도 — 배경 지도를 같은 좌표계로 확대');
+  ok(/zoom = true/.test(mapSrc) && /zoom\?: boolean/.test(mapSrc), 'v10 지도 — 확대 기본 켬(홈 배경은 끔)');
+  ok(/zoom=\{false\}/.test(home), 'v10 지도 — 홈 배경은 전체 세계');
+  ok(/route-golden/.test(mapSrc) && /황금 항로 · 제안/.test(mapSrc), 'v10 지도 — 황금 항로 금빛 점선 + 핀');
+  ok(/route-alliance/.test(mapSrc) && /route-trade/.test(mapSrc) && /route-betray/.test(mapSrc), 'v10 지도 — 동맹·교역·배신 선');
+  ok(/\.route-alliance \{[^}]*stroke: #1fb864/.test(css), 'v10 지도 — 동맹 초록 실선');
+  ok(/\.route-trade \{[^}]*stroke: #f4a51c/.test(css), 'v10 지도 — 교역 노랑 선');
+  ok(/\.route-golden \{[^}]*stroke: #ffd23e/.test(css), 'v10 지도 — 황금 항로 금빛 선');
+
+  /* (e) 지도 직접 터치 + 플로팅 미니 액션 팝업 */
+  ok(/onSelect=\{\(id\) => setSelectedId/.test(gs) && /popup=\{popupNode\}/.test(gs), 'v10 직접 터치 — 지도 노드 선택 → 팝업');
+  ok(/className="map-pop"/.test(gs) && /mp-btns/.test(gs), 'v10 직접 터치 — 플로팅 미니 액션');
+  ok(/UIIcon k="trade"/.test(gs) && /UIIcon k="diplomacy"/.test(gs) && /UIIcon k="aid"/.test(gs), 'v10 직접 터치 — 무역·동맹·원조 버튼');
+  ok(/openTrade\(selPlayer\.id\)/.test(gs) && /setAidTarget\(selPlayer\.id\)/.test(gs), 'v10 직접 터치 — 해당 국가로 시트 바로 열기');
+  ok(/onDeselect=\{\(\) => setSelectedId\(null\)\}/.test(gs) && /onClick=\{\(\) => onDeselect\?\.\(\)\}/.test(mapSrc), 'v10 직접 터치 — 빈 바다 누르면 닫힘');
+  ok(/setSelectedId\(\(cur\) => \(cur === id \? null : id\)\)/.test(gs), 'v10 직접 터치 — 같은 나라 다시 누르면 닫힘');
+  ok(/\.map-pop-anchor \{[^}]*z-index: 8/.test(css) && /clamp|Math\.max\(6, Math\.min/.test(mapSrc), 'v10 직접 터치 — 화면 경계 안쪽으로 클램프');
+  ok(/내 나라 발전/.test(gs) && /특별 계약/.test(gs) && /턴 넘기기/.test(gs) && /정보/.test(gs), 'v10 하단 도크 — 3개 버튼');
+  ok(/grid-template-columns: 1\.35fr 1fr 1\.15fr/.test(css), 'v10 하단 도크 — 3열 배치');
+
+  /* (f) 레이아웃 — 2×2 국가 카드 제거, 지도가 메인 */
+  ok(!/className="bd-rank"/.test(gs), 'v10 레이아웃 — 2×2 요약 카드 제거');
+  ok(/v10-map/.test(gs) && /\.worldmap-labels/.test(css) && /\.mnode \.mn-card/.test(css), 'v10 레이아웃 — 지도 중심 보드');
+  ok(/MAP_BUILDING_H = \[46, 52, 58, 64, 70\]/.test(mapSrc), 'v10 지도 — 건물 확대(46~70px)');
+
+  /* (g) Lv.3 분기 시각 구분 — 경제(금빛) / 외교(로열블루·보라) */
+  ok(/is-branch-\$\{branch\}/.test(mapSrc) && /is-branch-\$\{player\.branchChoice\}/.test(mapSrc), 'v10 분기 — 지도 건물·카드 분기 클래스');
+  ok(/bld-branch is-\$\{branch\}/.test(mapSrc) && /'경제' : '외교'/.test(mapSrc) || /경제[\s\S]{0,30}외교/.test(mapSrc), 'v10 분기 — 경제/외교 배지');
+  ok(/\.building\.is-branch-growth \.building-img \{[^}]*255, 196, 60/.test(css), 'v10 분기 — 경제 성장형 금빛 오라');
+  ok(/\.building\.is-branch-influence \.building-img \{[^}]*134, 122, 255/.test(css), 'v10 분기 — 국제 영향력형 로열블루·보라 오라');
+  ok(/\.bld-branch\.is-growth \{[^}]*ffd55e/.test(css) && /\.bld-branch\.is-influence \{[^}]*b9b1ff/.test(css), 'v10 분기 — 배지 색 구분');
+  ok(/is-branch-growth[\s\S]{0,200}radial-gradient/.test(css) && /is-branch-influence[\s\S]{0,200}radial-gradient/.test(css), 'v10 분기 — 바닥 링 발광');
+
+  /* (h) 텍스트 다이어트 — 짧은 핵심 구문 */
+  ok(!/10라운드 완주 후 최다 별 · 동점은 경제력 우위/.test(gs), 'v10 텍스트 — 성장 별 긴 문장 제거');
+  ok(!/무역 제안 \(턴 소모\)/.test(sheets) && !/원조 제안' : '원조 요청'} \(턴 소모\)/.test(sheets), 'v10 텍스트 — 버튼 괄호 설명 제거');
+  ok(personaOpenerPool('경제형', 'neutral').every((l) => l.length <= 18), 'v10 텍스트 — AI 대사 짧은 한 줄');
+  ok(worldBrief(createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 9301 })).every((l) => l.length <= 60), 'v10 텍스트 — 세계 정세 1줄');
+  const ruleItems = (home.match(/<li>/g) ?? []).length;
+  ok(ruleItems >= 8 && ruleItems <= 12, 'v10 텍스트 — 도움말 항목 압축', `${ruleItems}개`);
+
+  /* (i) PWA·온라인 안전장치 유지 */
+  const vite = src('../vite.config.ts');
+  ok(/registerType: 'prompt'/.test(vite) && /NetworkFirst/.test(vite) && /navigateFallback: undefined/.test(vite), 'v10 유지 — PWA 자동 업데이트 설정');
+  const vercelJson = JSON.parse(src('../vercel.json')) as { headers?: { source: string; headers: { key: string; value: string }[] }[] };
+  ok(!!vercelJson.headers?.some((h) => h.source === '/sw.js' && /no-store/.test(JSON.stringify(h.headers))), 'v10 유지 — sw.js no-store');
+  const onlineSrc = src('../src/net/room.ts');
+  const playSrc = src('../src/components/OnlinePlay.tsx');
+  ok(/instanceId/.test(onlineSrc) && /AbortController/.test(playSrc), 'v10 유지 — 온라인 instanceId·AbortController');
+  ok(/instanceId/.test(gs) && /setTimeout/.test(onlineSrc), 'v10 유지 — setTimeout 폴링·사건 커서');
+  ok(/\.sheet:has\(> \.sheet-cta\)/.test(css), 'v10 유지 — 바텀시트 하단 잘림 규칙');
+  ok(/display-mode: standalone/.test(css) && /safe-area-inset-bottom/.test(css), 'v10 유지 — standalone 안전 여백');
 }
 
 /* 결과 */

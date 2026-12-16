@@ -90,7 +90,7 @@ export default function CountrySheet({
             {!isMe && p.isAI && <em className="cs-tag">{STYLE_LABEL[p.style]}</em>}
           </h3>
           <p>
-            {d.capital} · 특화 {RESOURCE_LABEL[d.specialty].icon} {d.specialtyLabel} · {d.ability}
+            {d.capital} · {d.specialtyLabel} · {d.ability}
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -157,13 +157,11 @@ export default function CountrySheet({
           <em>{worthRank}위</em>
         </div>
       </div>
-      <p className="cs-econ-note">
-        💠 경제력 = 자원 환산(💰1 🌾2 ⚡3 🔬3). 게임 종료 때 1위(동률이면 모두) ⭐+1, 최종 별 동점이면 경제력 우선.
-      </p>
+      <p className="cs-econ-note">환산 💰1 🌾2 ⚡3 🔬3 · 1위 ⭐+1 · 동점 시 우선</p>
 
       <div className="cs-block">
         <div className="cs-h">
-          보유 자원 <em>괄호는 생산 · 환산 {worth}점</em>
+          보유 <em>생산 · 환산 {worth}</em>
         </div>
         <div className="cs-res">
           {ORDER.map((k) => (
@@ -175,8 +173,8 @@ export default function CountrySheet({
           ))}
         </div>
         <div className={`cs-note ${up.any ? 'is-warn' : ''}`}>
-          유지비 {needText} — 라운드 종료 때 차감
-          {up.any ? ` · ${lackText} 부족해 ⭐−1` : ' · 지금이면 충분'}
+          유지비 {needText}
+          {up.any ? ` · 부족 ${lackText} ⭐−1` : ' · 충분'}
         </div>
       </div>
 
@@ -209,22 +207,19 @@ export default function CountrySheet({
             {allies.length ? (
               allies.map((a) => (
                 <span key={a.id} className="cs-rel-main">
-                  🤝 <CountryFlag id={a.country} /> {country(a.country).short}와 동맹 (R{p.allySince?.[a.id] ?? game.round} 체결)
+                  🤝 <CountryFlag id={a.country} /> {country(a.country).short} 동맹 · R{p.allySince?.[a.id] ?? game.round}
                 </span>
               ))
             ) : (
-              <span className="cs-rel-main">아직 동맹 없음 · 최대 {RULES.alliance.max}개국</span>
+              <span className="cs-rel-main">동맹 없음 · 최대 {RULES.alliance.max}국</span>
             )}
             {(p.retaliationChoices ?? []).length > 0 && (
               <span className="cs-rel-warn">
-                ⚔️ {p.retaliationChoices.map((c) => country(playerOf(game, c.betrayerId).country).short).join(' · ')}에 대한 보복
-                기회가 남아 있습니다
+                ⚔️ 보복 기회: {p.retaliationChoices.map((c) => country(playerOf(game, c.betrayerId).country).short).join(' · ')}
               </span>
             )}
             {up.any && (
-              <span className="cs-rel-warn">
-                ⚠️ 유지비 부족 {lackText} — 라운드 종료 시 ⭐−1
-              </span>
+              <span className="cs-rel-warn">⚠️ 유지비 부족 {lackText} · ⭐−1</span>
             )}
           </div>
         ) : (
@@ -232,26 +227,24 @@ export default function CountrySheet({
             <span className={`cs-rel-main rel-${rel}`}>
               {rel ? REL_ICON[rel] : ''} {rel ? REL_LABEL[rel] : ''}
             </span>
-            {allies.some((a) => a.id === game.myId) && <span className="cs-rel-main">🤝 나와 동맹 중</span>}
+            {allies.some((a) => a.id === game.myId) && <span className="cs-rel-main">🤝 나와 동맹</span>}
             {allies
               .filter((a) => a.id !== game.myId)
               .map((a) => (
                 <span key={a.id} className="cs-rel-main">
-                  🤝 <CountryFlag id={a.country} /> {country(a.country).short}와 동맹 중
+                  🤝 <CountryFlag id={a.country} /> {country(a.country).short} 동맹
                 </span>
               ))}
             {p.noAllyUntil >= game.round && <span className="cs-rel-warn">재동맹 금지 R{p.noAllyUntil}까지</span>}
             {p.retaliationPenalty && p.retaliationPenalty.round === game.round && (
-              <span className="cs-rel-warn">⚔️ 보복으로 특화 생산 −{p.retaliationPenalty.amount} (이번 라운드)</span>
+              <span className="cs-rel-warn">⚔️ 보복: 특화 −{p.retaliationPenalty.amount} (이번 R)</span>
             )}
             {up.any && (
-              <span className="cs-rel-warn">
-                ⚠️ 유지비 부족 {lackText} — 라운드 종료 시 ⭐−1
-              </span>
+              <span className="cs-rel-warn">⚠️ 유지비 부족 {lackText} · ⭐−1</span>
             )}
             {p.dev < RULES.dev.max && (
               <span className="cs-rel-dim">
-                다음 발전 비용 💰{cost.money} ⚡{cost.energy} 🔬{cost.tech}
+                다음 발전 💰{cost.money} ⚡{cost.energy} 🔬{cost.tech}
               </span>
             )}
           </div>

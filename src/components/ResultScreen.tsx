@@ -38,7 +38,7 @@ const SOURCES: { key: keyof Player['starBreak']; label: string }[] = [
 ];
 
 const STAGE_AT = [420, 1180, 1960];
-const STAGE_LABEL = ['기본 별', '🎯 비밀임무', '🏅 공개상 3종'];
+const STAGE_LABEL = ['기본 별', '🎯 임무', '🏅 공개상'];
 
 /* ───────────── v9.1 — 라운드별 ⭐ 추이 · 세계의 역사 ───────────── */
 
@@ -62,7 +62,7 @@ function StarChart({ game }: { game: GameState }) {
     <div className="star-chart">
       <div className="sc-head">
         <b>
-          라운드별 <ResourceIcon k="star" size={12} /> 추이
+          라운드별 <ResourceIcon k="star" size={15} /> 추이
         </b>
         <em>R{series[0].round}–R{series[series.length - 1].round} · 마지막은 최종</em>
       </div>
@@ -113,7 +113,7 @@ function StarChart({ game }: { game: GameState }) {
             <span key={pl.id} className={pl.id === game.myId ? 'is-me' : ''}>
               <i style={{ background: country(pl.country).color }} />
               <CountryFlag id={pl.country} /> {country(pl.country).short}{' '}
-              <ResourceIcon k="star" size={10} />
+              <ResourceIcon k="star" size={13} />
               {pl.stars}
             </span>
           ))}
@@ -286,7 +286,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
         ) : (
           <>
             <h1 className="rh-gathering">최종 집계 중…</h1>
-            <p className="rh-sub">기본 별 → 🎯 비밀임무 → 🏅 공개상 3종 순서로 공개합니다.</p>
+            <p className="rh-sub">기본 별 → 임무 → 공개상</p>
           </>
         )}
 
@@ -310,7 +310,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
 
       {done && (
         <div className={`play-title badge-${story.title.badge}`}>
-          <span className="eyebrow">플레이 스타일</span>
+          <span className="eyebrow">스타일</span>
           <b>{story.title.title}</b>
           <em>{story.title.basis}</em>
           <ul>
@@ -335,7 +335,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
                 champion && p.tied ? 'is-tied' : ''
               }`}
             >
-              <span className="rk">{champion ? <UIIcon k="crown" size={15} /> : tied ? '=' : rk}</span>
+              <span className="rk">{champion ? <UIIcon k="crown" size={17} /> : tied ? '=' : rk}</span>
               <span className="rflag">
                 <CountryFlag id={p.country} title={`${d.short} 국기`} />
               </span>
@@ -343,7 +343,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
                 <span className="rtop">
                   <b>{d.name}</b>
                   <span className="rscore" key={`${p.id}-${stars}`} data-stars={stars}>
-                    <ResourceIcon k="star" size={13} />
+                    <ResourceIcon k="star" size={16} />
                     {stars}
                   </span>
                 </span>
@@ -409,7 +409,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
       </div>
 
       <div className={`award-reveal ${stage >= 2 ? 'is-open' : 'is-locked'}`}>
-        <span className="eyebrow">공개 경쟁상 3종 · 각 ⭐+1</span>
+        <span className="eyebrow">공개상 3종 · 각 ⭐+1</span>
         {AWARD_ROWS.map((row) => {
           const a = game.awards?.[row.key];
           const top = a ? Math.max(...Object.values(a.metric)) : 0;
@@ -436,7 +436,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
                     {a.tie && <i>공동 1위</i>}
                   </span>
                   <em className="aw-star">
-                    <ResourceIcon k="star" size={11} />+{a.star}
+                    <ResourceIcon k="star" size={14} />+{a.star}
                   </em>
                 </>
               ) : (
@@ -465,7 +465,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
           <StarChart game={game} />
           {beats.length > 0 && (
             <div className="world-history">
-              <span className="eyebrow">당신이 만든 세계의 역사</span>
+              <span className="eyebrow">세계의 역사</span>
               <div className="wh-list">
                 {beats.map((b) => (
                   <div key={b.key} className={`wh-row tone-${b.tone}`}>
@@ -478,14 +478,14 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
             </div>
           )}
           <button type="button" className="btn btn-ghost btn-block share-btn" onClick={copyShare}>
-            {shared ? '복사됨 ✓' : '📋 결과 복사 (우승국·최종 별·역사)'}
+            {shared ? '복사됨 ✓' : '📋 결과 복사'}
           </button>
 
           <div className="rh-score">
             <div>
               <span>내 별</span>
               <b>
-                <ResourceIcon k="star" size={14} />
+                <ResourceIcon k="star" size={17} />
                 {meRow?.total ?? 0}
               </b>
             </div>
@@ -515,7 +515,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
 
       <div className="result-actions">
         <button type="button" className="btn btn-primary btn-block" onClick={saveCard} disabled={cardState === 'busy'}>
-          <UIIcon k="medal" size={15} />{' '}
+          <UIIcon k="medal" size={17} />{' '}
           {cardState === 'busy'
             ? '카드 만드는 중…'
             : cardState === 'shared'
@@ -526,17 +526,17 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
         </button>
         {onRematch && (
           <button type="button" className="btn btn-gold btn-block" onClick={onRematch}>
-            <UIIcon k="trophy" size={15} /> 즉시 재대전 — 같은 국가·같은 상대
+            <UIIcon k="trophy" size={17} /> 즉시 재대전 · 같은 상대
           </button>
         )}
         {onRematchNewCountry && (
           <button type="button" className="btn btn-ghost btn-block" onClick={onRematchNewCountry}>
-            <UIIcon k="diplomacy" size={15} /> 국가 변경 후 재대전
+            <UIIcon k="diplomacy" size={17} /> 국가 변경 재대전
           </button>
         )}
         {!onRematch && rematchHint && <p className="tiny-note rematch-hint">{rematchHint}</p>}
         <button type="button" className="btn btn-ghost btn-block" onClick={onRestart}>
-          새 게임 시작 (국가 선택)
+          새 게임
         </button>
       </div>
     </div>
