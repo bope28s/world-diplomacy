@@ -78,6 +78,8 @@ while (Date.now() - started < 240000) {
   await wait(400);
 }
 
+// 결과 역전 공개(약 2초)를 마친 뒤 표를 캡처한다
+await wait(3400);
 const summary = await p.evaluate(() => ({
   result: !!document.querySelector('.result'),
   hero: document.querySelector('.result-hero h1')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
