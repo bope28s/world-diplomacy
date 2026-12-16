@@ -1042,7 +1042,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
 
       <div className="v51-deck">
         {/* v9.4 — 첫 플레이 1줄 팁(레이아웃을 밀지 않는 띠) */}
-        {tip && !briefOpen && !sheet && !activeEvent && !game.pendingDeal && (
+        {tip && !toast && !briefOpen && !sheet && !activeEvent && !game.pendingDeal && (
           <div className="mini-tip" role="status" aria-live="polite">
             <span className="mt-tag">TIP</span>
             <span className="mt-text">{TIP_DEFS[tip].text}</span>

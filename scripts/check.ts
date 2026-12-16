@@ -3654,7 +3654,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(tipsEnabled(), true, 'v9.4 팁 — 저장소가 없어도 기본 켜짐');
   ok(/mini-tip/.test(gs4) && /다시 보지 않기/.test(gs4), 'v9.4 팁 — 1줄 팁 UI');
   ok(
-    /!briefOpen && !sheet && !activeEvent && !game\.pendingDeal/.test(gs4),
+    /!toast && !briefOpen && !sheet && !activeEvent && !game\.pendingDeal/.test(gs4),
     'v9.4 팁 — 다른 팝업과 겹치지 않는다',
   );
   ok(/resetTips\(\)/.test(gs4) && /setTipsEnabled/.test(gs4), 'v9.4 팁 — 메뉴에서 끄기·초기화');

@@ -185,7 +185,9 @@ if (await p.locator('.brief-card').count()) {
 }
 
 /* ── 3) 보드: 기술 아이콘 · 참모 · 미니 팁 ── */
-await wait(900);
+// 토스트가 떠 있는 동안 팁은 숨는다(겹침 방지) — 토스트가 사라진 뒤 팁을 확인한다
+await p.locator('.toast').waitFor({ state: 'detached', timeout: 7000 }).catch(() => {});
+await wait(500);
 await shot('04-board');
 const board = await p.evaluate(() => {
   const tech = document.querySelector('.bd-res [data-icon="tech"]') ?? document.querySelector('[data-icon="tech"]');
@@ -242,6 +244,37 @@ const tipGone = await p.evaluate(() => ({
 }));
 check(!tipGone.visible, '미니 팁 — 닫으면 사라짐');
 check(/start/.test(tipGone.seen), '미니 팁 — 본 팁을 저장', tipGone.seen);
+
+/* ── 3-1) 메뉴: 팁 끄기 · 본 팁 기록 초기화 ── */
+await p.locator('.bd-top .icon-btn[aria-label="메뉴"]').click();
+await wait(500);
+const menu = await p.evaluate(() => ({
+  open: !!document.querySelector('.overlay'),
+  toggles: [...document.querySelectorAll('.overlay .toggle-line span')].map((s) => s.textContent.trim()),
+  reset: [...document.querySelectorAll('.overlay button')].some((b) => /본 팁 기록 초기화/.test(b.textContent ?? '')),
+}));
+check(menu.toggles.includes('첫 플레이 팁 보기'), '메뉴 — 팁 켜기/끄기', menu.toggles.join(','));
+check(menu.reset, '메뉴 — 본 팁 기록 초기화 버튼');
+const tipToggle = p.locator('.overlay .toggle-line', { hasText: '첫 플레이 팁 보기' }).locator('input');
+await tipToggle.uncheck();
+await wait(300);
+const offState = await p.evaluate(() => ({
+  off: localStorage.getItem('wd.tips.off'),
+  visible: !!document.querySelector('.mini-tip'),
+}));
+check(offState.off === '1', '메뉴 — 팁 끄면 저장', offState.off);
+await p.locator('.overlay button', { hasText: '본 팁 기록 초기화' }).click();
+await wait(400);
+const resetState = await p.evaluate(() => ({
+  seen: localStorage.getItem('wd.tips.seen'),
+  toast: document.querySelector('.toast')?.textContent ?? '',
+}));
+check(resetState.seen === null, '메뉴 — 팁 기록 초기화', String(resetState.seen));
+await p.keyboard.press('Escape');
+await wait(400);
+check(!(await p.locator('.mini-tip').count()), '메뉴 — 끈 뒤에는 팁이 뜨지 않는다');
+// 이후 검증을 위해 팁을 다시 켜 둔다
+await p.evaluate(() => localStorage.removeItem('wd.tips.off'));
 
 /* ── 4) AI 대사 존댓말 (동맹 시트) ── */
 await p.locator('.bact.act-ally').click();
