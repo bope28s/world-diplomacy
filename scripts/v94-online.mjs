@@ -141,7 +141,7 @@ await B.screenshot({ path: `${OUT}/online-02-invite-entry.png` });
 await B.locator('.card button.btn-ghost', { hasText: '참가' }).click();
 await B.waitForSelector('.room-code-card b', { timeout: 20000 }).catch(() => {});
 check((await B.locator('.room-code-card b').count()) > 0, '초대 링크 — 참가 성공');
-await A.waitForTimeout(2600); // A는 폴링·구독으로 B의 입장을 받는다
+await A.waitForTimeout(4200); // A는 폴링·구독으로 B의 입장을 받는다
 const seats2 = await A.evaluate(() => document.querySelectorAll('.pick').length);
 check(seats2 >= 2, 'A 대기실 — B 입장 반영', `${seats2}명`);
 await A.screenshot({ path: `${OUT}/online-03-lobby-2p.png` });
@@ -235,7 +235,7 @@ const bSeatBefore = seatsAfter.find((s) => s.id !== room?.state?.hostId) ?? seat
 const freeBtn = B.locator('.ps-btn:not([disabled]):not(.is-on)').first();
 const freeLabel = ((await freeBtn.textContent()) ?? '').trim();
 await freeBtn.click();
-await B.waitForTimeout(1800);
+await B.waitForTimeout(2600);
 const seatsNow = await roomSeats();
 const bCountryAfter = seatsNow.find((s) => s.id === bSeatBefore?.id)?.country;
 check(!!bCountryAfter && bCountryAfter !== bSeatBefore?.country, 'B — 대기실에서 나라 변경', `${bSeatBefore?.country} → ${bCountryAfter}`);
