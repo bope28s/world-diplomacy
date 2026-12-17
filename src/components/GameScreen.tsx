@@ -151,6 +151,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
+  /** v10.3 — 지도 나라 팝업 [무역]으로 열었을 때만 그 나라 1:1 전용(lockedTarget) */
+  const [tradeLock, setTradeLock] = useState<string | null>(null);
   const [allianceTarget, setAllianceTarget] = useState<string | null>(null);
   const [aidTarget, setAidTarget] = useState<string | null>(null);
   const [countryId, setCountryId] = useState<string | null>(null);
@@ -688,6 +690,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     ...(devNeed.energy > me.res.energy ? [{ k: 'energy' as const, n: devNeed.energy - me.res.energy }] : []),
     ...(devNeed.tech > me.res.tech ? [{ k: 'tech' as const, n: devNeed.tech - me.res.tech }] : []),
   ];
+  /** v10.3 — 부족 내역은 도크 부제 대신 버튼 설명(aria-label·title)·발전 시트에서 보여 준다 */
+  const devLackText = devLack.map((x) => `${RESOURCE_LABEL[x.k].name} ${x.n}`).join(' · ');
   // 자원 바 — 이번 라운드 유지비를 내고 나면 1개 이하로 남는 칸은 '유지비 주의'
   // (정확히 맞아 0개가 남는 경우도 경고, 이미 모자란 칸은 기존 빨강 '−n' 표시)
   const upkeepWatch = (k: 'money' | 'food' | 'energy' | 'tech'): number | null => {
@@ -812,8 +816,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (turnChanged && sheet === 'trade') setSheet(null);
   };
 
-  const openTrade = (target?: string) => {
-    setTradeTarget(target ?? null);
+  const openTrade = (target?: string, lock = false) => {
+    if (lock) {
+      setTradeLock(target ?? null);
+      setTradeTarget(null);
+    } else {
+      setTradeLock(null);
+      setTradeTarget(target ?? null);
+    }
     setSheet('trade');
   };
 
@@ -879,7 +889,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             disabled={!canAct}
             onClick={() => {
               closePop();
-              openTrade(selPlayer.id);
+              openTrade(selPlayer.id, true);
             }}
           >
             <UIIcon k="trade" size={17} /> 무역
@@ -913,17 +923,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <UIIcon k="diplomacy" size={17} /> 동맹
             </button>
           )}
+          {/* v10.3 — 원조는 동맹국끼리만: 비동맹국은 비활성 + '동맹 필요' 힌트 */}
           <button
             type="button"
-            className="mp-btn is-aid"
-            disabled={!canAct}
+            className={`mp-btn is-aid ${!selAlly ? 'is-locked-aid' : ''}`}
+            disabled={!canAct || !selAlly}
             onClick={() => {
               closePop();
               setAidTarget(selPlayer.id);
               setSheet('aid');
             }}
+            aria-label={selAlly ? `${selDef.short}에게 원조` : `${selDef.short} 원조 — 동맹이 필요합니다`}
+            title={selAlly ? undefined : '동맹국만 원조할 수 있습니다 — 먼저 동맹을 맺으세요'}
           >
             <UIIcon k="aid" size={17} /> 원조
+            {!selAlly && <em className="mp-note">동맹 필요</em>}
           </button>
           <button
             type="button"
@@ -1242,30 +1256,32 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {/* v10.1 — 하단 도크 6개(3열×2행): 발전·무역·동맹 / 원조·턴 넘김·정보 */}
       <div className="v51-deck v10-deck">
         <div className="bd-actions v10-dock">
+          {/* v10.3 — 발전이 막힌 상태(자원 부족·Lv.5)는 밝은 파랑 대신 어두운 비활성 톤.
+              누르면 부족 내역을 보여 주는 시트는 그대로 열린다. */}
           <button
             type="button"
-            className="bact act-dev v10-act is-primary"
+            className={`bact act-dev v10-act ${devMaxed || devLack.length ? 'is-off' : 'is-primary'}`}
             onClick={() => setSheet('dev')}
-            aria-label={`내 나라 발전 Lv.${me.dev} — 발전 시트 열기`}
+            aria-label={
+              devMaxed
+                ? `내 나라 발전 Lv.${me.dev} 최고 단계 — 발전 시트 열기`
+                : devLack.length
+                  ? `내 나라 발전 Lv.${me.dev} — 자원 부족(${devLackText}) — 발전 시트 열기`
+                  : `내 나라 발전 Lv.${me.dev} — 발전 시트 열기`
+            }
+            title={devLack.length ? `자원 부족: ${devLackText}` : undefined}
           >
             <span className="bact-ico">
               <UIIcon k="dev" size={22} />
             </span>
             <span className="bact-tx">
               <b>발전</b>
+              {/* v10.3 — 360px 3열 도크에서 ...으로 잘리지 않게 짧게: 부족 내역은 시트에서 */}
               <em className={devMaxed ? 'is-done' : devLack.length ? 'is-lack' : ''}>
                 {devMaxed ? (
                   '완료 · Lv5'
                 ) : devLack.length ? (
-                  <>
-                    {devLack.map((x, i) => (
-                      <span key={x.k} className="bact-lack">
-                        {i > 0 ? ' ' : ''}
-                        <ResourceIcon k={x.k} size={15} /> {x.n}
-                      </span>
-                    ))}{' '}
-                    부족
-                  </>
+                  '자원 부족'
                 ) : me.dev + 1 === 3 ? (
                   'Lv3 분기'
                 ) : (
@@ -1276,7 +1292,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               </em>
             </span>
           </button>
-          <button type="button" className="bact act-trade v10-act" onClick={() => setSheet('trade')} aria-label="무역 · 국제시장">
+          <button
+            type="button"
+            className="bact act-trade v10-act"
+            onClick={() => {
+              setTradeLock(null);
+              setTradeTarget(null);
+              setSheet('trade');
+            }}
+            aria-label="무역 · 국제시장"
+          >
             <span className="bact-ico">
               <UIIcon k="trade" size={22} />
             </span>
@@ -1299,10 +1324,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </span>
             <span className="bact-tx">
               <b>외교</b>
-              <em>{(me.allyIds ?? []).length}/{RULES.alliance.max} · 배신</em>
+              {/* v10.3 — 부제는 [동맹 n/2]로: 배신만 보이던 것을 동맹 수가 드러나게 */}
+              <em className={(me.allyIds ?? []).length === 0 ? 'is-off-count' : ''}>
+                동맹 {(me.allyIds ?? []).length}/{RULES.alliance.max}
+              </em>
             </span>
           </button>
-          <button type="button" className="bact act-aid v10-act" onClick={() => setSheet('aid')} aria-label="원조">
+          <button
+            type="button"
+            className="bact act-aid v10-act"
+            onClick={() => {
+              setAidTarget(null);
+              setSheet('aid');
+            }}
+            aria-label="원조"
+          >
             <span className="bact-ico">
               <UIIcon k="aid" size={22} />
             </span>
@@ -1394,13 +1430,26 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           targetId={countryId}
           onClose={() => setSheet(null)}
           onTrade={(id) => {
+            setTradeLock(null);
             setTradeTarget(id);
             setSheet('trade');
           }}
         />
       )}
       {sheet === 'trade' && (
-        <TradeSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} initialTarget={tradeTarget} />
+        <TradeSheet
+          game={game}
+          me={me}
+          myTurn={canAct}
+          onAction={run}
+          onClose={() => {
+            setSheet(null);
+            setTradeLock(null);
+            setTradeTarget(null);
+          }}
+          initialTarget={tradeTarget}
+          lockedTarget={tradeLock}
+        />
       )}
       {sheet === 'dev' && <DevSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />}
       {sheet === 'bid' && <BidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />}
@@ -1414,11 +1463,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             setSheet(null);
             setAllianceTarget(null);
           }}
-          initialTarget={allianceTarget}
+          lockedTarget={allianceTarget}
         />
       )}
       {sheet === 'aid' && (
-        <AidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => { setSheet(null); setAidTarget(null); }} initialTarget={aidTarget} />
+        <AidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => { setSheet(null); setAidTarget(null); }} lockedTarget={aidTarget} />
       )}
       {sheet === 'res' && <ResourceSheet game={game} me={me} onClose={() => setSheet(null)} />}
       {sheet === 'goal' && <GoalSheet game={game} me={me} onClose={() => setSheet(null)} />}

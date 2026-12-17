@@ -194,6 +194,10 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           </div>
           <p className="cd-ability">
             <b>{def.ability}</b>
+            {/* v10.3 — 고유 능력을 한눈에 알아보게 한 줄 설명을 함께 보여 준다(자원 표시는 SVG 아이콘) */}
+            <span className="cd-ability-detail">
+              <RichText text={def.abilityDetail} size={12} />
+            </span>
           </p>
           <div className="cd-produce">
             <span className="cd-prod-h">생산</span>

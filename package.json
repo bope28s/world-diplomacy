@@ -43,7 +43,10 @@
     "verify:v101": "node scripts/v101-verify.mjs",
     "preview:v101": "node scripts/v101-preview.mjs",
     "states:v102": "tsx scripts/v102-states.ts",
-    "verify:v102": "node scripts/v102-verify.mjs"
+    "verify:v102": "node scripts/v102-verify.mjs",
+    "states:v103": "tsx scripts/v103-states.ts",
+    "verify:v103": "node scripts/v103-verify.mjs",
+    "preview:v103": "node scripts/v103-preview.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

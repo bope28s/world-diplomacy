@@ -193,12 +193,25 @@ export function TradeSheet({
   onAction,
   onClose,
   initialTarget,
-}: BaseProps & { initialTarget?: string | null }) {
+  lockedTarget,
+}: BaseProps & { initialTarget?: string | null; lockedTarget?: string | null }) {
   const others = otherPlayers(game, me.id);
+  /**
+   * v10.3 — 지도 나라 팝업 [무역]으로만 `lockedTarget`이 들어온다.
+   *  · 1:1 전용: 탭(국가무역·국제시장)·상대 칩·타국 추천 거래를 숨기고 그 나라 조건만.
+   *  · 하단 도크 [무역]은 값이 없어 기존 전체 화면 그대로다.
+   */
+  const locked = lockedTarget ? others.find((o) => o.id === lockedTarget) ?? null : null;
+  const preset = locked ?? (initialTarget ? others.find((o) => o.id === initialTarget) ?? null : null);
+  const recs = useMemo(() => tradeRecommendations(game, me), [game, me]);
+  /** 1:1 전용 — 그 나라 추천 거래만 남기고, 없으면 추천 섹션 자체를 숨긴다 */
+  const lockRec = locked ? recs.find((r) => r.targetId === locked.id) : undefined;
+  const shownRecs = locked ? recs.filter((r) => r.targetId === locked.id) : recs;
   const [tab, setTab] = useState<'deal' | 'market'>('deal');
-  const [targetId, setTargetId] = useState(initialTarget ?? others[0]?.id ?? '');
-  const [give, setGive] = useState<Resources>(zero());
-  const [want, setWant] = useState<Resources>(zero());
+  const [targetId, setTargetId] = useState(preset?.id ?? others[0]?.id ?? '');
+  // 1:1 전용은 그 나라 추천 조건으로 보드를 채워 두고 수량만 조절하게 한다
+  const [give, setGive] = useState<Resources>(() => ({ ...zero(), ...(lockRec?.give ?? {}) }));
+  const [want, setWant] = useState<Resources>(() => ({ ...zero(), ...(lockRec?.want ?? {}) }));
   // v10.1 — 국제시장: 한 번에 1가지 자원만 · [사기|팔기] → 자원 1개 선택 → 수량 → 거래
   const [marketMode, setMarketMode] = useState<'buy' | 'sell'>('buy');
   const [mKey, setMKey] = useState<ResourceKey>(
@@ -206,24 +219,29 @@ export function TradeSheet({
   );
   const [mQty, setMQty] = useState(1);
 
-  const recs = useMemo(() => tradeRecommendations(game, me), [game, me]);
   /* 간편 협상 모드 — 추천 거래를 고르면 4종 수량 스텝퍼 대신 이 화면이 기본.
      여러 자원을 직접 섞고 싶을 때만 '직접 조절'로 기존 보드를 연다. */
   const firstRec = recs[0];
   const [simple, setSimple] = useState<{ targetId: string; give: Resources; want: Resources } | null>(() =>
-    !initialTarget && firstRec
+    !preset && firstRec
       ? { targetId: firstRec.targetId, give: { ...zero(), ...firstRec.give }, want: { ...zero(), ...firstRec.want } }
       : null,
   );
-  const [mode, setMode] = useState<'simple' | 'manual'>(!initialTarget && firstRec ? 'simple' : 'manual');
+  const [mode, setMode] = useState<'simple' | 'manual'>(!preset && firstRec ? 'simple' : 'manual');
 
   const target = game.players.find((p) => p.id === targetId) ?? others[0];
   const simpleTarget = simple ? game.players.find((p) => p.id === simple.targetId) ?? null : null;
 
   const pickRec = (r: { targetId: string; give: Partial<Resources>; want: Partial<Resources> }) => {
     sfx.tap();
-    setSimple({ targetId: r.targetId, give: { ...zero(), ...r.give }, want: { ...zero(), ...r.want } });
     setTargetId(r.targetId);
+    // 1:1 전용은 간편 카드로 넘어가지 않고 그 자리에서 보드 수량만 갈아 끼운다
+    if (locked) {
+      setGive({ ...zero(), ...r.give });
+      setWant({ ...zero(), ...r.want });
+      return;
+    }
+    setSimple({ targetId: r.targetId, give: { ...zero(), ...r.give }, want: { ...zero(), ...r.want } });
     setMode('simple');
   };
 
@@ -307,29 +325,42 @@ export function TradeSheet({
     <Modal onClose={onClose} title="무역" center={false}>
       <div className="sheet-head">
         <div>
-          <h3>무역</h3>
-          <p>제안 1턴 · 응답 무료 · 역제안 1회</p>
+          {/* v10.3 — 지도에서 들어오면 그 나라 1:1 전용 제목 */}
+          <h3 className={locked ? 'is-locked' : ''}>
+            {locked ? (
+              <>
+                <CountryFlag id={locked.country} title={`${country(locked.country).short} 국기`} />{' '}
+                {country(locked.country).short}
+                {gwa(country(locked.country).short)} 무역
+              </>
+            ) : (
+              '무역'
+            )}
+          </h3>
+          <p>{locked ? '이 나라와 1:1 · 제안 1턴 · 응답 무료' : '제안 1턴 · 응답 무료 · 역제안 1회'}</p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
           ✕
         </button>
       </div>
 
-      <div className="tabs v101-tabs">
-        <button type="button" className={tab === 'deal' ? 'is-on' : ''} onClick={() => setTab('deal')}>
-          국가무역
-        </button>
-        <button type="button" className={tab === 'market' ? 'is-on' : ''} onClick={() => setTab('market')}>
-          국제시장
-        </button>
-      </div>
+      {!locked && (
+        <div className="tabs v101-tabs">
+          <button type="button" className={tab === 'deal' ? 'is-on' : ''} onClick={() => setTab('deal')}>
+            국가무역
+          </button>
+          <button type="button" className={tab === 'market' ? 'is-on' : ''} onClick={() => setTab('market')}>
+            국제시장
+          </button>
+        </div>
+      )}
 
       {tab === 'deal' ? (
         <>
-          {recs.length > 0 && (
+          {shownRecs.length > 0 && (
             <div className="rec-list">
               <div className="inbox-head">추천 거래</div>
-              {recs.map((r) => {
+              {shownRecs.map((r) => {
                 const o = playerOf(game, r.targetId);
                 return (
                   <button
@@ -467,8 +498,10 @@ export function TradeSheet({
                   추천 조건 보기
                 </button>
               )}
-              <div className="field">
-                <label>상대</label>
+              <div className={`field ${locked ? 'is-locked' : ''}`}>
+                {!locked && (
+                  <>
+                    <label>상대</label>
             <div className="rival-row">
               {others.map((o) => {
                 const rel = relationship(game, me.id, o.id);
@@ -494,6 +527,8 @@ export function TradeSheet({
                 );
               })}
             </div>
+                  </>
+                )}
             {target && <p className="tiny-note">{demandLine(game, target)}</p>}
           </div>
 
@@ -703,23 +738,30 @@ function aidBundleFor(k: ResourceKey): Resources {
   return { ...zero(), [k]: Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k)))) };
 }
 
-export function AidSheet({ game, me, myTurn, onAction, onClose, initialTarget }: BaseProps & { initialTarget?: string | null }) {
+export function AidSheet({ game, me, myTurn, onAction, onClose, lockedTarget }: BaseProps & { lockedTarget?: string | null }) {
   const others = otherPlayers(game, me.id);
   /** v7.3 — 원조는 동맹국끼리만. 동맹이 없으면 시트 안에서 외교로 안내한다 */
   const allies = others.filter((o) => isAllied(game, me.id, o.id));
+  /** v10.3 — 지도 팝업 [원조]로만 들어온다: 그 나라 1:1 전용(대상 칩·제안/요청 전환·횟수 줄 숨김) */
+  const locked = lockedTarget ? others.find((o) => o.id === lockedTarget) ?? null : null;
   const [mode, setMode] = useState<'offer' | 'request'>('offer');
-  // 기본 상대는 '지금 바로 원조할 수 있는 동맹국' — 지도에서 누른 상대가 있으면 그 나라부터
+  // 기본 상대는 '지금 바로 원조할 수 있는 동맹국' — 지도에서 누른 상대가 있으면 그 나라
   const [targetId, setTargetId] = useState(() => {
     // v10.2 — 지도 팝업에서 누른 나라가 있으면 동맹이 아니어도 그 나라로 열어 불가 사유를 보여 준다
-    const pre = initialTarget ? others.find((o) => o.id === initialTarget) : null;
-    if (pre) return pre.id;
+    if (locked) return locked.id;
     return (allies.find((o) => aidPairAllowed(game, me, o)) ?? allies[0] ?? others[0])?.id ?? '';
   });
   const demands = tradeDemand(game, me);
   const offerKey: ResourceKey =
     ORDER.filter((k) => k !== 'food').sort((a, b) => me.res[b] - me.res[a])[0] ?? 'money';
   const requestKey: ResourceKey = demands.wants[0] ?? 'food';
-  const [bundle, setBundle] = useState<Resources>(() => aidBundleFor(requestKey));
+  /** v10.3 — 처음 열었을 때 바로 제안할 수 있도록: 제공 모드는 내가 가장 많이 가진 자원으로
+   *  기준(가치 7)을 넘는 수량을 채우되, 내 보유량을 넘지 않게 줄인다(예전엔 '보유보다 많음'으로 막혔다) */
+  const offerBundle = (): Resources => {
+    const q = Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(offerKey))));
+    return { ...zero(), [offerKey]: Math.max(0, Math.min(q, me.res[offerKey])) };
+  };
+  const [bundle, setBundle] = useState<Resources>(offerBundle);
   const target = game.players.find((p) => p.id === targetId) ?? others[0];
   const leader = [...game.players].sort((a, b) => b.stars - a.stars)[0];
 
@@ -727,7 +769,7 @@ export function AidSheet({ game, me, myTurn, onAction, onClose, initialTarget }:
     if (next === mode) return;
     sfx.tap();
     setMode(next);
-    setBundle(aidBundleFor(next === 'offer' ? offerKey : requestKey));
+    setBundle(next === 'offer' ? offerBundle() : aidBundleFor(requestKey));
   };
 
   const worth = aidWorth(bundle);
@@ -769,7 +811,17 @@ export function AidSheet({ game, me, myTurn, onAction, onClose, initialTarget }:
     <Modal onClose={onClose} title="원조" center={false}>
       <div className="sheet-head">
         <div>
-          <h3>원조</h3>
+          {/* v10.3 — 지도에서 들어오면 그 나라 1:1 전용 제목 */}
+          <h3 className={locked ? 'is-locked' : ''}>
+            {locked ? (
+              <>
+                <CountryFlag id={locked.country} title={`${country(locked.country).short} 국기`} />{' '}
+                {country(locked.country).short}에게 원조
+              </>
+            ) : (
+              '원조'
+            )}
+          </h3>
           <p>
             동맹끼리 · 주는 쪽 <b><ResourceIcon k="star" size={16} />+{RULES.aid.star}</b> · 1턴
           </p>
@@ -779,27 +831,32 @@ export function AidSheet({ game, me, myTurn, onAction, onClose, initialTarget }:
         </button>
       </div>
 
-      <div className="seg aid-seg">
-        <button type="button" className={mode === 'offer' ? 'on' : ''} onClick={() => switchMode('offer')}>
-          원조 제안 · 나 +1
-        </button>
-        <button type="button" className={mode === 'request' ? 'on' : ''} onClick={() => switchMode('request')}>
-          원조 요청 · 상대 +1
-        </button>
-      </div>
+      {!locked && (
+        <>
+          <div className="seg aid-seg">
+            <button type="button" className={mode === 'offer' ? 'on' : ''} onClick={() => switchMode('offer')}>
+              원조 제안 · 나 +1
+            </button>
+            <button type="button" className={mode === 'request' ? 'on' : ''} onClick={() => switchMode('request')}>
+              원조 요청 · 상대 +1
+            </button>
+          </div>
 
-      <div className="aid-counts">
-        <span className={giveLeft <= 0 ? 'is-off' : ''}>제공 {me.aidGiven}/{RULES.aid.maxGive}</span>
-        <span className={takeLeft <= 0 ? 'is-off' : ''}>요청 {me.aidTaken}/{RULES.aid.maxTake}</span>
-        <span>같은 나라 {RULES.aid.cooldownRounds}R 뒤</span>
-      </div>
+          <div className="aid-counts">
+            <span className={giveLeft <= 0 ? 'is-off' : ''}>제공 {me.aidGiven}/{RULES.aid.maxGive}</span>
+            <span className={takeLeft <= 0 ? 'is-off' : ''}>요청 {me.aidTaken}/{RULES.aid.maxTake}</span>
+            <span>같은 나라 {RULES.aid.cooldownRounds}R 뒤</span>
+          </div>
+        </>
+      )}
 
       {allies.length === 0 && (
         <p className="aid-need-ally">동맹국 없음 — <b>외교</b>에서 먼저 동맹</p>
       )}
 
-      <div className="field">
-        <label>{mode === 'offer' ? '누구에게 줄까요' : '누구에게 요청할까요'}</label>
+      {!locked && (
+        <div className="field">
+          <label>{mode === 'offer' ? '누구에게 줄까요' : '누구에게 요청할까요'}</label>
         <div className="rival-row">
           {others.map((o) => {
             const rel = relationship(game, me.id, o.id);
@@ -849,7 +906,8 @@ export function AidSheet({ game, me, myTurn, onAction, onClose, initialTarget }:
             );
           })}
         </div>
-      </div>
+        </div>
+      )}
 
       <div className="aid-pick">
         <span className="aid-pick-label">빠른 선택</span>
@@ -1280,7 +1338,8 @@ export function AllianceSheet({
   onAction,
   onClose,
   initialTarget,
-}: BaseProps & { initialTarget?: string | null }) {
+  lockedTarget,
+}: BaseProps & { initialTarget?: string | null; lockedTarget?: string | null }) {
   const others = otherPlayers(game, me.id);
   const [confirm, setConfirm] = useState<null | { kind: 'betray'; id: string }>(null);
   const allies = alliesOf(game, me);
@@ -1289,15 +1348,25 @@ export function AllianceSheet({
   /**
    * v10.2 — 지도 팝업에서 특정 나라로 열면 그 나라 확인 패널을 맨 먼저 띄운다.
    *  · 동맹국이면 바로 [배신 확인] · 아직 동맹이 아니면 바로 [동맹 제안 확인]
+   * v10.3 — 지도 팝업으로만 `lockedTarget`이 들어온다. 그때는 그 나라 카드만 남기고
+   *          아래 전체 외교 목록(동맹 자리·타국 목록·보복)을 모두 숨긴다.
    */
+  const focusId = lockedTarget ?? initialTarget ?? null;
+  const lockName = lockedTarget ? others.find((o) => o.id === lockedTarget) ?? null : null;
   const [focus, setFocus] = useState<{ id: string; mode: 'offer' | 'betray' } | null>(() => {
-    if (!initialTarget) return null;
-    const p = others.find((o) => o.id === initialTarget);
+    if (!focusId) return null;
+    const p = others.find((o) => o.id === focusId);
     if (!p) return null;
     return { id: p.id, mode: (me.allyIds ?? []).includes(p.id) ? 'betray' : 'offer' };
   });
   const focusPlayer = focus ? others.find((o) => o.id === focus.id) ?? null : null;
   const focusIsAlly = !!focusPlayer && isAllied(game, me.id, focusPlayer.id);
+  /** 1:1 전용 모드 — 지도에서 들어와 그 나라 카드만 보여 준다 */
+  const locked = !!lockName;
+  const closeFocus = () => {
+    if (locked) onClose();
+    else setFocus(null);
+  };
 
   const focusPanel = (() => {
     if (!focus || !focusPlayer) return null;
@@ -1326,7 +1395,7 @@ export function AllianceSheet({
             {steal}개 탈취
           </span>
           <div className="row">
-            <button type="button" className="btn btn-quiet" onClick={() => setFocus(null)}>
+            <button type="button" className="btn btn-quiet" onClick={closeFocus}>
               취소
             </button>
             <button
@@ -1368,8 +1437,9 @@ export function AllianceSheet({
           {slotsFull ? ' · 내 자리 꽉 참' : ''}
           {blocked >= game.round ? ` · R${blocked + 1}부터` : ''}
         </span>
+        {locked && <PersonaLine game={game} me={me} targetId={f.id} kind="alliance" phase="offer" />}
         <div className="row">
-          <button type="button" className="btn btn-quiet" onClick={() => setFocus(null)}>
+          <button type="button" className="btn btn-quiet" onClick={closeFocus}>
             취소
           </button>
           <button
@@ -1392,10 +1462,35 @@ export function AllianceSheet({
     <Modal onClose={onClose} title="외교" center={false}>
       <div className="sheet-head">
         <div>
-          <h3>외교 · 동맹 · 배신</h3>
+          {/* v10.3 — 지도에서 들어오면 그 나라 1:1 전용 제목 */}
+          <h3 className={locked ? 'is-locked' : ''}>
+            {locked && lockName ? (
+              <>
+                <CountryFlag id={lockName.country} title={`${country(lockName.country).short} 국기`} />{' '}
+                {country(lockName.country).short}
+                {focus?.mode === 'betray' && focusIsAlly ? ' 배신' : `${gwa(country(lockName.country).short)} 동맹`}
+              </>
+            ) : (
+              '동맹 · 배신'
+            )}
+          </h3>
           <p>
-            최대 {RULES.alliance.max}국 · 매 라운드 특화 +{RULES.alliance.productionBonus}(자금 +{RULES.alliance.moneyBonus}) · 첫 동맹{' '}
-            <b><ResourceIcon k="star" size={16} />+{RULES.alliance.firstStar}</b>
+            {locked && lockName ? (
+              focus?.mode === 'betray' && focusIsAlly ? (
+                <>
+                  동맹 해지 · 특화 탈취 · <b><ResourceIcon k="star" size={16} />1턴</b>
+                </>
+              ) : (
+                <>
+                  이 나라와 1:1 · 제안 1턴 · 첫 동맹 <b><ResourceIcon k="star" size={16} />+{RULES.alliance.firstStar}</b>
+                </>
+              )
+            ) : (
+              <>
+                최대 {RULES.alliance.max}국 · 매 라운드 특화 +{RULES.alliance.productionBonus}(자금 +{RULES.alliance.moneyBonus}) · 첫 동맹{' '}
+                <b><ResourceIcon k="star" size={16} />+{RULES.alliance.firstStar}</b>
+              </>
+            )}
           </p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -1405,6 +1500,8 @@ export function AllianceSheet({
 
       {focusPanel}
 
+      {!locked && (
+        <>
       {(me.retaliationChoices ?? []).map((choice) => {
         const betrayer = playerOf(game, choice.betrayerId);
         return (
@@ -1580,6 +1677,13 @@ export function AllianceSheet({
         })}
       </div>
       <p className="tiny-note">동맹 제안 1턴 · 거절돼도 턴 소모</p>
+        </>
+      )}
+      {locked && (
+        <p className="tiny-note">
+          {focus?.mode === 'betray' && focusIsAlly ? '배신은 1턴 · 되돌릴 수 없습니다' : '이 나라와 1:1 · 제안 1턴 · 거절돼도 턴 소모'}
+        </p>
+      )}
     </Modal>
   );
 }

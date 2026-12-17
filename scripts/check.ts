@@ -28,6 +28,7 @@ import {
   resultStandings,
   standingStars,
   stepAITurn,
+  tradeRecommendations,
   contractForRound,
   KR_TECH_TRADE_MONEY,
   AU_AID_MONEY,
@@ -66,7 +67,7 @@ import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
 import { previewRows, previewText } from '../src/lib/preview';
 import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/ResourceIcon';
 import RichText, { splitRich } from '../src/components/RichText';
-import { AllianceSheet, DealSheet, PersonaLine } from '../src/components/ActionSheets';
+import { AidSheet, AllianceSheet, DealSheet, PersonaLine, TradeSheet } from '../src/components/ActionSheets';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { keyBeats, starSeries } from '../src/lib/history';
@@ -3963,7 +3964,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/onSelect=\{\(id\) => setSelectedId/.test(gs) && /popup=\{popupNode\}/.test(gs), 'v10 직접 터치 — 지도 노드 선택 → 팝업');
   ok(/className="map-pop"/.test(gs) && /mp-btns/.test(gs), 'v10 직접 터치 — 플로팅 미니 액션');
   ok(/UIIcon k="trade"/.test(gs) && /UIIcon k="diplomacy"/.test(gs) && /UIIcon k="aid"/.test(gs), 'v10 직접 터치 — 무역·동맹·원조 버튼');
-  ok(/openTrade\(selPlayer\.id\)/.test(gs) && /setAidTarget\(selPlayer\.id\)/.test(gs), 'v10 직접 터치 — 해당 국가로 시트 바로 열기');
+  ok(/openTrade\(selPlayer\.id, true\)/.test(gs) && /setAidTarget\(selPlayer\.id\)/.test(gs), 'v10 직접 터치 — 해당 국가로 시트 바로 열기');
   ok(/onDeselect=\{\(\) => setSelectedId\(null\)\}/.test(gs) && /onClick=\{\(\) => onDeselect\?\.\(\)\}/.test(mapSrc), 'v10 직접 터치 — 빈 바다 누르면 닫힘');
   ok(/setSelectedId\(\(cur\) => \(cur === id \? null : id\)\)/.test(gs), 'v10 직접 터치 — 같은 나라 다시 누르면 닫힘');
   ok(/\.map-pop-anchor \{[^}]*z-index: 8/.test(css) && /clamp|Math\.max\(6, Math\.min/.test(mapSrc), 'v10 직접 터치 — 화면 경계 안쪽으로 클램프');
@@ -4370,16 +4371,16 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   /* (e) 하단 메뉴 외교 · 지도 팝업 직접 연결 · 동맹→배신 전환 */
   const dockRegion2 = gs.slice(gs.indexOf('bd-actions v10-dock'), gs.indexOf("sheet === 'info'"));
   ok(/<b>외교<\/b>/.test(dockRegion2) && !/<b>동맹<\/b>/.test(dockRegion2), 'v10.2 도크 — 동맹 → 외교');
-  ok(/aria-label="외교 — 동맹 · 배신"/.test(dockRegion2) && /\} · 배신/.test(dockRegion2), 'v10.2 도크 — 부제에 배신 명시');
+  ok(/aria-label="외교 — 동맹 · 배신"/.test(dockRegion2) && /동맹 \{\(me\.allyIds \?\? \[\]\)\.length\}\/\{RULES\.alliance\.max\}/.test(dockRegion2), 'v10.3 도크 — 부제 [동맹 n/2]');
   ok(/setAllianceTarget\(null\);[\s\S]{0,40}setSheet\('alliance'\);/.test(dockRegion2), 'v10.2 도크 — 외교 시트 열기');
   const popRegion = gs.slice(gs.indexOf('const popupNode'), gs.indexOf('bd v51 v10 ${myTurn'));
-  ok(popRegion.length > 200 && /openTrade\(selPlayer\.id\)/.test(popRegion), 'v10.2 지도 팝업 — [무역] 그 나라 국가무역');
+  ok(popRegion.length > 200 && /openTrade\(selPlayer\.id, true\)/.test(popRegion), 'v10.2 지도 팝업 — [무역] 그 나라 국가무역');
   ok(/selAlly \? \(/.test(popRegion) && /className="mp-btn is-betray"/.test(popRegion) && /setAllianceTarget\(selPlayer\.id\)/.test(popRegion), 'v10.2 지도 팝업 — 동맹국이면 [배신] 버튼');
   ok(/className="mp-btn is-ally"/.test(popRegion) && /<UIIcon k="betray" size=\{17\} \/> 배신/.test(popRegion) && /<UIIcon k="diplomacy" size=\{17\} \/> 동맹/.test(popRegion), 'v10.2 지도 팝업 — 비동맹 [동맹]·동맹 [배신] 라벨');
   ok(/setAidTarget\(selPlayer\.id\)/.test(popRegion) && /openCountry\(selPlayer\.id\)/.test(popRegion), 'v10.2 지도 팝업 — 원조·정보 직접 연결');
   ok(/\.map-pop \.mp-btn\.is-betray \{[^}]*background: #ffe1dc/.test(css), 'v10.2 지도 팝업 — 배신 버튼 경고 톤');
   ok(/'betray'/.test(iconSrc) && /k === 'betray'/.test(iconSrc), 'v10.2 아이콘 — 배신 UIIcon');
-  ok(/initialTarget\?: string \| null/.test(sheets) && /mode: \(me\.allyIds \?\? \[\]\)\.includes\(p\.id\) \? 'betray' : 'offer'/.test(sheets), 'v10.2 외교 — 대상별 확인 패널 진입');
+  ok(/lockedTarget\?: string \| null/.test(sheets) && /mode: \(me\.allyIds \?\? \[\]\)\.includes\(p\.id\) \? 'betray' : 'offer'/.test(sheets), 'v10.2 외교 — 대상별 확인 패널 진입');
   ok(/ally-focus is-betray/.test(sheets) && /ally-focus is-offer/.test(sheets) && /마지막 라운드에는 배신할 수 없습니다/.test(sheets), 'v10.2 외교 — 동맹 제안/배신 확인 패널·10R 배신 불가');
   ok(/\.ally-focus \{[^}]*border-radius: 12px/.test(css) && /\.ally-focus\.is-betray \{[^}]*background: #fff4f1/.test(css), 'v10.2 외교 — 확인 패널 스타일');
   ok(/\.rt \.ri\.rt-i \{[^}]*vertical-align/.test(css) && /\.deal-title/.test(css) && /\.deal-note/.test(css), 'v10.2 스타일 — RichText 아이콘·협상 제목');
@@ -4397,7 +4398,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     const htmlLast = renderToStaticMarkup(createElement(AllianceSheet, { game: gg, me: meG, myTurn: true, onAction: () => {}, onClose: () => {}, initialTarget: aiP.id }));
     ok(/마지막 라운드에는 배신할 수 없습니다/.test(htmlLast) && /마지막 라운드 배신 불가/.test(htmlLast), 'v10.2 외교 — 10R 배신 불가 반영');
     const htmlAll = renderToStaticMarkup(createElement(AllianceSheet, { game: gg, me: meG, myTurn: true, onAction: () => {}, onClose: () => {} }));
-    ok(!/ally-focus/.test(htmlAll) && /외교 · 동맹 · 배신/.test(htmlAll), 'v10.2 외교 — 도크에서 열면 전체 목록');
+    ok(!/ally-focus/.test(htmlAll) && /동맹 · 배신/.test(htmlAll), 'v10.2 외교 — 도크에서 열면 전체 목록');
   }
 
   /* (f) 8개국 5단계 건물 40종 — 기존 24장 재배치 + 새 중간 16장 */
@@ -4417,6 +4418,175 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/\[string, string, string, string, string\]/.test(bSrc), 'v10.2 건물 — 나라당 5장 타입');
   const cs = src('../src/components/CountrySheet.tsx');
   ok(/Record<1 \| 2 \| 3 \| 4 \| 5, string>/.test(cs) && /고도화/.test(cs), 'v10.2 건물 — 나라 전황 5단계 이름');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v10.3 — 지도 나라 클릭 = 그 나라 1:1 전용 메뉴
+           (비동맹 [원조] 비활성 · 무역/동맹·배신/원조 잠금 · 도크 전체 메뉴 유지)
+   ═══════════════════════════════════════════════════════════ */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const css = src('../src/index.css');
+  const gs = src('../src/components/GameScreen.tsx');
+  const sheets = src('../src/components/ActionSheets.tsx');
+  const popRegion = gs.slice(gs.indexOf('const popupNode'), gs.indexOf('bd v51 v10 ${myTurn'));
+  const dockRegion3 = gs.slice(gs.indexOf('bd-actions v10-dock'), gs.indexOf("sheet === 'info'"));
+
+  /* (a) 지도 팝업 — 비동맹국 [원조] 비활성 + '동맹 필요' 힌트 */
+  ok(popRegion.length > 200 && /disabled=\{!canAct \|\| !selAlly\}/.test(popRegion), 'v10.3 지도 팝업 — 비동맹 [원조] 비활성');
+  ok(/is-aid \$\{!selAlly \? 'is-locked-aid' : ''\}/.test(popRegion), 'v10.3 지도 팝업 — 비활성 스타일 클래스');
+  ok(/<em className="mp-note">동맹 필요<\/em>/.test(popRegion), 'v10.3 지도 팝업 — [동맹 필요] 힌트');
+  ok(/원조 — 동맹이 필요합니다/.test(popRegion), 'v10.3 지도 팝업 — 비활성 사유 aria-label');
+  ok(
+    /\.map-pop \.mp-btn\.is-aid\.is-locked-aid:disabled \{[^}]*background: #eceff3/.test(css) &&
+      /\.map-pop \.mp-btn \.mp-note \{[^}]*font-size: 11px/.test(css),
+    'v10.3 지도 팝업 — 회색 비활성·힌트 스타일',
+  );
+  ok(/openTrade\(selPlayer\.id, true\)/.test(popRegion) && /lockedTarget=\{tradeLock\}/.test(gs), 'v10.3 지도 팝업 — [무역] 그 나라 1:1');
+  ok(
+    /setAllianceTarget\(selPlayer\.id\)/.test(popRegion) && /lockedTarget=\{allianceTarget\}/.test(gs),
+    'v10.3 지도 팝업 — [동맹]/[배신] 그 나라 1:1',
+  );
+  ok(/setAidTarget\(selPlayer\.id\)/.test(popRegion) && /lockedTarget=\{aidTarget\}/.test(gs), 'v10.3 지도 팝업 — [원조] 그 나라 1:1');
+  /* 하단 도크는 잠금 없이 전체 메뉴 */
+  ok(
+    /setTradeLock\(null\);/.test(dockRegion3) && /setAllianceTarget\(null\);/.test(dockRegion3) && /setAidTarget\(null\);/.test(dockRegion3),
+    'v10.3 도크 — 전체 메뉴(잠금·대상 없이 연다)',
+  );
+
+  /* (b) 무역 — 잠금이면 탭·상대 칩·타국 추천 숨기고 그 나라 보드만 */
+  const g3 = createGame({ myCountry: 'KR', aiCountries: ['AU', 'US', 'CN'], seed: 4310 });
+  g3.phase = 'play';
+  const me3 = playerOf(g3, g3.myId);
+  const au = g3.players.find((p) => p.country === 'AU')!;
+  const us = g3.players.find((p) => p.country === 'US')!;
+  const recs3 = tradeRecommendations(g3, me3);
+  const auRec = recs3.filter((r) => r.targetId === au.id).length;
+  const tradeAu = renderToStaticMarkup(
+    createElement(TradeSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {}, lockedTarget: au.id }),
+  );
+  const tradeUs = renderToStaticMarkup(
+    createElement(TradeSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {}, lockedTarget: us.id }),
+  );
+  ok(/호주와 무역/.test(tradeAu), 'v10.3 무역 1:1 — 제목 [호주와 무역](받침 없음=와)');
+  ok(/미국과 무역/.test(tradeUs), 'v10.3 무역 1:1 — 제목 [미국과 무역](받침 있음=과)');
+  ok(!/>국가무역</.test(tradeAu) && !/>국제시장</.test(tradeAu) && /h3 class="is-locked"/.test(tradeAu), 'v10.3 무역 1:1 — 탭 숨김');
+  ok(!/rival-row/.test(tradeAu), 'v10.3 무역 1:1 — 상대 선택 칩 숨김');
+  eq((tradeAu.match(/rec-card/g) ?? []).length, auRec, 'v10.3 무역 1:1 — 그 나라 추천 거래만');
+  ok(
+    /trade-board/.test(tradeAu) && /내가 주는 것/.test(tradeAu) && /내가 받는 것/.test(tradeAu) && /무역 제안 · 1턴/.test(tradeAu),
+    'v10.3 무역 1:1 — 내가 주는 것 ↔ 내가 받는 것 + 제안 버튼',
+  );
+  const tradeDock = renderToStaticMarkup(createElement(TradeSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {} }));
+  ok(/>국가무역</.test(tradeDock) && />국제시장</.test(tradeDock) && !/is-locked/.test(tradeDock), 'v10.3 무역 도크 — 탭·전체 화면 그대로');
+  ok(
+    (tradeDock.match(/rec-card/g) ?? []).length >= (tradeAu.match(/rec-card/g) ?? []).length && recs3.length >= 2,
+    'v10.3 무역 도크 — 추천 거래 전체',
+    `도크 ${(tradeDock.match(/rec-card/g) ?? []).length} · 잠금 ${(tradeAu.match(/rec-card/g) ?? []).length}`,
+  );
+
+  /* (c) 외교 — 잠금이면 동맹 자리·타국 목록·보복 목록을 모두 숨기고 그 나라 카드만 */
+  const allyOffer = renderToStaticMarkup(
+    createElement(AllianceSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {}, lockedTarget: au.id }),
+  );
+  ok(/ally-focus is-offer/.test(allyOffer) && /호주와 동맹/.test(allyOffer), 'v10.3 외교 1:1 — 제목 [호주와 동맹] + 동맹 제안 카드');
+  ok(
+    !/ally-slots/.test(allyOffer) && !/target-list/.test(allyOffer) && !/persona-list/.test(allyOffer) && !/빈 동맹 자리/.test(allyOffer),
+    'v10.3 외교 1:1 — 타국 목록·동맹 자리 숨김',
+  );
+  ok(/persona-line/.test(allyOffer), 'v10.3 외교 1:1 — 그 나라 AI 한 마디');
+  linkAlly(g3, me3.id, au.id, 1);
+  const allyBetray = renderToStaticMarkup(
+    createElement(AllianceSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {}, lockedTarget: au.id }),
+  );
+  ok(
+    /ally-focus is-betray/.test(allyBetray) && /호주 배신/.test(allyBetray) && !/ally-slots/.test(allyBetray) && !/target-list/.test(allyBetray),
+    'v10.3 외교 1:1 — 제목 [호주 배신] + 배신 확인 카드만',
+  );
+  const allianceDock = renderToStaticMarkup(createElement(AllianceSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {} }));
+  ok(
+    /동맹 · 배신/.test(allianceDock) && /ally-slots/.test(allianceDock) && /target-list/.test(allianceDock),
+    'v10.3 외교 도크 — 전체 목록 그대로',
+  );
+
+  /* (d) 원조 — 잠금이면 대상 칩·제안/요청 전환·횟수 줄을 숨기고 그 나라만 */
+  const aidLocked = renderToStaticMarkup(
+    createElement(AidSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {}, lockedTarget: au.id }),
+  );
+  ok(/호주에게 원조/.test(aidLocked) && /h3 class="is-locked"/.test(aidLocked), 'v10.3 원조 1:1 — 제목 [호주에게 원조]');
+  ok(!/rival-row/.test(aidLocked) && !/aid-seg/.test(aidLocked) && !/aid-counts/.test(aidLocked), 'v10.3 원조 1:1 — 대상 칩·모드 전환 숨김');
+  ok(
+    /aid-board/.test(aidLocked) && /aid-summary/.test(aidLocked) && /원조 제안 · 1턴/.test(aidLocked) && /persona-line/.test(aidLocked),
+    'v10.3 원조 1:1 — 수량·가치/별·AI 한 마디·제안 버튼',
+  );
+  ok(!/hint-line is-warn/.test(aidLocked), 'v10.3 원조 1:1 — 가능한 동맹국은 막힘 안내 없음');
+  const aidDock = renderToStaticMarkup(createElement(AidSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {} }));
+  ok(/rival-row/.test(aidDock) && /aid-seg/.test(aidDock) && /aid-counts/.test(aidDock), 'v10.3 원조 도크 — 대상 칩·모드 전환 그대로');
+  /* 비동맹을 직접 넣어도 그 나라로 열리고 사유가 보인다(방어) */
+  const aidNonAlly = renderToStaticMarkup(
+    createElement(AidSheet, { game: g3, me: me3, myTurn: true, onAction: () => {}, onClose: () => {}, lockedTarget: us.id }),
+  );
+  ok(/미국에게 원조/.test(aidNonAlly) && /동맹국이 아닙니다/.test(aidNonAlly), 'v10.3 원조 1:1 — 비동맹이면 사유 표시');
+
+  /* (e) 발전 도크 버튼 — 막힌 상태는 어두운 비활성 톤, 부제는 짧게 */
+  ok(/is-primary/.test(gs) && /devMaxed \|\| devLack\.length \? 'is-off' : 'is-primary'/.test(gs), 'v10.3 도크 — 발전 불가时 is-off');
+  ok(/devLack\.length \?\(\s*'자원 부족'|\) : devLack\.length \? \(\s*'자원 부족'/.test(gs), 'v10.3 도크 — 부제 [자원 부족](짧게)');
+  ok(/devLackText/.test(gs) && /자원 부족\(\$\{devLackText\}\)/.test(gs), 'v10.3 도크 — 부족 내역은 aria-label로');
+  ok(
+    /\.bd\.v51 \.v10-dock \.v10-act\.is-off \{[^}]*background: rgba\(255, 255, 255, 0\.05\)/.test(css) &&
+      /\.bd\.v51 \.v10-dock \.v10-act\.is-off \.bact-tx em\.is-lack \{[^}]*color: #e2a08f/.test(css),
+    'v10.3 도크 — 어두운 비활성 톤 스타일',
+  );
+  ok(
+    /동맹 \{\(me\.allyIds \?\? \[\]\)\.length\}\/\{RULES\.alliance\.max\}/.test(dockRegion3) && !/· 배신<\/em>/.test(dockRegion3),
+    'v10.3 도크 — 외교 부제 [동맹 n/2](0/2도 자연스럽게)',
+  );
+
+  /* (f) 한국 Lv.1~5 새 디자인 — 5장 모두 새 원본에서 나온다 */
+  const bs3 = src('../scripts/build-buildings-v102.py');
+  ok(/if cid == 'kr':\s+return SRC103 \/ f'kr-\{stage\}\.png'/.test(bs3), 'v10.3 건물 — 한국은 Lv.1~5를 새 원본(raw/buildings-v103)에서');
+  let krRaw = 0;
+  for (const st of [1, 2, 3, 4, 5]) {
+    if (existsSync(new URL(`../raw/buildings-v103/kr-${st}.png`, import.meta.url))) krRaw += 1;
+  }
+  eq(krRaw, 5, 'v10.3 건물 — 한국 새 원본 5장');
+  const krFiles = [1, 2, 3, 4, 5].map((st) => `..${'/public/buildings/kr-' + st + '.webp'}`);
+  const krSizes = krFiles.map((f) => (existsSync(new URL(f, import.meta.url)) ? statSync(new URL(f, import.meta.url)).size : 0));
+  ok(krSizes.every((n) => n > 4000 && n <= 40 * 1024), 'v10.3 건물 — 한국 5장 모두 4~40KB(경량)', krSizes.map((n) => Math.round(n / 1024)).join(','));
+  ok(new Set(krSizes).size >= 4, 'v10.3 건물 — 한국 5장 크기가 제각각(같은 그림 아님)', krSizes.join(','));
+  ok(existsSync(new URL('../raw/buildings-v103/_sheet-kr-v103.webp', import.meta.url)), 'v10.3 건물 — 한국 5단계 비교 시트');
+  ok(/if len\(kr_items\) == 5:/.test(bs3) && /sheet_row\(kr_items/.test(bs3), 'v10.3 건물 — 비교 시트 자동 생성');
+
+  /* (g) 8개국 소개·능력 문구 — 어색한 표현 0 · 숫자는 그대로 */
+  const cs3 = src('../src/data/countries.ts');
+  for (const bad of ['밥상은 비는', '판을 사는', '밥상을 사 오는', '판을 키우는', '적은 사람', '나누 진다']) {
+    ok(!cs3.includes(bad), `v10.3 문구 — 어색한 표현 제거(${bad})`);
+  }
+  const taglines = DEFAULT_POOL.map((id) => country(id).tagline);
+  ok(taglines.every((t) => t.length >= 8 && t.length <= 26), 'v10.3 문구 — 8개국 소개 한 줄 길이', taglines.map((t) => t.length).join(','));
+  eq(new Set(taglines).size, 8, 'v10.3 문구 — 8개국 소개 모두 다름');
+  const abilityLabels = DEFAULT_POOL.map((id) => country(id).ability);
+  ok(abilityLabels.every((t) => t.length <= 14), 'v10.3 문구 — 능력 배지가 홈 카드에 들어가는 길이', abilityLabels.join(' | '));
+  ok(
+    DEFAULT_POOL.every((id) => /(다|요|니다)\.$/.test(country(id).abilityDetail)),
+    'v10.3 문구 — 능력 설명이 문장으로 끝난다',
+  );
+  const home3 = src('../src/components/Home.tsx');
+  ok(
+    /<span className="cd-ability-detail">\s*<RichText text=\{def\.abilityDetail\}/.test(home3),
+    'v10.3 홈 — 능력 한 줄 설명 표시(자원은 SVG)',
+  );
+  ok(/\.home-title \.cd-ability-detail \{[^}]*font-size: 12px/.test(css), 'v10.3 홈 — 능력 설명 스타일');
+  /* 규칙·수치 불변 — 생산·시작·특화 값은 그대로 */
+  const stock3 = DEFAULT_POOL.map((id) => {
+    const d = country(id);
+    return `${d.produce.money}${d.produce.food}${d.produce.energy}${d.produce.tech}/${d.start.money}${d.start.food}${d.start.energy}${d.start.tech}`;
+  });
+  eq(
+    stock3.join(','),
+    '3113/8402,3213/4301,1223/2221,3113/9503,1521/4610,2151/5320,2132/2721,2421/5510',
+    'v10.3 문구 — 생산·시작 수치는 그대로',
+  );
 }
 
 /* 결과 */

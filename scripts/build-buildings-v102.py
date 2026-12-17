@@ -25,6 +25,8 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 SRC93 = ROOT / 'raw' / 'buildings-v93'
 SRC10 = ROOT / 'raw' / 'buildings-v10'
+# v10.3 — 한국 5단계 새 디자인 원본
+SRC103 = ROOT / 'raw' / 'buildings-v103'
 OUT = ROOT / 'public' / 'buildings'
 SENTINEL = (255, 0, 255)
 TOL = 30
@@ -34,6 +36,9 @@ COUNTRIES = ['kr', 'us', 'cn', 'de', 'br', 'sa', 'za', 'au']
 
 
 def source_for(cid: str, stage: int) -> Path:
+    # v10.3 — 한국은 Lv.1~5를 새로 그렸다(단계마다 색감·재질·구조가 확연히 다르게)
+    if cid == 'kr':
+        return SRC103 / f'kr-{stage}.png'
     if stage == 1:
         return SRC93 / f'{cid}-1.png'
     if stage == 2:
@@ -104,6 +109,21 @@ def sheet(out_images: list[tuple[str, Image.Image]], dst: Path, cell: int = 190)
     canvas.save(dst)
 
 
+def sheet_row(out_images: list[tuple[str, Image.Image]], dst: Path, cell: int = 220) -> None:
+    """한 줄 비교 시트(가로 5칸) — 한국 Lv.1~5 차이 검수용."""
+    pad = 12
+    W = len(out_images) * (cell + pad) + pad
+    H = cell + pad * 2
+    canvas = Image.new('RGB', (W, H), (18, 28, 44))
+    for idx, (_, im) in enumerate(out_images):
+        th = im.copy()
+        th.thumbnail((cell, cell), Image.LANCZOS)
+        x = pad + idx * (cell + pad) + (cell - th.width) // 2
+        y = pad + (cell - th.height) // 2
+        canvas.paste(th, (x, y), th)
+    canvas.save(dst)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     made = []
@@ -128,6 +148,11 @@ def main() -> None:
     print(f'\n{len(made)}장 · 합계 {total / 1024:.0f}KB · 평균 {total / max(1, len(made)) / 1024:.1f}KB')
     sheet(sheet_items, ROOT / 'raw' / 'buildings-v10' / '_sheet-v102.png')
     sheet(sheet_items, ROOT / 'raw' / 'buildings-v10' / '_sheet-v102.webp')
+    # v10.3 — 한국 5단계 비교 컷(가로 한 줄, 단계별 차이 확인용)
+    kr_items = [(n, im) for n, im in sheet_items if n.startswith('kr-')]
+    if len(kr_items) == 5:
+        sheet_row(kr_items, ROOT / 'raw' / 'buildings-v103' / '_sheet-kr-v103.png')
+        sheet_row(kr_items, ROOT / 'raw' / 'buildings-v103' / '_sheet-kr-v103.webp')
 
 
 if __name__ == '__main__':
