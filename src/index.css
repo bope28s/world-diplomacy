@@ -12638,3 +12638,81 @@ button {
   font-size: 13.5px;
 }
 
+
+/* ═══════════════════════════════════════════════════════════════
+   v10.2 — 자원 아이콘 4종 SVG 통일 · 외교/배신 확인 패널 · 심플 무역 협상
+   ═══════════════════════════════════════════════════════════════ */
+/* 문자열 속 자원 이모지를 ResourceIcon으로 바꾼 RichText */
+.rt {
+  display: inline;
+}
+.rt .ri.rt-i {
+  vertical-align: -0.18em;
+  margin: 0 1px;
+}
+
+/* 지도 팝업 — 동맹국이면 [동맹] 대신 [배신](경고 톤) */
+.map-pop .mp-btn.is-betray {
+  background: #ffe1dc;
+  border-color: #e79c90;
+  color: #9a2f24;
+}
+
+/* 외교 시트 — 지도 팝업에서 특정 나라로 들어왔을 때 맨 위 확인 패널 */
+.ally-focus {
+  border: 1.5px solid #d5c08a;
+  background: #fffaf0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #33495a;
+}
+.ally-focus .af-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 14.5px;
+  font-weight: 900;
+  color: #1e3448;
+}
+.ally-focus.is-betray {
+  border-color: #e2a59c;
+  background: #fff4f1;
+}
+.ally-focus.is-betray .af-title {
+  color: #9a2f24;
+}
+.ally-focus .af-warn {
+  margin: 0;
+  color: #9a2f24;
+  font-weight: 800;
+}
+.ally-focus .row {
+  margin-top: 4px;
+}
+.ally-focus .row .btn {
+  flex: 1 1 0;
+}
+.ally-card.is-focus {
+  box-shadow: 0 0 0 2px #e2a59c;
+}
+
+/* 무역 제안/역제안 모달 — 제목·한 마디·조건·3버튼만 */
+.deal-title {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.deal-note {
+  margin: 8px 0 2px;
+  color: #33495a;
+  font-weight: 700;
+}

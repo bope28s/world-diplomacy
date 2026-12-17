@@ -1,24 +1,27 @@
 import type { CountryId, GameState, ResourceKey } from '../types';
 
 /**
- * v9.3 — 8개국 고유 3D 건물 24장(8개국 × 3단계).
+ * v10.2 — 8개국 고유 5단계 3D 건물 40장(8개국 × 5단계).
  *
- * v8.2의 12장은 특화 자원 4종 × 3단계라 같은 특화국끼리 같은 건물을 썼다.
- * v9.3부터 나라마다 다른 미니어처를 쓴다 — 예: 한국(반도체 팹 → 첨단 타워),
- * 미국(고전 은행 → 아르데코 금융 타워), 브라질(농가 → 바이오 돔).
+ * v9.3의 24장(3단계)을 최대한 살리고 부족한 중간 단계 16장만 새로 만들어
+ * 나라마다 Lv.1~5가 각각 다른 미니어처로 자란다.
+ *  · 기존 1단계 → Lv.1 · 기존 2단계 → Lv.3 · 기존 3단계 → Lv.5
+ *  · 새 2단계 → Lv.2 · 새 4단계 → Lv.4
+ *  예: 한국(반도체 팹 → 클린룸 확장 → 캠퍼스 → 고층 연구 타워 → 첨단 기술 타워 단지)
  *
- * 파일: `public/buildings/{국가 소문자}-{1|2|3}.webp` (높이 200px, 평균 17KB)
- *  · 1단계 Lv.1~2 (약 25~29px) · 2단계 Lv.3~4 (32~35px) · 3단계 Lv.5 (38px)
- *  · 판이 시작될 때 참가 4개국 12장만 미리 받아 둔다(비차단, 실패해도 게임은 진행).
+ * 파일: `public/buildings/{국가 소문자}-{1|2|3|4|5}.webp` (높이 200px, 평균 18KB)
+ *  · 지도 크기(px): Lv.1 46 · Lv.2 52 · Lv.3 58 · Lv.4 64 · Lv.5 70 (WorldMap의 MAP_BUILDING_H)
+ *  · 판이 시작될 때 참가 4개국 20장만 미리 받아 둔다(비차단, 실패해도 게임은 진행).
  */
 
 export const BUILDING_H = [25, 29, 32, 35, 38];
 
-/** 발전 Lv.(1~5) → 이미지 단계(1 초기 · 2 중기 · 3 완성) */
-export function buildingStage(lv: number): 1 | 2 | 3 {
-  if (lv >= 5) return 3;
-  if (lv >= 3) return 2;
-  return 1;
+/** 발전 Lv.(1~5) → 건물 이미지 단계(1~5) — 이제 단계마다 그림이 다르다 */
+export function buildingStage(lv: number): 1 | 2 | 3 | 4 | 5 {
+  const n = Math.round(lv);
+  if (n <= 1) return 1;
+  if (n >= 5) return 5;
+  return n as 1 | 2 | 3 | 4 | 5;
 }
 
 /** 나라 + 발전 Lv. → 건물 이미지 경로 */
@@ -26,18 +29,24 @@ export function buildingAsset(countryId: CountryId, lv: number): string {
   return `/buildings/${countryId.toLowerCase()}-${buildingStage(lv)}.webp`;
 }
 
-/** 한 나라의 3단계 파일 (미리 받기·검증용) */
-export function buildingFiles(countryId: CountryId): [string, string, string] {
+/** 한 나라의 5단계 파일 (미리 받기·검증용) */
+export function buildingFiles(countryId: CountryId): [string, string, string, string, string] {
   const id = countryId.toLowerCase();
-  return [`/buildings/${id}-1.webp`, `/buildings/${id}-2.webp`, `/buildings/${id}-3.webp`];
+  return [
+    `/buildings/${id}-1.webp`,
+    `/buildings/${id}-2.webp`,
+    `/buildings/${id}-3.webp`,
+    `/buildings/${id}-4.webp`,
+    `/buildings/${id}-5.webp`,
+  ];
 }
 
-/** 24장 전체 경로 — 단위 시험이 8개국 × 3단계 매핑을 확인한다 */
+/** 40장 전체 경로 — 단위 시험이 8개국 × 5단계 매핑을 확인한다 */
 export function allBuildingFiles(countries: CountryId[]): string[] {
   return countries.flatMap((c) => buildingFiles(c));
 }
 
-/** 판 시작 시 참가 4개국 12장만 미리 받는다 — 게임 진행을 막지 않는다 */
+/** 판 시작 시 참가 4개국 20장만 미리 받는다 — 게임 진행을 막지 않는다 */
 export function preloadBuildings(countries: CountryId[]): void {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
   for (const c of countries) {

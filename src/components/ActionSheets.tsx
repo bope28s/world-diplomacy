@@ -44,6 +44,7 @@ import { deltaOf, negRes, previewRows } from '../lib/preview';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
 import ResourceIcon, { ResText, UIIcon } from './ResourceIcon';
+import RichText from './RichText';
 import { buildingAsset } from '../lib/buildings';
 import { sfx } from '../audio/sound';
 
@@ -709,8 +710,9 @@ export function AidSheet({ game, me, myTurn, onAction, onClose, initialTarget }:
   const [mode, setMode] = useState<'offer' | 'request'>('offer');
   // 기본 상대는 '지금 바로 원조할 수 있는 동맹국' — 지도에서 누른 상대가 있으면 그 나라부터
   const [targetId, setTargetId] = useState(() => {
+    // v10.2 — 지도 팝업에서 누른 나라가 있으면 동맹이 아니어도 그 나라로 열어 불가 사유를 보여 준다
     const pre = initialTarget ? others.find((o) => o.id === initialTarget) : null;
-    if (pre && isAllied(game, me.id, pre.id)) return pre.id;
+    if (pre) return pre.id;
     return (allies.find((o) => aidPairAllowed(game, me, o)) ?? allies[0] ?? others[0])?.id ?? '';
   });
   const demands = tradeDemand(game, me);
@@ -1154,7 +1156,9 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   return (
     <Modal onClose={onClose} title={c.title} center={false}>
       <div className="sheet-head">
-        <span style={{ fontSize: 34, lineHeight: 1 }}>{c.icon}</span>
+        <span style={{ fontSize: 34, lineHeight: 1 }}>
+          <RichText text={c.icon} size={34} />
+        </span>
         <div>
           <h3>{c.title}</h3>
           <p>{c.detail}</p>
@@ -1269,18 +1273,126 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
 
 /* ───────────── 동맹·배신 (v6.3 최대 2개국) ───────────── */
 
-export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
+export function AllianceSheet({
+  game,
+  me,
+  myTurn,
+  onAction,
+  onClose,
+  initialTarget,
+}: BaseProps & { initialTarget?: string | null }) {
   const others = otherPlayers(game, me.id);
   const [confirm, setConfirm] = useState<null | { kind: 'betray'; id: string }>(null);
   const allies = alliesOf(game, me);
   const slotsFull = allies.length >= RULES.alliance.max;
   const maxBetrayRound = game.round >= game.maxRounds;
+  /**
+   * v10.2 — 지도 팝업에서 특정 나라로 열면 그 나라 확인 패널을 맨 먼저 띄운다.
+   *  · 동맹국이면 바로 [배신 확인] · 아직 동맹이 아니면 바로 [동맹 제안 확인]
+   */
+  const [focus, setFocus] = useState<{ id: string; mode: 'offer' | 'betray' } | null>(() => {
+    if (!initialTarget) return null;
+    const p = others.find((o) => o.id === initialTarget);
+    if (!p) return null;
+    return { id: p.id, mode: (me.allyIds ?? []).includes(p.id) ? 'betray' : 'offer' };
+  });
+  const focusPlayer = focus ? others.find((o) => o.id === focus.id) ?? null : null;
+  const focusIsAlly = !!focusPlayer && isAllied(game, me.id, focusPlayer.id);
+
+  const focusPanel = (() => {
+    if (!focus || !focusPlayer) return null;
+    const f = focusPlayer;
+    const short = country(f.country).short;
+    const sp = country(f.country).specialty;
+    if (focus.mode === 'betray' && focusIsAlly) {
+      const cap = betrayCapFor(sp);
+      const steal = Math.min(cap, f.res[sp]);
+      const penalty = Math.abs(RULES.betray.penalty);
+      return (
+        <div className="ally-focus is-betray" role="region" aria-label={`${short} 배신 확인`}>
+          <b className="af-title">
+            <UIIcon k="betray" size={18} /> <CountryFlag id={f.country} title={`${short} 국기`} /> {short} 배신?
+          </b>
+          {maxBetrayRound ? (
+            <p className="af-warn">마지막 라운드에는 배신할 수 없습니다.</p>
+          ) : (
+            <span>
+              특화 <ResourceIcon k={sp} size={16} /> 최대 {cap} 탈취 · 동맹 소멸 · {RULES.alliance.noAllyRounds}R 재동맹 금지
+              {me.betrayCount === 0 ? ' · 첫 배신 감점 없음' : ` · ${me.betrayCount + 1}번째 ⭐−${penalty}`}
+            </span>
+          )}
+          <span className="tiny-note">
+            지금 <ResourceIcon k={sp} size={15} />
+            {steal}개 탈취
+          </span>
+          <div className="row">
+            <button type="button" className="btn btn-quiet" onClick={() => setFocus(null)}>
+              취소
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={!myTurn || maxBetrayRound}
+              onClick={() => {
+                setFocus(null);
+                onAction({ type: 'betray', target: f.id });
+              }}
+            >
+              {maxBetrayRound ? '마지막 라운드 배신 불가' : '배신 · 1턴'}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    // 동맹 제안 확인
+    const rel = relationship(game, me.id, f.id);
+    const taken = (f.allyIds ?? []).length >= RULES.alliance.max;
+    const blocked = game.relations[`${[me.id, f.id].sort().join('|')}` as string]?.noAllyUntil ?? 0;
+    const slot = allies.length;
+    const offerable = canOfferAlly({ myTurn, mine: false, blockedUntil: blocked, round: game.round, taken, slotsFull });
+    const bonus = allianceBonusFor(sp, slot);
+    const sign = allianceSignBonus(sp, slot);
+    return (
+      <div className="ally-focus is-offer" role="region" aria-label={`${short} 동맹 제안 확인`}>
+        <b className="af-title">
+          <UIIcon k="diplomacy" size={18} /> <CountryFlag id={f.country} title={`${short} 국기`} /> {short}
+          {gwa(short)} 동맹 제안
+        </b>
+        <span>
+          특화 <ResourceIcon k={sp} size={16} /> 매 라운드 +{bonus}
+          {slot > 0 ? ` · 즉시 +${sign}` : ''} · 첫 동맹 <ResourceIcon k="star" size={15} />+{RULES.alliance.firstStar}
+        </span>
+        <span className="tiny-note">
+          {REL_ICON[rel]} · {allyNeedReason(me, sp)}
+          {taken ? ' · 상대 자리 없음' : ''}
+          {slotsFull ? ' · 내 자리 꽉 참' : ''}
+          {blocked >= game.round ? ` · R${blocked + 1}부터` : ''}
+        </span>
+        <div className="row">
+          <button type="button" className="btn btn-quiet" onClick={() => setFocus(null)}>
+            취소
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!offerable}
+            onClick={() => {
+              setFocus(null);
+              onAction({ type: 'allianceOffer', target: f.id });
+            }}
+          >
+            {offerable ? '동맹 제안 · 1턴' : allyOfferLabel({ mine: false, blockedUntil: blocked, round: game.round, taken, slotsFull })}
+          </button>
+        </div>
+      </div>
+    );
+  })();
 
   return (
     <Modal onClose={onClose} title="외교" center={false}>
       <div className="sheet-head">
         <div>
-          <h3>외교 · 동맹</h3>
+          <h3>외교 · 동맹 · 배신</h3>
           <p>
             최대 {RULES.alliance.max}국 · 매 라운드 특화 +{RULES.alliance.productionBonus}(자금 +{RULES.alliance.moneyBonus}) · 첫 동맹{' '}
             <b><ResourceIcon k="star" size={16} />+{RULES.alliance.firstStar}</b>
@@ -1290,6 +1402,8 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
           ✕
         </button>
       </div>
+
+      {focusPanel}
 
       {(me.retaliationChoices ?? []).map((choice) => {
         const betrayer = playerOf(game, choice.betrayerId);
@@ -1342,7 +1456,7 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
           const bonus = allianceBonusFor(sp, i);
           const sign = allianceSignBonus(sp, i);
           return (
-            <div key={a.id} className="ally-card is-slot">
+            <div key={a.id} className={`ally-card is-slot ${focus?.id === a.id ? 'is-focus' : ''}`}>
               <div className="ac-top">
                 <span className="as-badge">{i + 1}</span>
                 <span>
@@ -1418,7 +1532,8 @@ export function AllianceSheet({ game, me, myTurn, onAction, onClose }: BaseProps
       </div>
 
       <div className="target-list">
-        {others.map((o) => {          const rel = relationship(game, me.id, o.id);
+        {others.map((o) => {
+          const rel = relationship(game, me.id, o.id);
           const taken = (o.allyIds ?? []).length >= RULES.alliance.max;
           const blocked = game.relations[`${[me.id, o.id].sort().join('|')}` as string]?.noAllyUntil ?? 0;
           const sp = country(o.country).specialty;
@@ -1496,6 +1611,15 @@ export function DealSheet({
   const isAid = deal.kind === 'aid';
   const canCounter = isTrade && deal.counterLeft > 0;
   const aidBundle = deal.aidKind === 'offer' ? deal.give : deal.want;
+  const shortFrom = country(from.country).short;
+  // v10.2 — 제목은 [상대국 무역 제안 / 역제안] 한 줄로. 영문 eyebrow·장황한 설명은 걷어 낸다
+  const title = isTrade
+    ? `${shortFrom} ${deal.chain > 0 ? '역제안' : '무역 제안'}`
+    : isAid
+      ? `${shortFrom} ${deal.aidKind === 'offer' ? '원조 제안' : '원조 요청'}`
+      : `${shortFrom} 동맹 제안`;
+  // 역제안 코멘트 — 있으면 간결한 1줄로만 (일반 제안 note는 엔진이 빈 문자열로 둔다)
+  const note = deal.note || '';
 
   const startCounter = () => {
     sfx.tap();
@@ -1506,15 +1630,9 @@ export function DealSheet({
   const hint = tradeHint(game, me, give, want);
 
   return (
-    <Modal
-      onClose={() => {}}
-      title={isTrade ? '즉시 무역 협상' : isAid ? '즉시 원조 협상' : '즉시 동맹 협상'}
-      center
-    >
-      <span className="eyebrow">{mode === 'counter' ? 'Counter offer' : 'Instant negotiation'}</span>
-      <h3 style={{ marginTop: 6 }}>
-        <CountryFlag id={from.country} /> {country(from.country).short}{' '}
-        {isTrade ? '무역 제안' : isAid ? (deal.aidKind === 'offer' ? '원조 제안' : '원조 요청') : '동맹 제안'}
+    <Modal onClose={() => {}} title={deal.chain > 0 ? '역제안' : isTrade ? '무역 제안' : isAid ? '원조 협상' : '동맹 제안'} center>
+      <h3 className="deal-title">
+        <CountryFlag id={from.country} /> <RichText text={title} size={18} />
       </h3>
       <PersonaLine
         game={game}
@@ -1527,38 +1645,28 @@ export function DealSheet({
       {mode === 'view' ? (
         <>
           {isAid ? (
-            <>
-              <p>
-                {deal.aidKind === 'offer'
-                  ? `받으면 ${country(from.country).short} ⭐+${RULES.aid.star}`
-                  : `수락하면 내 ⭐+${RULES.aid.star}`}{' '}
-                · 응답 무료
-              </p>
-              <div className="deal-terms">
-                <div>
-                  <span>{deal.aidKind === 'offer' ? '내가 받는 자원' : '내가 주는 자원'}</span>
-                  <b>
-                    <ResText r={aidBundle} />
-                  </b>
-                </div>
-                <em>↔</em>
-                <div>
-                  <span>별</span>
-                  <b className="gold">
-                    {deal.aidKind === 'offer' ? `${country(from.country).short} ⭐+${RULES.aid.star}` : `내 ⭐+${RULES.aid.star}`}
-                  </b>
-                </div>
+            <div className="deal-terms">
+              <div>
+                <span>{deal.aidKind === 'offer' ? '내가 받는 자원' : '내가 주는 자원'}</span>
+                <b>
+                  <ResText r={aidBundle} />
+                </b>
               </div>
-              <p className="tiny-note">{RULES.aid.cooldownRounds}라운드 쿨타임 · 수락 즉시 반영</p>
-            </>
+              <em>↔</em>
+              <div>
+                <span>별</span>
+                <b className="gold">
+                  {deal.aidKind === 'offer' ? `${shortFrom} ⭐+${RULES.aid.star}` : `내 ⭐+${RULES.aid.star}`}
+                </b>
+              </div>
+            </div>
           ) : isTrade ? (
             <>
-              <p>{deal.chain > 0 ? '역제안 · ' : ''}응답 무료 · 응답 후 제안국 턴</p>
               <div className="deal-terms">
                 <div>
                   <span>
-                    {country(from.country).short}
-                    {subject(country(from.country).short)} 주는 것
+                    {shortFrom}
+                    {subject(shortFrom)} 주는 것
                   </span>
                   <b>
                     <ResText r={deal.give ?? {}} />
@@ -1572,14 +1680,14 @@ export function DealSheet({
                   </b>
                 </div>
               </div>
-              {deal.note && <p className="hint-line">💬 {deal.note}</p>}
-              <p className="tiny-note">
-                수락 즉시 교환{me.partners.includes(from.id) || from.partners.includes(me.id) ? '' : ' · 신규 교역 ⭐+2'}
-              </p>
+              {note && (
+                <p className="hint-line deal-note">
+                  <RichText text={note} size={14} />
+                </p>
+              )}
             </>
           ) : (
             <>
-              <p>영구 동맹 제안 · 응답 무료</p>
               <div className="deal-terms">
                 <div>
                   <span>체결 즉시</span>
@@ -1604,12 +1712,6 @@ export function DealSheet({
                   </b>
                 </div>
               </div>
-              <p className="tiny-note">
-                다음 라운드부터 <ResourceIcon k={country(from.country).specialty} size={16} /> +
-                {allianceBonusFor(country(from.country).specialty, me.allyIds.length)} ↔{' '}
-                <ResourceIcon k={country(me.country).specialty} size={16} /> +
-                {allianceBonusFor(country(me.country).specialty, from.allyIds.length)} · 배신 전까지
-              </p>
             </>
           )}
 
@@ -1629,7 +1731,6 @@ export function DealSheet({
         </>
       ) : (
         <>
-          <p>역제안 1회 · 응답 무료</p>
           <div className="trade-board">
             <div className="tb-col">
               <div className="tb-head">
@@ -1697,7 +1798,7 @@ export function DealSheet({
               disabled={!sum(give) || !sum(want)}
               onClick={() => onAction({ type: 'dealCounter', give, want })}
             >
-              역제안 보내기 · 무료
+              역제안 보내기
             </button>
           </div>
         </>
@@ -1753,7 +1854,9 @@ export function PersonaLine({
         <b>
           {def.short} <em>{persona.label}</em>
         </b>
-        <span className="pl-text">“{text}”</span>
+        <span className="pl-text">
+          “<RichText text={text} size={14} />”
+        </span>
       </span>
     </div>
   );
@@ -1966,7 +2069,9 @@ export function GoalSheet({ game, me, onClose }: { game: GameState; me: Player; 
             </div>
             <div className="gl-now">
               <span>진행 상황</span>
-              <b className={pr.done ? 'ok' : ''}>{pr.text}</b>
+              <b className={pr.done ? 'ok' : ''}>
+                <RichText text={pr.text} size={15} />
+              </b>
             </div>
             <div className={`gl-state ${pr.done ? 'is-done' : ''}`}>
               {pr.done ? '✅ 달성 — 종료 시 +별 확정' : '⏳ 진행 중'}

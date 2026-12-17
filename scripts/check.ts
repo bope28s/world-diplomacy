@@ -36,6 +36,7 @@ import {
   upkeepForNext,
 } from '../src/engine/game';
 import { EVENT_POOL } from '../src/data/events';
+import { CONTRACT_POOL } from '../src/data/contracts';
 import {
   BALANCE,
   RULES,
@@ -51,7 +52,7 @@ import {
 import { applyAuVariant, COUNTRIES, country, DEFAULT_POOL } from '../src/data/countries';
 import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs } from '../src/data/goals';
 import { goalProgressOf } from '../src/engine/game';
-import { aiAidVerdict, aiAllianceVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, bidReserveRisk, chooseAIAction, pickAIMission } from '../src/engine/ai';
+import { aiAidVerdict, aiAllianceVerdict, aiTradeVerdict, aidGiveBundle, aidGiveTargets, aidRequestBundle, bidReserveRisk, chooseAIAction, pickAIMission } from '../src/engine/ai';
 import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, mergeBacklog } from '../src/engine/events';
 import { mergeEvents, mergeOnlineState, setStandIn, standInCandidates } from '../src/engine/online';
 import { GOLDEN_ROUTE_BONUS, goldenRouteFor, isGoldenPair } from '../src/engine/golden';
@@ -64,7 +65,8 @@ import { PERSONA, personaFor, personaLine, personaOf, styleLabel, worldBrief, wo
 import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
 import { previewRows, previewText } from '../src/lib/preview';
 import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/ResourceIcon';
-import { PersonaLine } from '../src/components/ActionSheets';
+import RichText, { splitRich } from '../src/components/RichText';
+import { AllianceSheet, DealSheet, PersonaLine } from '../src/components/ActionSheets';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { keyBeats, starSeries } from '../src/lib/history';
@@ -3264,18 +3266,22 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/localStorage\.getItem\(`wd\.brief\.\$\{game\.seed\}`\)/.test(gs), 'v9.3 브리핑 — 판당 1회');
   ok(!/16000/.test(gs), 'v9.3 브리핑 — 자동 닫힘 타이머 없음');
 
-  /* (b) 8개국 고유 3D 건물 24장 */
-  eq(buildingStage(1), 1, 'v9.3 건물 — Lv.1 1단계');
-  eq(buildingStage(2), 1, 'v9.3 건물 — Lv.2 1단계');
-  eq(buildingStage(3), 2, 'v9.3 건물 — Lv.3 2단계');
-  eq(buildingStage(4), 2, 'v9.3 건물 — Lv.4 2단계');
-  eq(buildingStage(5), 3, 'v9.3 건물 — Lv.5 3단계');
-  eq(buildingAsset('KR', 1), '/buildings/kr-1.webp', 'v9.3 건물 — 한국 1단계 경로');
-  eq(buildingAsset('AU', 5), '/buildings/au-3.webp', 'v9.3 건물 — 호주 3단계 경로');
-  eq(buildingFiles('ZA').length, 3, 'v9.3 건물 — 나라당 3장');
+  /* (b) v10.2 8개국 고유 3D 건물 40장 — Lv.1~5 단계마다 다른 그림 */
+  eq(buildingStage(1), 1, 'v10.2 건물 — Lv.1 1단계');
+  eq(buildingStage(2), 2, 'v10.2 건물 — Lv.2 2단계');
+  eq(buildingStage(3), 3, 'v10.2 건물 — Lv.3 3단계');
+  eq(buildingStage(4), 4, 'v10.2 건물 — Lv.4 4단계');
+  eq(buildingStage(5), 5, 'v10.2 건물 — Lv.5 5단계');
+  eq(buildingStage(0), 1, 'v10.2 건물 — 0은 1단계로 보정');
+  eq(buildingStage(9), 5, 'v10.2 건물 — 9는 5단계로 보정');
+  eq(buildingAsset('KR', 1), '/buildings/kr-1.webp', 'v10.2 건물 — 한국 1단계 경로');
+  eq(buildingAsset('AU', 5), '/buildings/au-5.webp', 'v10.2 건물 — 호주 5단계 경로');
+  eq(buildingAsset('DE', 2), '/buildings/de-2.webp', 'v10.2 건물 — 독일 Lv.2 중간 단계');
+  eq(buildingAsset('BR', 4), '/buildings/br-4.webp', 'v10.2 건물 — 브라질 Lv.4 중간 단계');
+  eq(buildingFiles('ZA').length, 5, 'v10.2 건물 — 나라당 5장');
   const allFiles = allBuildingFiles(DEFAULT_POOL);
-  eq(allFiles.length, 24, 'v9.3 건물 — 8개국 × 3단계 = 24장');
-  eq(new Set(allFiles).size, 24, 'v9.3 건물 — 24장 모두 다른 파일');
+  eq(allFiles.length, 40, 'v10.2 건물 — 8개국 × 5단계 = 40장');
+  eq(new Set(allFiles).size, 40, 'v10.2 건물 — 40장 모두 다른 파일');
   let totalBytes = 0;
   let missing = 0;
   let tooBig = 0;
@@ -3289,12 +3295,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     totalBytes += size;
     if (size > 40 * 1024) tooBig += 1;
   }
-  eq(missing, 0, 'v9.3 건물 — 24장 파일이 모두 있다');
-  eq(tooBig, 0, 'v9.3 건물 — 한 장 40KB 이하(경량)');
-  ok(totalBytes / 1024 < 520, 'v9.3 건물 — 24장 합계 520KB 이하', `${Math.round(totalBytes / 1024)}KB`);
-  ok(/preloadBuildings\(participatingCountries\(game\)\)/.test(gs), 'v9.3 건물 — 판 시작 시 참가국만 프리로드');
+  eq(missing, 0, 'v10.2 건물 — 40장 파일이 모두 있다');
+  eq(tooBig, 0, 'v10.2 건물 — 한 장 40KB 이하(경량)');
+  ok(totalBytes / 1024 < 800, 'v10.2 건물 — 40장 합계 800KB 이하', `${Math.round(totalBytes / 1024)}KB`);
+  ok(/preloadBuildings\(participatingCountries\(game\)\)/.test(gs), 'v10.2 건물 — 판 시작 시 참가국만 프리로드');
   const participants = g1.players.map((p) => p.country);
-  eq(allBuildingFiles(participants).length, 12, 'v9.3 건물 — 참가 4개국 12장');
+  eq(allBuildingFiles(participants).length, 20, 'v10.2 건물 — 참가 4개국 20장');
   ok(typeof preloadBuildings === 'function', 'v9.3 건물 — 프리로드 헬퍼(비차단)');
   const mapSrc = src('../src/components/WorldMap.tsx');
   ok(/buildingAsset\(countryId, lv\)/.test(mapSrc), 'v9.3 지도 — 나라별 건물 사용');
@@ -3489,7 +3495,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v10\.1 ·/.test(home), 'v10 타이틀 — 버전 표기');
+  ok(/v10\.2 ·/.test(home), 'v10 타이틀 — 버전 표기');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -4063,9 +4069,9 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
   /* (e) 6버튼 2줄 도크 */
   const dockRegion = gs.slice(gs.indexOf("bd-actions v10-dock"), gs.indexOf("sheet === 'info'"));
-  const labels = ['<b>발전</b>', '<b>무역</b>', '<b>동맹</b>', '<b>원조</b>', '<b>턴 넘김</b>', '<b>정보</b>'];
+  const labels = ['<b>발전</b>', '<b>무역</b>', '<b>외교</b>', '<b>원조</b>', '<b>턴 넘김</b>', '<b>정보</b>'];
   const orderIdx = labels.map((s) => dockRegion.indexOf(s));
-  ok(orderIdx.every((v) => v >= 0), 'v10.1 도크 — 6버튼 라벨(발전·무역·동맹 / 원조·턴 넘김·정보)', JSON.stringify(orderIdx));
+  ok(orderIdx.every((v) => v >= 0), 'v10.1 도크 — 6버튼 라벨(발전·무역·외교 / 원조·턴 넘김·정보)', JSON.stringify(orderIdx));
   ok(orderIdx.every((v, i) => i === 0 || v > orderIdx[i - 1]), 'v10.1 도크 — 6버튼 순서');
   ok(!/is-split/.test(dockRegion) && !/act-bid/.test(dockRegion), 'v10.1 도크 — 합친 버튼·입찰 버튼 제거');
   ok(/\.bd\.v51 \.bd-actions\.v10-dock \{[^}]*grid-template-columns: repeat\(3, 1fr\)/.test(css), 'v10.1 도크 — 3열 2행');
@@ -4075,7 +4081,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
   /* (f) 상단 이벤트 배너 — 입찰 / 세계 정세 / 유지비 부족 / 빈 슬롯 */
   ok(/v101-bidslot/.test(gs) && /openBid \? \(/.test(gs) && /onClick=\{\(\) => setSheet\('bid'\)\}/.test(gs), 'v10.1 상단 배너 — 입찰 열림 시 클릭 → 입찰 창');
-  ok(/v101-bid is-event/.test(gs) && /setSheet\('event'\)/.test(gs) && /\{event\.detail\}/.test(gs), 'v10.1 상단 배너 — 세계 정세 1줄 요약 → 상세');
+  ok(/v101-bid is-event/.test(gs) && /setSheet\('event'\)/.test(gs) && /<RichText text=\{event\.detail\}/.test(gs), 'v10.1 상단 배너 — 세계 정세 1줄 요약 → 상세');
   ok(/v101-bid is-warn/.test(gs) && /up\.any \? \(/.test(gs), 'v10.1 상단 배너 — 평상시엔 유지비 부족만');
   ok(/v101-bid-idle/.test(gs) && /\.v101-bidslot \{[^}]*height: 36px/.test(css), 'v10.1 상단 배너 — 고정 높이 슬롯');
   ok(/sheet === 'event' && event/.test(gs), 'v10.1 세계 정세 — 상세 팝업');
@@ -4181,6 +4187,236 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   /* (l) 한 줄 처리 */
   ok(/\.v101-bid \{[^}]*white-space: nowrap/.test(css) && /\.v101-market-note \{[^}]*white-space: nowrap/.test(css), 'v10.1 한 줄 — 배너·안내 nowrap');
   ok(/\.bd\.v51 \.v10-dock \.v10-act \.bact-tx em \{[^}]*white-space: nowrap/.test(css), 'v10.1 한 줄 — 도크 부제 nowrap');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v10.2 — R1 브리핑 우선 · 존칭 통일 · 자원 아이콘 4종 SVG ·
+           외교/배신 직접 연결 · 8개국 5단계 건물 40종
+   ═══════════════════════════════════════════════════════════ */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const css = src('../src/index.css');
+  const gs = src('../src/components/GameScreen.tsx');
+  const sheets = src('../src/components/ActionSheets.tsx');
+  const mapSrc = src('../src/components/WorldMap.tsx');
+  const iconSrc = src('../src/components/ResourceIcon.tsx');
+  const aiSrc = src('../src/engine/ai.ts');
+  const gameSrc = src('../src/engine/game.ts');
+  const personaSrc = src('../src/data/aiPersona.ts');
+  const onSrc = src('../src/components/OnlinePlay.tsx');
+  const stripComments = (x: string) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+  /* (a) R1 세계 정세 브리핑 — AI 첫 턴·협상보다 언제나 먼저, [확인] 뒤에 AI 진행 */
+  let aiFirstSeed = -1;
+  for (let seed = 1; seed < 300; seed += 1) {
+    const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed });
+    if (gg.activeId !== gg.myId) {
+      aiFirstSeed = seed;
+      break;
+    }
+  }
+  ok(aiFirstSeed > 0, 'v10.2 R1 브리핑 — AI가 선공인 시드 존재');
+  if (aiFirstSeed > 0) {
+    const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: aiFirstSeed });
+    const meG = playerOf(gg, gg.myId);
+    const rNoAI = applyAction(gg, { type: 'setGoal', goal: meG.goals[0] }, gg.myId, false);
+    ok(rNoAI.ok && rNoAI.state.phase === 'play', 'v10.2 R1 브리핑 — 목표 선택 후 play');
+    eq(rNoAI.state.activeId, gg.activeId, 'v10.2 R1 브리핑 — AI 선공이어도 첫 턴 미실행');
+    eq(rNoAI.state.turnIndex, gg.turnIndex, 'v10.2 R1 브리핑 — 턴 인덱스 그대로');
+    eq(rNoAI.state.pendingDeal, null, 'v10.2 R1 브리핑 — 목표 선택 직후 협상 창 없음');
+    const rAuto = applyAction(gg, { type: 'setGoal', goal: meG.goals[0] }, gg.myId, true);
+    eq(rAuto.state.activeId, gg.activeId, 'v10.2 R1 브리핑 — autoAI여도 전환 직후 AI 미실행');
+    ok(rAuto.state.pendingDeal === null && rAuto.state.turnIndex === gg.turnIndex, 'v10.2 R1 브리핑 — 온라인 자동 경로도 AI 보류');
+    const stepped = stepAITurn(rNoAI.state);
+    ok(
+      stepped !== rNoAI.state &&
+        (stepped.activeId !== gg.activeId || stepped.turnIndex !== gg.turnIndex || stepped.round === 2 || !!stepped.pendingDeal),
+      'v10.2 R1 브리핑 — [확인] 뒤 stepAITurn으로 이어 간다',
+    );
+  }
+  const briefRegion = gs.slice(gs.indexOf('// v10.2 — R1 세계 정세 브리핑'), gs.indexOf('const closeBrief'));
+  ok(briefRegion.length > 100 && !/pendingDeal/.test(stripComments(briefRegion)), 'v10.2 R1 브리핑 — pendingDeal이어도 먼저 띄운다');
+  ok(!/localStorage\.setItem/.test(stripComments(briefRegion)), 'v10.2 R1 브리핑 — 띄울 때 "봤음" 저장 안 함');
+  ok(!/if \(game\.pendingDeal\) setBriefOpen\(false\)/.test(gs), 'v10.2 R1 브리핑 — 협상이 와도 브리핑을 닫지 않는다');
+  ok(/const closeBrief = useCallback[\s\S]{0,300}localStorage\.setItem\(`wd\.brief\.\$\{game\.seed\}`/.test(gs), 'v10.2 R1 브리핑 — [확인]을 눌러야 봤음 저장');
+  ok(/if \(briefOpen\) return;/.test(gs.slice(gs.indexOf('AI 3개국 턴'), gs.indexOf('v9.4 — 첫 플레이 미니 팁'))), 'v10.2 R1 브리핑 — 브리핑 중 AI 턴 정지');
+  ok(/dealForMe && !briefOpen/.test(gs), 'v10.2 R1 브리핑 — 협상 모달은 브리핑 뒤');
+  ok((gs.match(/!briefOpen && activeEvent\?\.kind === '/g) ?? []).length >= 5, 'v10.2 R1 브리핑 — 이벤트 팝업도 브리핑 뒤');
+  ok(/\[queue, activeEvent, game, me, game\.pendingDeal, briefOpen/.test(gs), 'v10.2 R1 브리핑 — 닫으면 대기 사건 재생');
+  ok(/const briefSeen = \(seed: number\)[\s\S]{0,220}wd\.brief\.\$\{seed\}/.test(onSrc), 'v10.2 R1 브리핑 — 온라인 briefSeen 확인');
+  ok((onSrc.match(/g\.round <= 1 && !briefSeen\(g\.seed\)/g) ?? []).length >= 2, 'v10.2 R1 브리핑 — 온라인 AI 첫 턴도 [확인] 뒤(kickAI·kickStalledAI)');
+
+  /* (b) 존칭 통일 — AI 대사·역제안·거절/수락 멘트에 반말 0건 */
+  const CASUAL = /(할게|줄게|볼게|갈게|하자\.|보자\.|주자\.|없어\.|있어\.|어때\?|줄까\?|일까\?|거야|잖아|구나|는군|할래|줄래|봐\.|줘\.)/;
+  const stringsOf = (code: string) => {
+    const out: string[] = [];
+    for (const m of code.matchAll(/(['"`])((?:(?!\1).)*[가-힣](?:(?!\1).)*)\1/g)) out.push(m[2]);
+    return out;
+  };
+  for (const [name, code] of [
+    ['ai.ts', aiSrc],
+    ['game.ts', gameSrc],
+    ['aiPersona.ts', personaSrc],
+  ] as const) {
+    const bad = stringsOf(stripComments(code)).filter((t) => CASUAL.test(t));
+    ok(bad.length === 0, `v10.2 존칭 — ${name} 반말 0건`, bad.slice(0, 3).join(' / '));
+  }
+  ok(/1개 더 얹어 주시면 수락하겠습니다\./.test(aiSrc) && !/얹으면 수락할게/.test(aiSrc), 'v10.2 존칭 — AI 역제안 "1개 더 얹어 주시면 수락하겠습니다."');
+  ok(/2개 더 주시면 수락하겠습니다\./.test(aiSrc) && /지금은 그만큼 없습니다\. 이만큼이면 어떠실까요\?/.test(aiSrc), 'v10.2 존칭 — AI 자금 역제안·부족 멘트');
+  ok(!/수락할게|어떨까\?|바꿔 보자\./.test(aiSrc + gameSrc), 'v10.2 존칭 — 반말 어미 잔존 0');
+  ok(/조건을 조금 바꿔 보겠습니다\./.test(gameSrc) && !/자원을 교환하자는 제안입니다\./.test(gameSrc), 'v10.2 존칭 — 게임 역제안 기본 코멘트·기본 문구 제거');
+  {
+    const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 4241 });
+    gg.phase = 'play';
+    const aiP = gg.players.find((p) => p.isAI)!;
+    aiP.style = 'economy';
+    aiP.dev = 5;
+    aiP.partners = [gg.myId];
+    aiP.res = { money: 9, food: 9, energy: 9, tech: 9 };
+    const v = aiTradeVerdict(gg, aiP, playerOf(gg, gg.myId), { energy: 1 }, { money: 3 });
+    ok(v.verdict === 'counter' && /1개 더 얹어 주시면 수락하겠습니다\./.test(v.note ?? ''), 'v10.2 존칭 — AI 역제안 실행 멘트가 존댓말', v.note ?? '');
+    ok(/^⚡ /.test(v.note ?? ''), 'v10.2 존칭 — 역제안 멘트의 자원 토큰 유지', v.note ?? '');
+  }
+
+  /* (c) 자원 아이콘 4종 — 문자열 속 💰🌾⚡🔬도 전부 ResourceIcon(SVG) */
+  const richHtml = renderToStaticMarkup(createElement(RichText, { text: '💰1 🌾2 ⚡3 🔬4' }));
+  ok((richHtml.match(/<svg/g) ?? []).length === 4, 'v10.2 자원 아이콘 — RichText가 4종 모두 SVG로 치환', richHtml.slice(0, 80));
+  ok(!/[💰🌾⚡🔬]/u.test(richHtml), 'v10.2 자원 아이콘 — 치환 후 이모지 잔존 0');
+  ok(
+    /data-icon="money"/.test(richHtml) &&
+      /data-icon="food"/.test(richHtml) &&
+      /data-icon="energy"/.test(richHtml) &&
+      /data-icon="tech"/.test(richHtml),
+    'v10.2 자원 아이콘 — 4종 data-icon 일치',
+  );
+  const tokens = splitRich('🔬 1개 더 얹어 주시면 수락하겠습니다.');
+  ok(
+    tokens[0].t === 'icon' && tokens[0].t === 'icon' && tokens[0].k === 'tech' && tokens[1].t === 'text' && /1개 더/.test(tokens[1].t === 'text' ? tokens[1].v : ''),
+    'v10.2 자원 아이콘 — 토큰 파서',
+  );
+  ok(renderToStaticMarkup(createElement(RichText, { text: '이모지 없는 문장' })) === '이모지 없는 문장', 'v10.2 자원 아이콘 — 이모지 없으면 그대로');
+  const rawEmojiLines: string[] = [];
+  for (const rel of [
+    '../src/components/GameScreen.tsx',
+    '../src/components/ActionSheets.tsx',
+    '../src/components/CountrySheet.tsx',
+    '../src/components/Home.tsx',
+    '../src/components/WorldMap.tsx',
+    '../src/components/ResultScreen.tsx',
+    '../src/components/OnlinePlay.tsx',
+  ]) {
+    for (const line of src(rel).split('\n')) {
+      if (!/[💰🌾⚡🔬]/u.test(line)) continue;
+      const t = line.trim();
+      if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) continue;
+      if (/RichText/.test(line) || /text=\{`/.test(line)) continue;
+      rawEmojiLines.push(`${rel}: ${t.slice(0, 80)}`);
+    }
+  }
+  eq(rawEmojiLines.length, 0, 'v10.2 자원 아이콘 — 컴포넌트에 날 자원 이모지 렌더 0', rawEmojiLines.slice(0, 4).join(' | '));
+  ok(
+    /<RichText text=\{advice\.text\}/.test(gs) &&
+      /<RichText text=\{cleanFlags\(latestNews\.text\)\}/.test(gs) &&
+      /<RichText text=\{toast\}/.test(gs),
+    'v10.2 자원 아이콘 — 참모·속보·토스트',
+  );
+  ok(
+    /<RichText text=\{banner\.text\}/.test(gs) && /<RichText text=\{notice\.text\}/.test(gs) && /<RichText text=\{event\.detail\}/.test(gs),
+    'v10.2 자원 아이콘 — 배너·알림·세계 정세',
+  );
+  ok(/<RichText text=\{text\} size=\{14\} \/>/.test(sheets) && /<RichText text=\{pr\.text\}/.test(sheets), 'v10.2 자원 아이콘 — AI 대사·비밀임무');
+  ok(/<RichText text=\{n\.icon\}/.test(gs) && /<RichText text=\{cleanFlags\(n\.text\)\}/.test(gs), 'v10.2 자원 아이콘 — 속보 목록');
+  const aiContract = CONTRACT_POOL.find((c) => c.id === 'ai-project')!;
+  const aiContractHtml = renderToStaticMarkup(createElement(RichText, { text: aiContract.icon, size: 34 }));
+  ok(aiContract.resource === 'tech' && /data-icon="tech"/.test(aiContractHtml) && !/🔬/.test(aiContractHtml), 'v10.2 자원 아이콘 — 첨단 AI 프로젝트 계약 아이콘=기술 톱니');
+  ok(/<RichText text=\{c\.icon\} size=\{34\} \/>/.test(sheets), 'v10.2 자원 아이콘 — 입찰 창 상단 아이콘도 같은 SVG');
+  ok(/<RichText text=/.test(src('../src/components/Home.tsx')) && /<RichText text="황금 항로 · 제안 💰\+1"/.test(mapSrc), 'v10.2 자원 아이콘 — 홈 규칙·황금 항로 라벨');
+  ok(/<RichText text=/.test(src('../src/components/CountrySheet.tsx')) && /<ResourceIcon k=\{k\} size=\{18\} \/>/.test(src('../src/components/CountrySheet.tsx')), 'v10.2 자원 아이콘 — 나라 전황 시트');
+
+  /* (d) 무역 제안·역제안 모달 심플화 */
+  const dealRegion = sheets.slice(sheets.indexOf('export function DealSheet('), sheets.indexOf('자원 상세 (v6.4)'));
+  ok(!/INSTANT NEGOTIATION|Instant negotiation|Counter offer/.test(dealRegion), 'v10.2 협상 모달 — 영문 eyebrow 제거');
+  ok(
+    !/응답 무료 · 응답 후 제안국 턴/.test(dealRegion) && !/수락 즉시 교환/.test(dealRegion) && !/자원을 교환하자는 제안입니다/.test(dealRegion),
+    'v10.2 협상 모달 — 중복·장황 설명 제거',
+  );
+  ok(/deal-title/.test(dealRegion) && /deal\.chain > 0 \? '역제안' : '무역 제안'/.test(dealRegion), 'v10.2 협상 모달 — [상대국 무역 제안/역제안] 제목');
+  ok(/<PersonaLine/.test(dealRegion) && /className="deal-terms"/.test(dealRegion) && /deal-note/.test(dealRegion), 'v10.2 협상 모달 — 한 마디·조건·역제안 코멘트');
+  ok(/거절\s*<\/button>[\s\S]{0,900}역제안[\s\S]{0,900}수락/.test(dealRegion), 'v10.2 협상 모달 — [거절 / 역제안 / 수락]');
+  {
+    const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 4242 });
+    gg.phase = 'play';
+    const meG = playerOf(gg, gg.myId);
+    const aiP = gg.players.find((p) => p.isAI)!;
+    gg.pendingDeal = {
+      fromId: aiP.id,
+      toId: meG.id,
+      kind: 'trade',
+      give: { food: 2 },
+      want: { money: 3 },
+      chain: 1,
+      note: '🌾 1개 더 얹어 주시면 수락하겠습니다.',
+      counterLeft: 0,
+    };
+    const html = renderToStaticMarkup(createElement(DealSheet, { game: gg, me: meG, onAction: () => {} }));
+    ok(/역제안/.test(html) && /수락하겠습니다\./.test(html), 'v10.2 협상 모달 — 역제안 제목·코멘트 렌더');
+    ok(/data-icon="food"/.test(html) && !/🌾/.test(html), 'v10.2 협상 모달 — 코멘트 속 자원도 SVG');
+    ok(/거절/.test(html) && /수락/.test(html), 'v10.2 협상 모달 — 버튼 렌더');
+    gg.pendingDeal = { fromId: aiP.id, toId: meG.id, kind: 'trade', give: { food: 2 }, want: { money: 3 }, chain: 0, note: '', counterLeft: 1 };
+    const html2 = renderToStaticMarkup(createElement(DealSheet, { game: gg, me: meG, onAction: () => {} }));
+    ok(/무역 제안/.test(html2) && !/deal-note/.test(html2), 'v10.2 협상 모달 — 일반 제안은 코멘트 줄 없음');
+  }
+
+  /* (e) 하단 메뉴 외교 · 지도 팝업 직접 연결 · 동맹→배신 전환 */
+  const dockRegion2 = gs.slice(gs.indexOf('bd-actions v10-dock'), gs.indexOf("sheet === 'info'"));
+  ok(/<b>외교<\/b>/.test(dockRegion2) && !/<b>동맹<\/b>/.test(dockRegion2), 'v10.2 도크 — 동맹 → 외교');
+  ok(/aria-label="외교 — 동맹 · 배신"/.test(dockRegion2) && /\} · 배신/.test(dockRegion2), 'v10.2 도크 — 부제에 배신 명시');
+  ok(/setAllianceTarget\(null\);[\s\S]{0,40}setSheet\('alliance'\);/.test(dockRegion2), 'v10.2 도크 — 외교 시트 열기');
+  const popRegion = gs.slice(gs.indexOf('const popupNode'), gs.indexOf('bd v51 v10 ${myTurn'));
+  ok(popRegion.length > 200 && /openTrade\(selPlayer\.id\)/.test(popRegion), 'v10.2 지도 팝업 — [무역] 그 나라 국가무역');
+  ok(/selAlly \? \(/.test(popRegion) && /className="mp-btn is-betray"/.test(popRegion) && /setAllianceTarget\(selPlayer\.id\)/.test(popRegion), 'v10.2 지도 팝업 — 동맹국이면 [배신] 버튼');
+  ok(/className="mp-btn is-ally"/.test(popRegion) && /<UIIcon k="betray" size=\{17\} \/> 배신/.test(popRegion) && /<UIIcon k="diplomacy" size=\{17\} \/> 동맹/.test(popRegion), 'v10.2 지도 팝업 — 비동맹 [동맹]·동맹 [배신] 라벨');
+  ok(/setAidTarget\(selPlayer\.id\)/.test(popRegion) && /openCountry\(selPlayer\.id\)/.test(popRegion), 'v10.2 지도 팝업 — 원조·정보 직접 연결');
+  ok(/\.map-pop \.mp-btn\.is-betray \{[^}]*background: #ffe1dc/.test(css), 'v10.2 지도 팝업 — 배신 버튼 경고 톤');
+  ok(/'betray'/.test(iconSrc) && /k === 'betray'/.test(iconSrc), 'v10.2 아이콘 — 배신 UIIcon');
+  ok(/initialTarget\?: string \| null/.test(sheets) && /mode: \(me\.allyIds \?\? \[\]\)\.includes\(p\.id\) \? 'betray' : 'offer'/.test(sheets), 'v10.2 외교 — 대상별 확인 패널 진입');
+  ok(/ally-focus is-betray/.test(sheets) && /ally-focus is-offer/.test(sheets) && /마지막 라운드에는 배신할 수 없습니다/.test(sheets), 'v10.2 외교 — 동맹 제안/배신 확인 패널·10R 배신 불가');
+  ok(/\.ally-focus \{[^}]*border-radius: 12px/.test(css) && /\.ally-focus\.is-betray \{[^}]*background: #fff4f1/.test(css), 'v10.2 외교 — 확인 패널 스타일');
+  ok(/\.rt \.ri\.rt-i \{[^}]*vertical-align/.test(css) && /\.deal-title/.test(css) && /\.deal-note/.test(css), 'v10.2 스타일 — RichText 아이콘·협상 제목');
+  {
+    const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 4243 });
+    gg.phase = 'play';
+    const meG = playerOf(gg, gg.myId);
+    const aiP = gg.players.find((p) => p.isAI)!;
+    const htmlOffer = renderToStaticMarkup(createElement(AllianceSheet, { game: gg, me: meG, myTurn: true, onAction: () => {}, onClose: () => {}, initialTarget: aiP.id }));
+    ok(/ally-focus is-offer/.test(htmlOffer) && /동맹 제안/.test(htmlOffer), 'v10.2 외교 — 비동맹 팝업 → 동맹 제안 확인');
+    linkAlly(gg, meG.id, aiP.id, 1);
+    const htmlBetray = renderToStaticMarkup(createElement(AllianceSheet, { game: gg, me: meG, myTurn: true, onAction: () => {}, onClose: () => {}, initialTarget: aiP.id }));
+    ok(/ally-focus is-betray/.test(htmlBetray) && /배신\?/.test(htmlBetray), 'v10.2 외교 — 동맹국 팝업 → 배신 확인');
+    gg.round = gg.maxRounds;
+    const htmlLast = renderToStaticMarkup(createElement(AllianceSheet, { game: gg, me: meG, myTurn: true, onAction: () => {}, onClose: () => {}, initialTarget: aiP.id }));
+    ok(/마지막 라운드에는 배신할 수 없습니다/.test(htmlLast) && /마지막 라운드 배신 불가/.test(htmlLast), 'v10.2 외교 — 10R 배신 불가 반영');
+    const htmlAll = renderToStaticMarkup(createElement(AllianceSheet, { game: gg, me: meG, myTurn: true, onAction: () => {}, onClose: () => {} }));
+    ok(!/ally-focus/.test(htmlAll) && /외교 · 동맹 · 배신/.test(htmlAll), 'v10.2 외교 — 도크에서 열면 전체 목록');
+  }
+
+  /* (f) 8개국 5단계 건물 40종 — 기존 24장 재배치 + 새 중간 16장 */
+  ok(existsSync(new URL('../scripts/build-buildings-v102.py', import.meta.url)), 'v10.2 건물 — 40장 빌드 스크립트');
+  let newRaw = 0;
+  for (const cid of ['kr', 'us', 'cn', 'de', 'br', 'sa', 'za', 'au']) {
+    for (const st of [2, 4]) {
+      if (existsSync(new URL(`../raw/buildings-v10/${cid}-${st}.png`, import.meta.url))) newRaw += 1;
+    }
+  }
+  eq(newRaw, 16, 'v10.2 건물 — 새 중간 단계 원본 16장');
+  const bs = src('../scripts/build-buildings-v102.py');
+  ok(/stage == 1:\s+return SRC93 \/ f'\{cid\}-1\.png'/.test(bs) && /stage == 3:\s+return SRC93 \/ f'\{cid\}-2\.png'/.test(bs) && /return SRC93 \/ f'\{cid\}-3\.png'/.test(bs), 'v10.2 건물 — 기존 1→Lv.1 · 2→Lv.3 · 3→Lv.5 재배치');
+  ok(/stage == 2:\s+return SRC10 \/ f'\{cid\}-2\.png'/.test(bs) && /stage == 4:\s+return SRC10 \/ f'\{cid\}-4\.png'/.test(bs), 'v10.2 건물 — 새 Lv.2·Lv.4 연결');
+  const bSrc = src('../src/lib/buildings.ts');
+  ok(/export function buildingStage\(lv: number\): 1 \| 2 \| 3 \| 4 \| 5/.test(bSrc) && !/if \(lv >= 3\) return 2/.test(bSrc), 'v10.2 건물 — buildingStage가 Lv.1~5 그대로 반환');
+  ok(/\[string, string, string, string, string\]/.test(bSrc), 'v10.2 건물 — 나라당 5장 타입');
+  const cs = src('../src/components/CountrySheet.tsx');
+  ok(/Record<1 \| 2 \| 3 \| 4 \| 5, string>/.test(cs) && /고도화/.test(cs), 'v10.2 건물 — 나라 전황 5단계 이름');
 }
 
 /* 결과 */

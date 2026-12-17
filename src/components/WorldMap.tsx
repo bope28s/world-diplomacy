@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
 import ResourceIcon, { UIIcon } from './ResourceIcon';
+import RichText from './RichText';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
 import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
 import { buildingAsset } from '../lib/buildings';
@@ -740,7 +741,7 @@ export default function WorldMap({
             return (
               <div className="worldmap-labels is-top" aria-hidden>
                 <span className="line-pill is-golden" style={{ left: pctX(mx), top: pctY(my) }}>
-                  황금 항로 · 제안 💰+1
+                  <RichText text="황금 항로 · 제안 💰+1" size={13} />
                 </span>
               </div>
             );

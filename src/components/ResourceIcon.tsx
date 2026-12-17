@@ -260,6 +260,7 @@ export type UiIconKind =
   | 'goal'
   | 'sound'
   | 'turn'
+  | 'betray'
   | 'mute';
 
 const UI_NAME: Record<UiIconKind, string> = {
@@ -274,6 +275,7 @@ const UI_NAME: Record<UiIconKind, string> = {
   goal: '비밀임무',
   sound: '소리 켜짐',
   turn: '턴 넘김',
+  betray: '배신',
   mute: '소리 꺼짐',
 };
 
@@ -389,6 +391,17 @@ function UiBody({ k }: { k: UiIconKind }) {
         <path d="M4.2 6.6l5.4 5.4-5.4 5.4" fill="none" stroke="#8FC7F0" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
         <path d="M12.4 6.6l5.4 5.4-5.4 5.4" fill="none" stroke="#F6C94E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
         <path d="M19.6 5.6v12.8" stroke="#DCEBFA" strokeWidth="2" strokeLinecap="round" />
+      </>
+    );
+  }
+  if (k === 'betray') {
+    // v10.2 배신 — 붉은 칼날에 금빛 손잡이(동맹 파기)
+    return (
+      <>
+        <path d="M19.4 4.6l-9.8 9.8-2.6-2.6 9.8-9.8 2.6 2.6z" fill="#E07B6E" stroke="#9B3F36" strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M6.4 11.4l4.4 4.4" stroke="#F6C94E" strokeWidth="2.1" strokeLinecap="round" />
+        <path d="M9.2 13.8l-4.3 4.3" stroke="#C08F31" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M14.4 9.6l-2.6-2.6" stroke="#FFD9D2" strokeWidth="0.9" strokeLinecap="round" opacity="0.7" />
       </>
     );
   }

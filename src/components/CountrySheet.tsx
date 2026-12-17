@@ -17,6 +17,8 @@ import {
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
 import { buildingAsset, buildingStage } from '../lib/buildings';
+import ResourceIcon from './ResourceIcon';
+import RichText from './RichText';
 
 const ORDER: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
 
@@ -30,8 +32,8 @@ const STYLE_LABEL: Record<Strategy, string> = {
 
 const REL_LABEL = { friendly: '우호', neutral: '보통', hostile: '적대' } as const;
 
-/** 발전 단계 → 건물 그림 단계 이름 (1 기초 · 2 확장 · 3 완성) */
-const STAGE_NAME: Record<1 | 2 | 3, string> = { 1: '기초', 2: '확장', 3: '완성' };
+/** 발전 단계 → 건물 그림 단계 이름 (v10.2: Lv.1~5 단계마다 다른 건물) */
+const STAGE_NAME: Record<1 | 2 | 3 | 4 | 5, string> = { 1: '기초', 2: '성장', 3: '확장', 4: '고도화', 5: '완성' };
 
 /** 받침 유무에 따라 조사를 고른다 (브라질과 / 사우디와) */
 function particle(word: string, withFinal: string, withoutFinal: string): string {
@@ -157,7 +159,9 @@ export default function CountrySheet({
           <em>{worthRank}위</em>
         </div>
       </div>
-      <p className="cs-econ-note">환산 💰1 🌾2 ⚡3 🔬3 · 1위 ⭐+1 · 동점 시 우선</p>
+      <p className="cs-econ-note">
+        <RichText text="환산 💰1 🌾2 ⚡3 🔬3 · 1위 ⭐+1 · 동점 시 우선" size={14} />
+      </p>
 
       <div className="cs-block">
         <div className="cs-h">
@@ -166,15 +170,24 @@ export default function CountrySheet({
         <div className="cs-res">
           {ORDER.map((k) => (
             <div key={k} className={`cs-res-i ${up[k] > 0 ? 'is-short' : ''}`}>
-              <span>{RESOURCE_LABEL[k].icon}</span>
+              <span>
+                <ResourceIcon k={k} size={18} />
+              </span>
               <b>{p.res[k]}</b>
               <i>({prod[k]})</i>
             </div>
           ))}
         </div>
         <div className={`cs-note ${up.any ? 'is-warn' : ''}`}>
-          유지비 {needText}
-          {up.any ? ` · 부족 ${lackText} ⭐−1` : ' · 충분'}
+          유지비 <RichText text={needText} size={14} />
+          {up.any ? (
+            <>
+              {' '}
+              · 부족 <RichText text={lackText} size={14} /> ⭐−1
+            </>
+          ) : (
+            ' · 충분'
+          )}
         </div>
       </div>
 
@@ -184,17 +197,27 @@ export default function CountrySheet({
           <span>
             원하는 자원{' '}
             <b>
-              {demand.wants.length
-                ? demand.wants.map((k) => `${RESOURCE_LABEL[k].icon}${RESOURCE_LABEL[k].name}`).join(' ')
-                : '없음'}
+              {demand.wants.length ? (
+                <RichText
+                  text={demand.wants.map((k) => `${RESOURCE_LABEL[k].icon}${RESOURCE_LABEL[k].name}`).join(' ')}
+                  size={14}
+                />
+              ) : (
+                '없음'
+              )}
             </b>
           </span>
           <span>
             내놓는 자원{' '}
             <b>
-              {demand.sells.length
-                ? demand.sells.map((k) => `${RESOURCE_LABEL[k].icon}${RESOURCE_LABEL[k].name}`).join(' ')
-                : '없음'}
+              {demand.sells.length ? (
+                <RichText
+                  text={demand.sells.map((k) => `${RESOURCE_LABEL[k].icon}${RESOURCE_LABEL[k].name}`).join(' ')}
+                  size={14}
+                />
+              ) : (
+                '없음'
+              )}
             </b>
           </span>
         </div>
@@ -219,7 +242,9 @@ export default function CountrySheet({
               </span>
             )}
             {up.any && (
-              <span className="cs-rel-warn">⚠️ 유지비 부족 {lackText} · ⭐−1</span>
+              <span className="cs-rel-warn">
+                ⚠️ 유지비 부족 <RichText text={lackText} size={14} /> · ⭐−1
+              </span>
             )}
           </div>
         ) : (
@@ -240,11 +265,13 @@ export default function CountrySheet({
               <span className="cs-rel-warn">⚔️ 보복: 특화 −{p.retaliationPenalty.amount} (이번 R)</span>
             )}
             {up.any && (
-              <span className="cs-rel-warn">⚠️ 유지비 부족 {lackText} · ⭐−1</span>
+              <span className="cs-rel-warn">
+                ⚠️ 유지비 부족 <RichText text={lackText} size={14} /> · ⭐−1
+              </span>
             )}
             {p.dev < RULES.dev.max && (
               <span className="cs-rel-dim">
-                다음 발전 💰{cost.money} ⚡{cost.energy} 🔬{cost.tech}
+                <RichText text={`다음 발전 💰${cost.money} ⚡${cost.energy} 🔬${cost.tech}`} size={13} />
               </span>
             )}
           </div>

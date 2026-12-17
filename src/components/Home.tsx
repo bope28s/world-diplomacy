@@ -7,6 +7,7 @@ import WorldMap from './WorldMap';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
 import ResourceIcon, { UIIcon } from './ResourceIcon';
+import RichText from './RichText';
 import { sfx } from '../audio/sound';
 import { clearSetup, loadSetup, saveSetup } from '../lib/settings';
 import { clearMatches, formatMatchDate, loadMatches, type MatchRecord } from '../lib/matchLog';
@@ -270,7 +271,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
       </section>
 
       <div className="home-foot">
-        <span>v10.1 · {RULES.maxRounds}라운드 · 1턴 1행동 · 최다 별</span>
+        <span>v10.2 · {RULES.maxRounds}라운드 · 1턴 1행동 · 최다 별</span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
             <UIIcon k={muted ? 'mute' : 'sound'} size={16} title={muted ? '소리 꺼짐' : '소리 켜짐'} />
@@ -397,13 +398,13 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
               <b>승리</b> — 최다 별 · 동점 경제력 · 공개상 ⭐+1
             </li>
             <li>
-              <b>🏭 발전</b> — 💰5/8/11/16 ⚡2/3/4/6 🔬2/3/4/5 · Lv.3 분기(경제/외교)
+              <b>🏭 발전</b> — <RichText text="💰5/8/11/16 ⚡2/3/4/6 🔬2/3/4/5 · Lv.3 분기(경제/외교)" size={14} />
             </li>
             <li>
-              <b>🤝 무역</b> — 신규 ⭐+2(3국) · 한도 🌾4 ⚡3 🔬3
+              <b>🤝 무역</b> — 신규 ⭐+2(3국) · 한도 <RichText text="🌾4 ⚡3 🔬3" size={14} />
             </li>
             <li>
-              <b>✨ 황금 항로</b> — 매 R 1쌍 · 제안 성사 💰+1
+              <b>✨ 황금 항로</b> — 매 R 1쌍 · 제안 성사 <RichText text="💰+1" size={14} />
             </li>
             <li>
               <b>🏆 입찰</b> — R3·6·9 · 비공개 1회 · 최다 ⭐+3
@@ -415,13 +416,13 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
               <b>🎁 원조</b> — 동맹끼리 ⭐+1(2회) · 가치 7↑ · 3R 쿨
             </li>
             <li>
-              <b>유지비</b> — R10 💰3 🌾3 ⚡4 🔬4 · 부족 ⭐−1
+              <b>유지비</b> — R10 <RichText text="💰3 🌾3 ⚡4 🔬4" size={14} /> · 부족 ⭐−1
             </li>
             <li>
               <b>🎲 이벤트</b> — R2·5·8 · R마다 판 바뀜
             </li>
             <li>
-              <b>지원 모드</b> — 💰+30% 🌾+1 · 발전 −20%
+              <b>지원 모드</b> — <RichText text="💰+30% 🌾+1 · 발전 −20%" size={14} />
             </li>
           </ul>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => setHelp(false)}>

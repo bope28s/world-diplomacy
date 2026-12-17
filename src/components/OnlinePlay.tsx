@@ -336,10 +336,20 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
     return { ...g, phase: 'play' };
   };
 
+  /** v10.2 — 이 기기에서 R1 세계 정세 브리핑 [확인]을 눌렀는가 (누르기 전에는 AI 첫 턴을 미룬다) */
+  const briefSeen = (seed: number): boolean => {
+    try {
+      return !!localStorage.getItem(`wd.brief.${seed}`);
+    } catch {
+      return true;
+    }
+  };
+
   /** AI 차례에서 멈춘 온라인 상태를 방장 기기 한 곳에서만 진행한다 */
   const kickAI = (g: GameState): GameState => {
     if (!room || !seat || room.hostId !== seat.id) return g;
     if (g.phase !== 'play' || g.pendingDeal) return g;
+    if (g.round <= 1 && !briefSeen(g.seed)) return g;
     if (!g.players.find((p) => p.id === g.activeId)?.isAI) return g;
     return runAITurns(g);
   };
@@ -367,6 +377,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
   const kickStalledAI = (g: GameState) => {
     if (!room || !seat || room.hostId !== seat.id) return;
     if (g.phase !== 'play' || g.pendingDeal) return;
+    if (g.round <= 1 && !briefSeen(g.seed)) return;
     if (!g.players.find((p) => p.id === g.activeId)?.isAI) return;
     const advanced = runAITurns(g);
     if (advanced === g) return;

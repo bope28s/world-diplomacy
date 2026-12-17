@@ -35,6 +35,7 @@ import CountryFlag, { cleanFlags } from './CountryFlag';
 import ResultScreen from './ResultScreen';
 import CountrySheet from './CountrySheet';
 import ResourceIcon, { UIIcon } from './ResourceIcon';
+import RichText from './RichText';
 import { participatingCountries, preloadBuildings } from '../lib/buildings';
 import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, GoalSheet, PersonaLine, ResourceSheet, TradeSheet } from './ActionSheets';
 import { sfx } from '../audio/sound';
@@ -150,6 +151,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const me = myPlayer(game);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tradeTarget, setTradeTarget] = useState<string | null>(null);
+  const [allianceTarget, setAllianceTarget] = useState<string | null>(null);
   const [aidTarget, setAidTarget] = useState<string | null>(null);
   const [countryId, setCountryId] = useState<string | null>(null);
   /** v10.0 — 지도에서 직접 누른 나라(플로팅 미니 액션 팝업) */
@@ -189,8 +191,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const skipPersonaIds = useRef<Set<string>>(new Set());
   /** 챕터 전환 알림 — 모달 없이 2초 배너로만 */
   const [chapterFlash, setChapterFlash] = useState<{ id: number; text: string; mood: string } | null>(null);
-  /** 시작 세계 정세 브리핑 — R1에서 한 번, 1탭으로 닫는다 */
-  const [briefOpen, setBriefOpen] = useState(false);
+  /** 시작 세계 정세 브리핑 — R1에서 한 번, 1탭으로 닫는다
+   *  v10.2 — 이어하기·새로고침으로 R1에 바로 들어와도(협상이 걸려 있어도) 첫 프레임부터 브리핑이 맨 앞이다 */
+  const [briefOpen, setBriefOpen] = useState(() => {
+    if (game.phase !== 'play' || game.round > 1) return false;
+    try {
+      return !localStorage.getItem(`wd.brief.${game.seed}`);
+    } catch {
+      return true;
+    }
+  });
   const timer = useRef<number | null>(null);
   const noticeTimer = useRef<number | null>(null);
   /** 같은 효과음이 한 행동에서 두 번 울리지 않게 — 320ms 안 중복은 건너뛴다 */
@@ -487,7 +497,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     } else {
       playSfx('event', () => sfx.event());
     }
-  }, [queue, activeEvent, game, me, game.pendingDeal, addFx, addMapFx, markProcessed, playSfx]);
+  }, [queue, activeEvent, game, me, game.pendingDeal, briefOpen, addFx, addMapFx, markProcessed, playSfx]);
 
   const closeEvent = () => setActiveEvent(null);
 
@@ -539,27 +549,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // v9.3 — R1 세계 정세 브리핑: 새 판(seed)에서 한 번. 중앙 팝업 카드로 띄우고 [확인] 1탭으로 닫는다.
+  // v10.2 — R1 세계 정세 브리핑: 새 판(seed)에서 한 번. 중앙 팝업 카드로 띄우고 [확인] 1탭으로 닫는다.
   //  (새 게임은 비밀임무 선택(phase 'goal') 뒤에 play가 되므로 마운트가 아니라 play 진입을 본다)
+  //  · AI가 먼저 턴을 잡아 협상(pendingDeal)을 걸어 왔어도 브리핑이 언제나 먼저다.
+  //  · '봤음' 표시는 [확인]을 누른 순간에만 저장한다 — 그 전에는 AI 첫 턴도 진행하지 않는다.
   useEffect(() => {
     if (briefBooted.current) return;
     if (game.phase !== 'play' || game.round > 1) return;
-    // v9.3 — AI가 건 협상이 떠 있으면 먼저 응답한 뒤에 브리핑을 띄운다(팝업이 겹치지 않게)
-    if (game.pendingDeal) return;
     briefBooted.current = true;
     try {
       if (localStorage.getItem(`wd.brief.${game.seed}`)) return;
-      localStorage.setItem(`wd.brief.${game.seed}`, '1');
     } catch {
       /* 저장소를 못 읽으면 그냥 보여 준다 */
     }
     setBriefOpen(true);
-  }, [game.phase, game.round, game.seed, game.pendingDeal]);
-
-  // 브리핑을 읽는 중에 협상이 들어오면(온라인) 브리핑을 먼저 닫아 서로 가리지 않게 한다
-  useEffect(() => {
-    if (game.pendingDeal) setBriefOpen(false);
-  }, [game.pendingDeal]);
+  }, [game.phase, game.round, game.seed]);
 
   const closeBrief = useCallback(() => {
     setBriefOpen(false);
@@ -839,7 +843,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <em className={`mp-rel is-${selRel}`}>{REL_ICON[selRel]}</em>
         )}
       </div>
-      {selGolden && <div className="mp-gold">✨ 황금 항로 — 제안해 성사하면 💰+1</div>}
+      {selGolden && (
+        <div className="mp-gold">
+          <RichText text="✨ 황금 항로 — 제안해 성사하면 💰+1" size={14} />
+        </div>
+      )}
       {selIsMe ? (
         <div className="mp-btns">
           <button
@@ -876,17 +884,35 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           >
             <UIIcon k="trade" size={17} /> 무역
           </button>
-          <button
-            type="button"
-            className="mp-btn is-ally"
-            disabled={!canAct}
-            onClick={() => {
-              closePop();
-              setSheet('alliance');
-            }}
-          >
-            <UIIcon k="diplomacy" size={17} /> 동맹
-          </button>
+          {selAlly ? (
+            <button
+              type="button"
+              className="mp-btn is-betray"
+              disabled={!canAct}
+              onClick={() => {
+                closePop();
+                setAllianceTarget(selPlayer.id);
+                setSheet('alliance');
+              }}
+              aria-label={`${selDef.short} 배신 — 확인 화면 열기`}
+            >
+              <UIIcon k="betray" size={17} /> 배신
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="mp-btn is-ally"
+              disabled={!canAct}
+              onClick={() => {
+                closePop();
+                setAllianceTarget(selPlayer.id);
+                setSheet('alliance');
+              }}
+              aria-label={`${selDef.short} 동맹 제안 — 확인 화면 열기`}
+            >
+              <UIIcon k="diplomacy" size={17} /> 동맹
+            </button>
+          )}
           <button
             type="button"
             className="mp-btn is-aid"
@@ -1003,7 +1029,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <UIIcon k="trophy" size={15} /> {iBid ? '입찰 완료' : '입찰 중'}
             </span>
             <b>
-              {c.icon} {c.title}
+              <RichText text={`${c.icon} ${c.title}`} size={15} />
             </b>
             <span className="v101-bid-info">
               <ResourceIcon k={c.resource} size={14} /> {c.minBid}+ · <ResourceIcon k="star" size={14} />+{c.reward}
@@ -1018,9 +1044,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             aria-label={`세계 정세 — ${event.title} · ${event.detail} · 상세 보기`}
           >
             <b>
-              {event.icon} {event.title}
+              <RichText text={`${event.icon} ${event.title}`} size={15} />
             </b>
-            <span className="v101-bid-info">{event.detail}</span>
+            <span className="v101-bid-info">
+              <RichText text={event.detail} size={13} />
+            </span>
             <em className="v101-bid-go">상세 ›</em>
           </button>
         ) : up.any ? (
@@ -1104,7 +1132,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                     {advice && (
                       <div className="bd-advisor is-advice v10-advisor">
                         <span className="adv-line">
-                          <UIIcon k="compass" size={17} /> {advice.text}
+                          <UIIcon k="compass" size={17} /> <RichText text={advice.text} size={15} />
                         </span>
                         {advice.sheet && (
                           <button type="button" className="adv-open" onClick={openAdvice} aria-label={`${advice.label} — 해당 화면 열기`}>
@@ -1136,12 +1164,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                     <button type="button" className="bd-news v10-news" onClick={() => setSheet('news')} aria-label="속보 전체 보기">
                       <span className="bn-live">📡</span>
                       <span className={`bn-text ${newsImportant ? 'is-important' : ''}`}>
-                        {latestNews ? cleanFlags(latestNews.text) : '아직 속보가 없습니다.'}
+                        {latestNews ? <RichText text={cleanFlags(latestNews.text)} size={14} /> : '아직 속보가 없습니다.'}
                       </span>
                       <span className="bn-more">›</span>
                     </button>
                   </div>
-                  {toast && !activeEvent && !game.pendingDeal && !sheet && !briefOpen && <div className="toast v10-toast">{toast}</div>}
+                  {toast && !activeEvent && !game.pendingDeal && !sheet && !briefOpen && (
+                  <div className="toast v10-toast">
+                    <RichText text={toast} size={16} />
+                  </div>
+                )}
                 </>
               }
             />
@@ -1203,7 +1235,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           role="status"
           aria-live="polite"
         >
-          ⚡ 내 차례 {turnFlash}/2
+          <UIIcon k="turn" size={18} /> 내 차례 {turnFlash}/2
         </div>
       )}
 
@@ -1253,13 +1285,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <em>협상 · 시장</em>
             </span>
           </button>
-          <button type="button" className="bact act-ally v10-act" onClick={() => setSheet('alliance')} aria-label="동맹">
+          <button
+            type="button"
+            className="bact act-ally v10-act"
+            onClick={() => {
+              setAllianceTarget(null);
+              setSheet('alliance');
+            }}
+            aria-label="외교 — 동맹 · 배신"
+          >
             <span className="bact-ico">
               <UIIcon k="diplomacy" size={22} />
             </span>
             <span className="bact-tx">
-              <b>동맹</b>
-              <em>{(me.allyIds ?? []).length}/{RULES.alliance.max} 맺음</em>
+              <b>외교</b>
+              <em>{(me.allyIds ?? []).length}/{RULES.alliance.max} · 배신</em>
             </span>
           </button>
           <button type="button" className="bact act-aid v10-act" onClick={() => setSheet('aid')} aria-label="원조">
@@ -1296,9 +1336,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         <Modal onClose={() => setSheet(null)} title="세계 정세" center>
           <span className="eyebrow">세계 정세 · R{game.round}</span>
           <h3 style={{ marginTop: 6 }}>
-            {event.icon} {event.title}
+            <RichText text={`${event.icon} ${event.title}`} size={18} />
           </h3>
-          <p>{event.detail}</p>
+          <p>
+            <RichText text={event.detail} size={15} />
+          </p>
           <p className="tiny-note">이번 라운드에만 적용 · R{game.round}이 끝나면 사라져요</p>
           <button type="button" className="btn btn-primary btn-block" onClick={() => setSheet(null)}>
             확인
@@ -1363,7 +1405,17 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {sheet === 'dev' && <DevSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />}
       {sheet === 'bid' && <BidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />}
       {sheet === 'alliance' && (
-        <AllianceSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => setSheet(null)} />
+        <AllianceSheet
+          game={game}
+          me={me}
+          myTurn={canAct}
+          onAction={run}
+          onClose={() => {
+            setSheet(null);
+            setAllianceTarget(null);
+          }}
+          initialTarget={allianceTarget}
+        />
       )}
       {sheet === 'aid' && (
         <AidSheet game={game} me={me} myTurn={canAct} onAction={run} onClose={() => { setSheet(null); setAidTarget(null); }} initialTarget={aidTarget} />
@@ -1387,10 +1439,17 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               return (
                 <div key={n.id} className={`news-row tone-${n.tone}`}>
                   <span className="nr-round">R{n.round}</span>
-                  <span className="nr-icon">{n.icon}</span>
+                  <span className="nr-icon">
+                    <RichText text={n.icon} size={15} />
+                  </span>
                   <span>
-                    {cleanFlags(n.text)}
-                    {mine && <em className="nr-terms"> · {n.trade!.terms}</em>}
+                    <RichText text={cleanFlags(n.text)} size={15} />
+                    {mine && (
+                      <em className="nr-terms">
+                        {}
+                        · <RichText text={n.trade!.terms} size={14} />
+                      </em>
+                    )}
                   </span>
                 </div>
               );
@@ -1423,7 +1482,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 <div key={row.key} className={`awcard ${row.key}`}>
                   <div className="awhead">
                     <b>
-                      {row.icon} {row.label}
+                      <RichText text={`${row.icon} ${row.label}`} size={14} />
                     </b>
                     <em>
                       {row.hint} · {row.top <= 0 ? '아직 없음' : row.tie ? '공동 1위' : '1위'}
@@ -1522,12 +1581,17 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <span>
                 <b>이번 라운드 유지비</b>
                 <em>
-                  {upkeepNext
-                    ? `다음 라운드 ${RESOURCE_LABEL.food.icon}${upkeepNext.food}` +
-                      `${upkeepNext.money ? ` ${RESOURCE_LABEL.money.icon}${upkeepNext.money}` : ''}` +
-                      `${upkeepNext.energy ? ` ${RESOURCE_LABEL.energy.icon}${upkeepNext.energy}` : ''}` +
-                      `${upkeepNext.tech ? ` ${RESOURCE_LABEL.tech.icon}${upkeepNext.tech}` : ''}`
-                    : '마지막 라운드'}
+                  <RichText
+                    text={
+                      upkeepNext
+                        ? `다음 라운드 ${RESOURCE_LABEL.food.icon}${upkeepNext.food}` +
+                          `${upkeepNext.money ? ` ${RESOURCE_LABEL.money.icon}${upkeepNext.money}` : ''}` +
+                          `${upkeepNext.energy ? ` ${RESOURCE_LABEL.energy.icon}${upkeepNext.energy}` : ''}` +
+                          `${upkeepNext.tech ? ` ${RESOURCE_LABEL.tech.icon}${upkeepNext.tech}` : ''}`
+                        : '마지막 라운드'
+                    }
+                    size={13}
+                  />
                 </em>
               </span>
               <strong className={up.any ? 'minus' : ''}>
@@ -1558,7 +1622,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               .map((e, i) => (
                 <div key={i} className="sl-row">
                   <span>R{e.round}</span>
-                  <span>{cleanFlags(e.note)}</span>
+                  <span>
+                    <RichText text={cleanFlags(e.note)} size={14} />
+                  </span>
                   <b className={e.delta < 0 ? 'minus' : ''}>
                     {e.delta > 0 ? '+' : ''}
                     {e.delta}
@@ -1706,16 +1772,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </Modal>
       )}
 
-      {dealForMe && (
+      {dealForMe && !briefOpen && (
         <DealSheet key={`deal-${game.round}-${game.turnSerial}`} game={game} me={me} onAction={run} />
       )}
 
       {/* ── 이벤트 대기열 — 엔진이 붙인 순서대로 하나씩 보여 준다 ── */}
-      {activeEvent?.kind === 'bidOpen' && (
+      {!briefOpen && activeEvent?.kind === 'bidOpen' && (
         <Modal onClose={closeEvent} title="특별 계약 입찰 공고" center>
           <span className="eyebrow">R{activeEvent.round} 계약</span>
           <h3 style={{ marginTop: 6 }}>
-            {activeEvent.data?.icon} {activeEvent.data?.title}
+            <RichText text={`${activeEvent.data?.icon ?? '🏆'} ${activeEvent.data?.title ?? ''}`} size={18} />
           </h3>
           {c && c.round === activeEvent.round && <p>{c.detail}</p>}
           <div className="contract-facts is-announce">
@@ -1754,14 +1820,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </Modal>
       )}
 
-      {activeEvent?.kind === 'bidResult' && (
+      {!briefOpen && activeEvent?.kind === 'bidResult' && (
         <Modal onClose={closeEvent} title={`R${activeEvent.round} 입찰 결과`} center>
           <BidResultCard key={activeEvent.id} game={game} e={activeEvent} onClose={closeEvent} />
         </Modal>
       )}
 
       {/* 내가 당한 배신 — 탈취 내역과 보복 가능 여부(여러 명에게 연속 배신당해도 각각 남는다) */}
-      {activeEvent?.kind === 'betrayed' && (
+      {!briefOpen && activeEvent?.kind === 'betrayed' && (
         <Modal onClose={closeEvent} title="배신" center>
           <span className="eyebrow">배신</span>
           <h3 style={{ marginTop: 6 }}>
@@ -1807,7 +1873,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       )}
 
       {/* 유지비 부족 — 부족 자원과 별 감소 안내 */}
-      {activeEvent?.kind === 'upkeepShort' && (
+      {!briefOpen && activeEvent?.kind === 'upkeepShort' && (
         <Modal onClose={closeEvent} title="유지비 부족" center>
           <span className="eyebrow">유지비</span>
           <h3 style={{ marginTop: 6 }}>⚠️ 유지비 부족</h3>
@@ -1832,7 +1898,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       )}
 
       {/* 내 제안 거절 — 거절 사유 팝업 */}
-      {activeEvent?.kind === 'tradeRefused' && (
+      {!briefOpen && activeEvent?.kind === 'tradeRefused' && (
         <Modal onClose={closeEvent} title="제안 거절" center>
           <span className="eyebrow">거절 · R{activeEvent.round}</span>
           <h3 style={{ marginTop: 6 }}>
@@ -1858,12 +1924,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <div className="deal-terms">
               <div>
                 <span>내가 주려던 것</span>
-                <b>{resToText(activeEvent.data.give ?? {})}</b>
+                <b>
+                  <RichText text={resToText(activeEvent.data.give ?? {})} size={15} />
+                </b>
               </div>
               <em>↔</em>
               <div>
                 <span>내가 받으려던 것</span>
-                <b>{resToText(activeEvent.data.want ?? {})}</b>
+                <b>
+                  <RichText text={resToText(activeEvent.data.want ?? {})} size={15} />
+                </b>
               </div>
             </div>
           )}
@@ -1883,14 +1953,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           aria-live="polite"
           style={{ animationDuration: `${activeEvent ? bannerMs(activeEvent) : MERGED_FLASH_MS}ms` }}
         >
-          {banner.text}
+          <RichText text={banner.text} size={15} />
         </div>
       )}
 
       {/* 선두 변경 0.8초 · 내 자원 변화 1.0초 — 사건 배너와 다른 높이에서 짧게 뜬다 */}
       {notice && !briefOpen && (
         <div key={notice.id} className="notice-flash" role="status" aria-live="polite" style={{ animationDuration: `${notice.ms}ms` }}>
-          {notice.text}
+          <RichText text={notice.text} size={14} />
         </div>
       )}
 
@@ -1961,10 +2031,10 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
     <>
       <span className="eyebrow">Contract result</span>
       <h3 style={{ marginTop: 6 }}>
-        {e.data?.icon ?? '🏆'} {e.data?.title}
+        <RichText text={`${e.data?.icon ?? '🏆'} ${e.data?.title ?? ''}`} size={18} />
       </h3>
       <p>
-        R{e.round} 정산{e.data?.resource ? ` · 요구 ${res.icon} ${res.name}` : ''}
+        <RichText text={`R${e.round} 정산${e.data?.resource ? ` · 요구 ${res.icon} ${res.name}` : ''}`} size={15} />
       </p>
       <div className={`bid-win ${done ? 'is-open' : ''}`} role="status" aria-live="polite">
         {!done ? (

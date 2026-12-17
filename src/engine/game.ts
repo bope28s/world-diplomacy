@@ -1143,8 +1143,9 @@ export function applyAction(state: GameState, action: Action, actorId?: string, 
     // 보류했던 턴 넘김 — 협상이 최종 종료된 지금 실행하고 AI 연쇄로 넘긴다
     next = advanceTurn(next);
     if (autoAI) next = runAITurns(next);
-  } else if (autoAI && next.phase === 'play' && !next.pendingDeal) {
+  } else if (autoAI && state.phase === 'play' && next.phase === 'play' && !next.pendingDeal) {
     // 턴 무료 응답(수락·거절·역제안) 뒤 AI 연쇄가 멈춰 있으면 이어서 진행한다
+    // (phase 'goal' → 'play' 전환 직후에는 돌리지 않는다 — 화면의 브리핑 [확인] 뒤에 진행)
     next = runAITurns(next);
   }
   syncLeader(next);
@@ -1225,9 +1226,8 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
     if (humans.every((p) => p.goal)) {
       s.phase = 'play';
       news(s, '🎯', 'R1 시작', 'plain');
-      if (playerOf(s, s.activeId).isAI) {
-        return { ok: true, state: runAITurns(s), message: '목표를 정했습니다.', major: false };
-      }
+      // v10.2 — R1 시작 직후의 AI 첫 턴은 화면이 세계 정세 브리핑 [확인] 뒤에 진행한다.
+      //  (여기서 바로 runAITurns를 돌리면 AI가 첫 턴을 잡은 판에서 협상 창이 브리핑을 덮는다)
     }
     return { ok: true, state: s, message: '목표 선택 완료', major: false };
   }
@@ -1343,7 +1343,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
             give: cGive,
             want: cWant,
             chain: 1,
-            note: verdict.note ?? '조건을 조금 바꿔 보자.',
+            note: verdict.note ?? '조건을 조금 바꿔 보겠습니다.',
             counterLeft: 0,
           };
           log(s, 'trade', `${target.name} → ${actor.name} 역제안: ${verdict.note ?? ''}`);
@@ -1378,7 +1378,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         give: action.give,
         want: action.want,
         chain: 0,
-        note: '자원을 교환하자는 제안입니다.',
+        note: '',
         counterLeft: RULES.maxCounterChain,
       };
       log(s, 'trade', `${actor.name} → ${target.name} 무역 제안: ${resToText(action.give)} ↔ ${resToText(action.want)}`);

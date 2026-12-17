@@ -992,7 +992,7 @@ export function aiTradeVerdict(
       if (q > 0 && ai.res[k] > 0) out[k] = Math.min(q, Math.max(0, ai.res[k] - (k === 'food' ? 1 : 0)));
     }
     if (!sumPartial(out)) return { verdict: 'reject', reason: '지금은 그 자원이 없습니다.' };
-    return { verdict: 'counter', give: out, want: give, note: '지금은 그만큼 없어. 이만큼이면 어떨까?' };
+    return { verdict: 'counter', give: out, want: give, note: '지금은 그만큼 없습니다. 이만큼이면 어떠실까요?' };
   }
 
   // 굶게 되는 거래는 거절
@@ -1019,10 +1019,10 @@ export function aiTradeVerdict(
     let note = '';
     if (extraKey) {
       extra[extraKey] = (extra[extraKey] ?? 0) + 1;
-      note = `${extraKey === 'food' ? '🌾' : extraKey === 'energy' ? '⚡' : extraKey === 'tech' ? '🔬' : '💰'} 1개 더 얹으면 수락할게`;
+      note = `${extraKey === 'food' ? '🌾' : extraKey === 'energy' ? '⚡' : extraKey === 'tech' ? '🔬' : '💰'} 1개 더 얹어 주시면 수락하겠습니다.`;
     } else {
       extra.money = (extra.money ?? 0) + 2;
-      note = '💰 2 더 주면 수락할게';
+      note = '💰 2개 더 주시면 수락하겠습니다.';
     }
     // counter는 상대 관점으로 뒤집는다: 내가 줄 것(want) ↔ 내가 원할 것(extra)
     return { verdict: 'counter', give: want, want: extra, note };
