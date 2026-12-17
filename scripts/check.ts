@@ -4616,6 +4616,11 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     'v10.4 배지 — [주의]와 같은 오른쪽 위 모서리',
   );
   ok(
+    /\.bd\.v51 \.v10-res \.brs \.upw\.is-short \{[^}]*box-sizing: border-box[^}]*height: 15px[^}]*padding: 3px 3px 0/.test(css4) &&
+      /\.bd\.v51 \.v10-res \.brs \.upw\.is-short \{[^}]*text-align: center/.test(css4),
+    'v10.4 배지 — 글자가 알약 안에 들어가고(위 테두리에 붙지 않는다) 가운데',
+  );
+  ok(
     /\.bd\.v51 \.v10-res \.brs \.upw\.is-short \{[^}]*font-size: 11px/.test(css4) && !/is-short \{[^}]*font-size: (10|9|[1-9](?:\.\d+)?)px/.test(css4),
     'v10.4 배지 — 360px 4칸에서 숫자를 가리지 않는 크기(11px 이상)',
   );

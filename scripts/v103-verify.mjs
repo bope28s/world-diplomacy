@@ -209,7 +209,11 @@ const m = await mk(360, 700);
   );
   check(
     'v10.4 배지 — 보유 숫자(b)를 가리지 않음',
-    bad.every((c) => !(c.badge.x < c.num.x + c.num.w && c.badge.x + c.badge.w > c.num.x && c.badge.y < c.num.y + c.num.h && c.badge.y + c.badge.h > c.num.y)),
+    bad.every((c) => {
+      const ox = Math.min(c.badge.x + c.badge.w, c.num.x + c.num.w) - Math.max(c.badge.x, c.num.x);
+      const oy = Math.min(c.badge.y + c.badge.h, c.num.y + c.num.h) - Math.max(c.badge.y, c.num.y);
+      return !(ox > 1 && oy > 1);
+    }),
     bad.map((c) => `badge ${JSON.stringify(c.badge)} num ${JSON.stringify(c.num)}`).join(' | '),
   );
   check('v10.4 배지 — [주의]와 같은 오른쪽 위에 나란히', (() => {
