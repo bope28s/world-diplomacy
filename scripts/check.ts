@@ -66,6 +66,7 @@ import { PERSONA, personaFor, personaLine, personaOf, styleLabel, worldBrief, wo
 import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
 import { previewRows, previewText } from '../src/lib/preview';
 import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/ResourceIcon';
+import GameScreen from '../src/components/GameScreen';
 import RichText, { splitRich } from '../src/components/RichText';
 import { AidSheet, AllianceSheet, DealSheet, PersonaLine, TradeSheet } from '../src/components/ActionSheets';
 import { createElement } from 'react';
@@ -4542,20 +4543,21 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     'v10.3 도크 — 외교 부제 [동맹 n/2](0/2도 자연스럽게)',
   );
 
-  /* (f) 한국 Lv.1~5 새 디자인 — 5장 모두 새 원본에서 나온다 */
+  /* (f) 한국 Lv.1~5 새 디자인 — 5장 모두 새 원본에서 나온다 (v10.4: raw/buildings-v103-v2 정식) */
   const bs3 = src('../scripts/build-buildings-v102.py');
-  ok(/if cid == 'kr':\s+return SRC103 \/ f'kr-\{stage\}\.png'/.test(bs3), 'v10.3 건물 — 한국은 Lv.1~5를 새 원본(raw/buildings-v103)에서');
+  ok(/if cid == 'kr':\s+return SRC103 \/ f'kr-\{stage\}\.png'/.test(bs3), 'v10.3 건물 — 한국은 Lv.1~5를 새 원본에서');
+  ok(/SRC103 = ROOT \/ 'raw' \/ 'buildings-v103-v2'/.test(bs3), 'v10.4 건물 — 한국 원본 경로가 raw/buildings-v103-v2(재빌드해도 유지)');
   let krRaw = 0;
   for (const st of [1, 2, 3, 4, 5]) {
-    if (existsSync(new URL(`../raw/buildings-v103/kr-${st}.png`, import.meta.url))) krRaw += 1;
+    if (existsSync(new URL(`../raw/buildings-v103-v2/kr-${st}.png`, import.meta.url))) krRaw += 1;
   }
-  eq(krRaw, 5, 'v10.3 건물 — 한국 새 원본 5장');
+  eq(krRaw, 5, 'v10.4 건물 — 한국 새 원본 5장(v103-v2)');
   const krFiles = [1, 2, 3, 4, 5].map((st) => `..${'/public/buildings/kr-' + st + '.webp'}`);
   const krSizes = krFiles.map((f) => (existsSync(new URL(f, import.meta.url)) ? statSync(new URL(f, import.meta.url)).size : 0));
   ok(krSizes.every((n) => n > 4000 && n <= 40 * 1024), 'v10.3 건물 — 한국 5장 모두 4~40KB(경량)', krSizes.map((n) => Math.round(n / 1024)).join(','));
   ok(new Set(krSizes).size >= 4, 'v10.3 건물 — 한국 5장 크기가 제각각(같은 그림 아님)', krSizes.join(','));
-  ok(existsSync(new URL('../raw/buildings-v103/_sheet-kr-v103.webp', import.meta.url)), 'v10.3 건물 — 한국 5단계 비교 시트');
-  ok(/if len\(kr_items\) == 5:/.test(bs3) && /sheet_row\(kr_items/.test(bs3), 'v10.3 건물 — 비교 시트 자동 생성');
+  ok(existsSync(new URL('../raw/buildings-v103-v2/_sheet-kr.webp', import.meta.url)), 'v10.4 건물 — 한국 5단계 비교 시트(v103-v2)');
+  ok(/if len\(kr_items\) == 5:/.test(bs3) && /sheet_row\(kr_items, SRC103/.test(bs3), 'v10.4 건물 — 비교 시트를 원본 폴더에 자동 생성');
 
   /* (g) 8개국 소개·능력 문구 — 어색한 표현 0 · 숫자는 그대로 */
   const cs3 = src('../src/data/countries.ts');
@@ -4587,6 +4589,100 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     '3113/8402,3213/4301,1223/2221,3113/9503,1521/4610,2151/5320,2132/2721,2421/5510',
     'v10.3 문구 — 생산·시작 수치는 그대로',
   );
+}
+
+/* ── v10.4 자원 칸 '부족' 배지 — 실제 유지비 부족일 때도 '주의'와 같은 자리(오른쪽 위)에 빨간 배지 ── */
+{
+  const src4 = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const gs4 = src4('../src/components/GameScreen.tsx');
+  const css4 = src4('../src/index.css');
+
+  /* (a) 배지 조건 — 실제 부족(short && need > 0)일 때만, '주의'는 그대로 */
+  ok(/<i className="upw">주의<\/i>/.test(gs4), 'v10.4 배지 — 노란 [주의] 배지 유지');
+  ok(/\{short && need > 0 && <i className="upw is-short">부족<\/i>\}/.test(gs4), 'v10.4 배지 — 실제 부족이면 [부족] 배지');
+  ok(/\{short && <em className="short">−\{up\[k\]}<\/em>\}/.test(gs4), 'v10.4 배지 — 기존 빨간 −n 유지');
+
+  /* (b) 스타일 — 같은 자리(오른쪽 위 절대 위치) + 노란 글자와 구분되는 빨간 알약 */
+  ok(
+    /\.bd-res \.brs \.upw \{[^}]*position: absolute[^}]*top: 2\.5px[^}]*right: 4px/.test(css4),
+    'v10.4 배지 — [주의]처럼 자원 칸 오른쪽 위(절대 위치)',
+  );
+  ok(
+    /\.bd\.v51 \.v10-res \.brs \.upw\.is-short \{[^}]*color: #fff[^}]*background: linear-gradient\(180deg, #f2593f[^}]*border-radius: 4px/.test(css4),
+    'v10.4 배지 — 빨간 톤(채운 알약)·흰 글자',
+  );
+  ok(
+    /\.bd\.v51 \.v10-res \.brs \.upw\.is-short \{[^}]*top: 1px[^}]*right: 2\.5px/.test(css4),
+    'v10.4 배지 — [주의]와 같은 오른쪽 위 모서리',
+  );
+  ok(
+    /\.bd\.v51 \.v10-res \.brs \.upw\.is-short \{[^}]*font-size: 11px/.test(css4) && !/is-short \{[^}]*font-size: (10|9|[1-9](?:\.\d+)?)px/.test(css4),
+    'v10.4 배지 — 360px 4칸에서 숫자를 가리지 않는 크기(11px 이상)',
+  );
+
+  /* (c) 실제 렌더 — 부족 칸에만 [부족], 주의 칸에만 [주의] */
+  const quiet = <T,>(fn: () => T): T => {
+    const err = console.error;
+    const warn = console.warn;
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      return fn();
+    } finally {
+      console.error = err;
+      console.warn = warn;
+    }
+  };
+  const screenOf = (g: GameState) =>
+    quiet(() =>
+      renderToStaticMarkup(
+        createElement(GameScreen, { game: g, setGame: () => {}, onExit: () => {}, muted: true, onToggleMute: () => {} }),
+      ),
+    );
+  const barCells = (html: string) => html.match(/<button type="button" class="brs[^>]*>[\s\S]*?<\/button>/g) ?? [];
+
+  /* R7 — 식량 1(유지비 3) 부족 · 나머지 세 칸은 '주의'(정확히 1개 남음) */
+  {
+    const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 10401 });
+    g.phase = 'play';
+    g.round = 7;
+    const me = playerOf(g, g.myId);
+    me.res = { money: 3, food: 1, energy: 2, tech: 1 };
+    const gap = upkeepGap(g, me);
+    const need = upkeepFor(g, me);
+    eq(gap.short, ['food'], 'v10.4 배지 — R7 식량만 부족(단위 조건)');
+    const html = screenOf(g);
+    const cells = barCells(html);
+    eq(cells.length, 4, 'v10.4 배지 — 자원 칸 4개');
+    const shortCells = cells.filter((c) => /class="brs is-short/.test(c));
+    const badged = cells.filter((c) => /is-short">부족<\/i>/.test(c));
+    eq(shortCells.length, 1, 'v10.4 배지 — 부족 칸 1개');
+    eq(badged.length, 1, 'v10.4 배지 — [부족] 배지는 부족 칸에만');
+    ok(/aria-label="식량/.test(badged[0] ?? '') && /−2<\/em>/.test(badged[0] ?? ''), 'v10.4 배지 — 부족 칸(식량)에 빨간 −2도 함께', (badged[0] ?? '').slice(0, 60));
+    ok(!/upw">주의/.test(badged[0] ?? ''), 'v10.4 배지 — 부족 칸에는 [주의]가 겹치지 않는다');
+    eq(cells.filter((c) => /class="upw">주의<\/i>/.test(c)).length, 3, 'v10.4 배지 — 나머지 3칸은 [주의]');
+    const needSum = need.money + need.food + need.energy + need.tech;
+    ok(needSum > 0 && Object.values(gap).filter((v) => typeof v === 'number' && v > 0).length === 1, 'v10.4 배지 — 부족 개수와 렌더가 일치', `need ${JSON.stringify(need)}`);
+  }
+
+  /* R1 — 자금 유지비 0이라 자금이 0이어도 배지 없음(오해 방지) */
+  {
+    const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 10402 });
+    g.phase = 'play';
+    g.round = 1;
+    const me = playerOf(g, g.myId);
+    me.res = { money: 0, food: 0, energy: 0, tech: 0 };
+    const need = upkeepFor(g, me);
+    const html = screenOf(g);
+    const cells = barCells(html);
+    const money = cells.find((c) => /is-money/.test(c)) ?? '';
+    eq(need.money, 0, 'v10.4 배지 — R1 자금 유지비 0');
+    ok(!/upw/.test(money) && !/em class="short"/.test(money), 'v10.4 배지 — 유지비 0인 칸은 [부족]도 [주의]도 없다');
+    ok(/is-short">부족<\/i>/.test(cells.find((c) => /aria-label="식량/.test(c)) ?? ''), 'v10.4 배지 — R1 식량 0은 [부족]');
+  }
+
+  /* (d) 부족해도 플레이를 막지 않는다 — 기존 규칙(⭐−1 한 번) 그대로 */
+  ok(upkeepForRound(7).food === 3 && upkeepForRound(1).money === 0, 'v10.4 배지 — 유지비 표 수치는 그대로');
 }
 
 /* 결과 */

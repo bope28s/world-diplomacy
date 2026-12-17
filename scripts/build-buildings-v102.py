@@ -5,7 +5,9 @@
 기존 v9.3 24장(3단계)을 최대한 살리고 중간 단계 16장만 새로 만들어
 8개국 × 5단계 = 40장 `public/buildings/{국가}-{1..5}.webp` 를 만든다.
 
-원본 매핑
+한국(kr)은 5단계 모두 raw/buildings-v103-v2/kr-{1..5}.png 를 쓴다(v10.4 정식).
+
+원본 매핑(한국 외 7개국)
   Lv.1 ← raw/buildings-v93/{cc}-1.png   (기존 1단계)
   Lv.2 ← raw/buildings-v10/{cc}-2.png   (신규 중간 단계)
   Lv.3 ← raw/buildings-v93/{cc}-2.png   (기존 2단계 → Lv.3)
@@ -25,8 +27,9 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 SRC93 = ROOT / 'raw' / 'buildings-v93'
 SRC10 = ROOT / 'raw' / 'buildings-v10'
-# v10.3 — 한국 5단계 새 디자인 원본
-SRC103 = ROOT / 'raw' / 'buildings-v103'
+# v10.3~v10.4 — 한국 5단계 새 디자인 원본(v2: 6각 대지·단계별 색감 구분)
+#   v10.3의 1차 시안(raw/buildings-v103)을 대체한다. 재빌드해도 이 경로를 쓴다.
+SRC103 = ROOT / 'raw' / 'buildings-v103-v2'
 OUT = ROOT / 'public' / 'buildings'
 SENTINEL = (255, 0, 255)
 TOL = 30
@@ -148,11 +151,11 @@ def main() -> None:
     print(f'\n{len(made)}장 · 합계 {total / 1024:.0f}KB · 평균 {total / max(1, len(made)) / 1024:.1f}KB')
     sheet(sheet_items, ROOT / 'raw' / 'buildings-v10' / '_sheet-v102.png')
     sheet(sheet_items, ROOT / 'raw' / 'buildings-v10' / '_sheet-v102.webp')
-    # v10.3 — 한국 5단계 비교 컷(가로 한 줄, 단계별 차이 확인용)
+    # v10.3~v10.4 — 한국 5단계 비교 컷(가로 한 줄, 단계별 차이 확인용)
     kr_items = [(n, im) for n, im in sheet_items if n.startswith('kr-')]
     if len(kr_items) == 5:
-        sheet_row(kr_items, ROOT / 'raw' / 'buildings-v103' / '_sheet-kr-v103.png')
-        sheet_row(kr_items, ROOT / 'raw' / 'buildings-v103' / '_sheet-kr-v103.webp')
+        sheet_row(kr_items, SRC103 / '_sheet-kr.png')
+        sheet_row(kr_items, SRC103 / '_sheet-kr.webp')
 
 
 if __name__ == '__main__':

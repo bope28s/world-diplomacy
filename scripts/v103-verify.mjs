@@ -160,6 +160,73 @@ const m = await mk(360, 700);
   await m.waitForTimeout(250);
 }
 
+/* 1b) v10.4 자원 칸 [부족] 배지 — 실제 유지비 부족칸은 빨간 알약, 주의칸은 노란 글자 */
+{
+  await loadState(m, 'state-res-shortage');
+  const res = await m.evaluate(() => {
+    const rect = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+    };
+    const cells = [...document.querySelectorAll('.v10-res .brs')];
+    return {
+      cells: cells.map((c) => {
+        const badge = c.querySelector('.upw');
+        const num = c.querySelector('.brs-top b');
+        const cs = badge ? getComputedStyle(badge) : null;
+        return {
+          aria: c.getAttribute('aria-label') ?? '',
+          short: /is-short/.test(c.className),
+          text: badge?.textContent?.trim() ?? '',
+          badge: rect(badge),
+          num: rect(num),
+          cell: rect(c),
+          bg: cs?.backgroundImage ?? '',
+          color: cs?.color ?? '',
+          radius: cs?.borderRadius ?? '',
+          pos: cs?.position ?? '',
+          font: cs ? parseFloat(cs.fontSize) : 0,
+        };
+      }),
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  const shortCells = res.cells.filter((c) => c.short);
+  check('v10.4 배지 — 부족 칸 2곳(자금·식량)', shortCells.length === 2, JSON.stringify(shortCells.map((c) => c.aria.slice(0, 4))));
+  check('v10.4 배지 — 부족 칸에 [부족]·주의 칸에 [주의]', res.cells.filter((c) => c.text === '부족').length === 2 && res.cells.filter((c) => c.text === '주의').length === 2, JSON.stringify(res.cells.map((c) => c.text)));
+  const bad = res.cells.filter((c) => c.text === '부족');
+  check(
+    'v10.4 배지 — 빨간 톤(채운 알약)·흰 글자·오른쪽 위 절대 위치',
+    bad.every((c) => /linear-gradient/.test(c.bg) && /rgb\(255, 255, 255\)/.test(c.color) && c.pos === 'absolute' && parseFloat(c.radius) >= 3),
+    bad.map((c) => `${c.bg.slice(0, 24)}/${c.color}/${c.radius}`).join(' | '),
+  );
+  check('v10.4 배지 — 글자 11px 이상(눈에 보이는 크기)', bad.every((c) => c.font >= 11), bad.map((c) => c.font).join(','));
+  check(
+    'v10.4 배지 — 칸 오른쪽 위 모서리(칸 밖으로 안 나감)',
+    bad.every((c) => c.badge.x >= c.cell.x && c.badge.x + c.badge.w <= c.cell.x + c.cell.w + 1 && c.badge.y >= c.cell.y - 1 && c.badge.y <= c.cell.y + 6),
+    bad.map((c) => JSON.stringify(c.badge)).join(' | '),
+  );
+  check(
+    'v10.4 배지 — 보유 숫자(b)를 가리지 않음',
+    bad.every((c) => !(c.badge.x < c.num.x + c.num.w && c.badge.x + c.badge.w > c.num.x && c.badge.y < c.num.y + c.num.h && c.badge.y + c.badge.h > c.num.y)),
+    bad.map((c) => `badge ${JSON.stringify(c.badge)} num ${JSON.stringify(c.num)}`).join(' | '),
+  );
+  check('v10.4 배지 — [주의]와 같은 오른쪽 위에 나란히', (() => {
+    const warn = res.cells.find((c) => c.text === '주의');
+    const rel = (c) => ({ x: c.badge.x - c.cell.x, y: c.badge.y - c.cell.y });
+    return !!warn && bad.every((c) => Math.abs(rel(c).x - rel(warn).x) <= 8 && Math.abs(rel(c).y - rel(warn).y) <= 4);
+  })());
+  check('v10.4 배지 — 가로 넘침 없음', res.overflowX <= 0, String(res.overflowX));
+  await m.screenshot({ path: `${OUT}/m-res-shortage.png` });
+  // 자원 상세 시트도 그대로 열린다(배지를 눌러 확인하는 흐름)
+  await m.locator('.v10-res .brs.is-short').first().click();
+  await m.waitForTimeout(350);
+  check('v10.4 배지 — 부족 칸을 누르면 자원 상세가 열린다', (await m.locator('.overlay').count()) > 0);
+  await m.keyboard.press('Escape');
+  await m.waitForTimeout(250);
+}
+
 /* 2) 지도 팝업 — 비동맹(중국) [원조] 비활성 + [동맹 필요] */
 {
   await loadState(m, 'state-allies');

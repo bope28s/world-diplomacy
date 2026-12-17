@@ -223,4 +223,57 @@ function seatMe(g: ReturnType<typeof setup>) {
   }
 }
 
+/* ── R8 유지비 부족 — 자원 칸 오른쪽 위 빨간 [부족] 배지(2칸) + 노란 [주의] 배지(2칸) ── */
+{
+  const g = advanceTo(setup(), 8);
+  const me = seatMe(g);
+  const de = g.players.find((p) => p.country === 'DE')!;
+  const cn = g.players.find((p) => p.country === 'CN')!;
+  const sa = g.players.find((p) => p.country === 'SA')!;
+  me.goal = 'balanceDev';
+  me.goals = ['peacemaker', 'multilateral', 'balanceDev', 'industryPower'];
+  me.dev = 3;
+  me.branchChoice = 'growth';
+  me.stars = 5;
+  // R8 유지비 자금3·식량3·에너지1·기술1 → 자금·식량은 부족(빨강), 에너지·기술은 1개 남아 주의
+  me.res = { money: 2, food: 2, energy: 2, tech: 1 };
+  me.pendingBonus = { money: 0, food: 0, energy: 0, tech: 0 };
+  me.allyIds = [];
+  me.allySince = {};
+  me.partners = [de.id];
+  me.retaliationChoices = [];
+
+  de.dev = 4;
+  de.stars = 7;
+  de.res = { money: 7, food: 6, energy: 4, tech: 5 };
+  cn.dev = 4;
+  cn.stars = 8;
+  cn.res = { money: 9, food: 5, energy: 5, tech: 6 };
+  sa.dev = 3;
+  sa.stars = 6;
+  sa.res = { money: 4, food: 5, energy: 6, tech: 2 };
+
+  for (const p of g.players) {
+    if (p.id !== me.id) {
+      p.allyIds = [];
+      p.allySince = {};
+      p.retaliationChoices = [];
+    }
+  }
+
+  g.round = 8;
+  g.event = null;
+  g.proposals = [];
+  g.pendingDeal = null;
+  g.phase = 'play';
+  g.myId = me.id;
+  g.events = [];
+  g.goldenRoute = [];
+  g.contract = { ...g.contract, round: 9, submitted: [], bids: {}, resolved: false };
+  g.news = [
+    { id: 'n1', round: 8, icon: '💰', text: 'R8 유지비 상승 — 자금 3 · 식량 3 · 에너지 1 · 기술 1', tone: 'warn', priority: 1 },
+  ];
+  fs.writeFileSync(path.join(OUT, 'state-res-shortage.json'), JSON.stringify(g));
+}
+
 console.log(`v10.3 상태 생성 완료 → ${OUT}`);

@@ -1020,6 +1020,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 <b>{me.res[k]}</b>
                 {short && <em className="short">−{up[k]}</em>}
                 {!short && watch !== null && need > 0 && <i className="upw">주의</i>}
+                {/* v10.4 — 실제 유지비 부족 칸도 '주의'와 같은 자리(오른쪽 위)에 빨간 '부족' 배지 */}
+                {short && need > 0 && <i className="upw is-short">부족</i>}
               </span>
               <span className="brs-flow">
                 <i className={`plus ${gain <= 0 ? 'is-zero' : ''}`}>+{gain}</i>

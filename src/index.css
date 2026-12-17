@@ -11080,6 +11080,19 @@ button {
   color: #ffd77a;
   line-height: 1;
 }
+/* v10.4 — 실제 유지비 부족(short) 칸은 '주의'와 같은 자리(오른쪽 위)에 빨간 '부족' 배지
+   노란 '주의'는 글자만, 빨간 '부족'은 꽉 찬 알약 배지라 한눈에 구분된다. 기존 빨간 '−n'은 그대로. */
+.bd.v51 .v10-res .brs .upw.is-short {
+  top: 1px;
+  right: 2.5px;
+  padding: 1px 2.5px;
+  font-size: 11px;
+  letter-spacing: -0.02em;
+  color: #fff;
+  background: linear-gradient(180deg, #f2593f 0%, #cf3722 100%);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), 0 1px 2px rgba(0, 0, 0, 0.4);
+}
 .bd.v51 .v10-res .brs.is-short {
   background: rgba(226, 104, 74, 0.16);
   border-color: rgba(226, 104, 74, 0.55);
