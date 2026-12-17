@@ -12,7 +12,6 @@ import {
   betrayCapFor,
   devStarReward,
   marketLimitFor,
-  marketSellLimitFor,
   resourceValueBase,
   sellLeftFor,
 } from '../data/rules';
@@ -199,9 +198,12 @@ export function TradeSheet({
   const [targetId, setTargetId] = useState(initialTarget ?? others[0]?.id ?? '');
   const [give, setGive] = useState<Resources>(zero());
   const [want, setWant] = useState<Resources>(zero());
-  const [buys, setBuys] = useState<Resources>(zero());
-  const [sells, setSells] = useState<Resources>(zero());
+  // v10.1 — 국제시장: 한 번에 1가지 자원만 · [사기|팔기] → 자원 1개 선택 → 수량 → 거래
   const [marketMode, setMarketMode] = useState<'buy' | 'sell'>('buy');
+  const [mKey, setMKey] = useState<ResourceKey>(
+    () => GOODS.find((k) => marketLimitFor(k) - (me.marketBought[k] ?? 0) > 0) ?? 'food',
+  );
+  const [mQty, setMQty] = useState(1);
 
   const recs = useMemo(() => tradeRecommendations(game, me), [game, me]);
   /* 간편 협상 모드 — 추천 거래를 고르면 4종 수량 스텝퍼 대신 이 화면이 기본.
@@ -256,24 +258,37 @@ export function TradeSheet({
     setWant(zero());
   };
 
-  const buyCost = GOODS.reduce((s, k) => s + buys[k] * marketBuyPrice(game, me, k), 0);
-  const sellIncome = GOODS.reduce((s, k) => s + sells[k] * marketSellPrice(game, me, k), 0);
-  const buyLeft = (k: ResourceKey) => marketLimitFor(k) - (me.marketBought[k] ?? 0);
-  const marketOk =
-    myTurn &&
-    (marketMode === 'buy'
-      ? sum(buys) > 0 &&
-        me.res.money >= buyCost &&
-        GOODS.every((k) => buys[k] <= Math.max(0, buyLeft(k)))
-      : sum(sells) > 0 && GOODS.every((k) => sells[k] <= me.res[k]));
+  /* v10.1 — 한 번에 1가지 자원만: 남은 한도·가격·최대 수량 */
+  const mLeft = (k: ResourceKey) =>
+    marketMode === 'buy'
+      ? Math.max(0, marketLimitFor(k) - (me.marketBought[k] ?? 0))
+      : Math.max(0, sellLeftFor(me.marketSold, k));
+  const mCap = (k: ResourceKey) => (marketMode === 'buy' ? mLeft(k) : Math.max(0, Math.min(me.res[k], mLeft(k))));
+  const mPrice = (k: ResourceKey) => (marketMode === 'buy' ? marketBuyPrice(game, me, k) : marketSellPrice(game, me, k));
+  const maxQty = mCap(mKey);
+  const qty = Math.max(0, Math.min(mQty, maxQty));
+  const mCost = qty * mPrice(mKey);
+  const marketOk = myTurn && qty > 0 && (marketMode === 'sell' || me.res.money >= mCost);
+
+  const pickMarketRes = (k: ResourceKey) => {
+    if (k === mKey) return;
+    sfx.tap();
+    setMKey(k);
+    setMQty(1);
+  };
 
   const switchMarketMode = (next: 'buy' | 'sell') => {
     if (next === marketMode) return;
     sfx.tap();
     setMarketMode(next);
-    // 모드를 바꾸면 반대쪽 수량은 초기화한다
-    if (next === 'buy') setSells(zero());
-    else setBuys(zero());
+    // 모드를 바꾸면 그 모드에서 거래할 수 있는 첫 자원을 고른다(없으면 그대로 → 실행 잠김)
+    const k = GOODS.find((x) =>
+      next === 'buy'
+        ? marketLimitFor(x) - (me.marketBought[x] ?? 0) > 0
+        : Math.min(me.res[x], sellLeftFor(me.marketSold, x)) > 0,
+    );
+    if (k) setMKey(k);
+    setMQty(1);
   };
 
   /* 간편 화면 — 거래 후 내 자원 변화와 최초 교역 별 여부 */
@@ -291,7 +306,7 @@ export function TradeSheet({
     <Modal onClose={onClose} title="무역" center={false}>
       <div className="sheet-head">
         <div>
-          <h3>무역 · 국제시장</h3>
+          <h3>무역</h3>
           <p>제안 1턴 · 응답 무료 · 역제안 1회</p>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기">
@@ -299,9 +314,9 @@ export function TradeSheet({
         </button>
       </div>
 
-      <div className="tabs">
+      <div className="tabs v101-tabs">
         <button type="button" className={tab === 'deal' ? 'is-on' : ''} onClick={() => setTab('deal')}>
-          무역 협상
+          국가무역
         </button>
         <button type="button" className={tab === 'market' ? 'is-on' : ''} onClick={() => setTab('market')}>
           국제시장
@@ -559,7 +574,7 @@ export function TradeSheet({
         </>
       ) : (
         <>
-          <div className="seg market-seg" style={{ marginBottom: 8 }}>
+          <div className="seg market-seg v101-market-mode">
             <button type="button" className={marketMode === 'buy' ? 'on' : ''} onClick={() => switchMarketMode('buy')}>
               사기
             </button>
@@ -567,97 +582,77 @@ export function TradeSheet({
               팔기
             </button>
           </div>
-          <p className="tiny-note" style={{ marginBottom: 8 }}>
-            {marketMode === 'buy' ? (
-              <>
-                고정가 매수 · 한도 <ResourceIcon k="food" size={14} />
-                {RULES.market.limit.food} <ResourceIcon k="energy" size={14} />
-                {RULES.market.limit.energy} <ResourceIcon k="tech" size={14} />
-                {RULES.market.limit.tech} · 1턴
-              </>
-            ) : (
-              <>
-                고정가 매도 · 한도 <ResourceIcon k="food" size={14} />
-                {RULES.market.sellLimit.food} <ResourceIcon k="energy" size={14} />
-                {RULES.market.sellLimit.energy} <ResourceIcon k="tech" size={14} />
-                {RULES.market.sellLimit.tech} · 1턴
-              </>
-            )}
-          </p>
-          <div className={`market-grid ${marketMode}`}>
-            <div className="mg-header">
-              <span>자원</span>
-              <span>
-                {marketMode === 'buy' ? (
-                  <>
-                    사기 <em>−<ResourceIcon k="money" size={14} /></em>
-                  </>
-                ) : (
-                  <>
-                    팔기 <em>+<ResourceIcon k="money" size={14} /></em>
-                  </>
-                )}
-              </span>
-            </div>
+          <p className="v101-market-note">한 번에 1가지 자원만 · 1턴</p>
+          <div className="v101-mres" role="radiogroup" aria-label="거래할 자원 1개 선택">
             {GOODS.map((k) => {
-              const left = buyLeft(k);
+              const cap = mCap(k);
+              const on = k === mKey;
               return (
-                <div key={k} className="mg-row">
-                  <div className="mg-name">
-                    <b>
-                      <ResourceIcon k={k} size={17} /> {RESOURCE_LABEL[k].name}
-                    </b>
-                    <span>
-                      보유 {me.res[k]}
-                      {marketMode === 'buy'
-                        ? ` · 매수 ${me.marketBought[k] ?? 0}/${marketLimitFor(k)}`
-                        : ` · 매도 ${me.marketSold?.[k] ?? 0}/${marketSellLimitFor(k)}`}
-                    </span>
-                  </div>
-                  <div className="mg-side">
-                    <span className="mg-cap">
-                      {marketMode === 'buy' ? (
-                        <>
-                          사기 <em>−<ResourceIcon k="money" size={14} />{marketBuyPrice(game, me, k)}</em>
-                        </>
-                      ) : (
-                        <>
-                          팔기 <em>+<ResourceIcon k="money" size={14} />{marketSellPrice(game, me, k)}</em>
-                        </>
-                      )}
-                    </span>
-                    {marketMode === 'buy' ? (
-                      <Stepper
-                        label={`${RESOURCE_LABEL[k].name} 사기`}
-                        value={buys[k]}
-                        max={Math.max(0, left)}
-                        onChange={(v) => setBuys({ ...buys, [k]: v })}
-                      />
-                    ) : (
-                      <Stepper
-                        label={`${RESOURCE_LABEL[k].name} 팔기`}
-                        value={sells[k]}
-                        max={Math.max(0, Math.min(me.res[k], sellLeftFor(me.marketSold, k)))}
-                        onChange={(v) => setSells({ ...sells, [k]: v })}
-                      />
-                    )}
-                  </div>
-                </div>
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  aria-label={`${RESOURCE_LABEL[k].name} ${marketMode === 'buy' ? '사기' : '팔기'} 선택 — 남은 한도 ${cap}`}
+                  className={`v101-mres-btn ${on ? 'is-on' : ''}`}
+                  disabled={cap <= 0 && !on}
+                  onClick={() => pickMarketRes(k)}
+                >
+                  <span className="v101-mres-ic">
+                    <ResourceIcon k={k} size={24} />
+                  </span>
+                  <b>{RESOURCE_LABEL[k].name}</b>
+                  <span className="v101-mres-price">
+                    <ResourceIcon k="money" size={13} />
+                    {marketMode === 'buy' ? '−' : '+'}
+                    {mPrice(k)}
+                  </span>
+                  <em>
+                    {marketMode === 'buy' ? '한도' : `보유 ${me.res[k]} · 한도`} {cap}
+                  </em>
+                </button>
               );
             })}
+          </div>
+          <div className="v101-mqty">
+            <span className="v101-mqty-lab">
+              <ResourceIcon k={mKey} size={17} /> {RESOURCE_LABEL[mKey].name} {marketMode === 'buy' ? '사기' : '팔기'} 수량
+            </span>
+            <div className="v101-mqty-ctl">
+              <button type="button" aria-label="수량 줄이기" disabled={qty <= 0} onClick={() => setMQty(Math.max(0, qty - 1))}>
+                −
+              </button>
+              <b aria-live="polite">{qty}</b>
+              <button type="button" aria-label="수량 늘리기" disabled={qty >= maxQty} onClick={() => setMQty(Math.min(maxQty, qty + 1))}>
+                +
+              </button>
+              <button type="button" className="v101-mqty-max" disabled={maxQty <= 0} onClick={() => setMQty(maxQty)}>
+                최대
+              </button>
+            </div>
           </div>
           <div className="market-total">
             {marketMode === 'buy' ? (
               <>
-                <span>매수 <ResourceIcon k="money" size={15} />{buyCost}</span>
-                <b className={me.res.money - buyCost < 0 ? 'bad' : ''}>
-                  결과 <ResourceIcon k="money" size={15} />{me.res.money - buyCost}
+                <span>
+                  {RESOURCE_LABEL[mKey].name} {qty}개 · <ResourceIcon k="money" size={15} />
+                  {mCost}
+                </span>
+                <b className={me.res.money - mCost < 0 ? 'bad' : ''}>
+                  결과 <ResourceIcon k="money" size={15} />
+                  {me.res.money - mCost}
                 </b>
               </>
             ) : (
               <>
-                <span>매도 +<ResourceIcon k="money" size={15} />{sellIncome}</span>
-                <b>결과 <ResourceIcon k="money" size={15} />{me.res.money + sellIncome}</b>
+                <span>
+                  {RESOURCE_LABEL[mKey].name} {qty}개 · +<ResourceIcon k="money" size={15} />
+                  {mCost}
+                </span>
+                <b>
+                  결과 <ResourceIcon k="money" size={15} />
+                  {me.res.money + mCost}
+                </b>
               </>
             )}
           </div>
@@ -666,39 +661,34 @@ export function TradeSheet({
             me={me}
             delta={
               marketMode === 'buy'
-                ? ({ ...buys, money: -buyCost } as Partial<Resources>)
-                : ({ ...negRes(sells), money: sellIncome } as Partial<Resources>)
+                ? ({ [mKey]: qty, money: -mCost } as Partial<Resources>)
+                : ({ [mKey]: -qty, money: mCost } as Partial<Resources>)
             }
             label="시장"
           />
           <div className="sheet-cta">
             <button
               type="button"
-              className="btn btn-quiet"
-              onClick={() => {
-                setBuys(zero());
-                setSells(zero());
-              }}
-            >
-              초기화
-            </button>
-            <button
-              type="button"
               className="btn btn-primary btn-block"
               disabled={!marketOk}
               onClick={() => {
-                onAction({
-                  type: 'market',
-                  buys: marketMode === 'buy' ? buys : zero(),
-                  sells: marketMode === 'sell' ? sells : zero(),
-                });
-                setBuys(zero());
-                setSells(zero());
+                onAction(
+                  marketMode === 'buy'
+                    ? { type: 'market', buys: { [mKey]: qty }, sells: {} }
+                    : { type: 'market', buys: {}, sells: { [mKey]: qty } },
+                );
+                setMQty(1);
               }}
             >
-              {marketMode === 'buy' ? `사기${sum(buys) ? ` ${sum(buys)}개` : ''} · 1턴` : `팔기${sum(sells) ? ` ${sum(sells)}개` : ''} · 1턴`}
+              {marketMode === 'buy'
+                ? `${RESOURCE_LABEL[mKey].name} ${qty}개 사기 · 1턴`
+                : `${RESOURCE_LABEL[mKey].name} ${qty}개 팔기 · 1턴`}
             </button>
           </div>
+          {!myTurn && <p className="tiny-note">내 차례에만 거래할 수 있어요</p>}
+          {myTurn && marketMode === 'buy' && qty > 0 && me.res.money < mCost && (
+            <p className="tiny-note">자금이 부족해요 — 수량을 줄여 주세요</p>
+          )}
         </>
       )}
     </Modal>
@@ -1741,7 +1731,12 @@ export function PersonaLine({
   reason?: string;
   compact?: boolean;
 }) {
-  const text = personaLine(game, me, targetId, { kind, phase, reason });
+  const text = useMemo(
+    () => personaLine(game, me, targetId, { kind, phase, reason }),
+    // v10.1 — 같은 라운드·같은 협상 단계에서는 문장을 고정한다(수량 +/- 리렌더에도 대사가 바뀌지 않게)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [game.round, me.id, targetId, kind, phase, reason],
+  );
   if (!text) return null;
   const p = playerOf(game, targetId);
   // v9.3 — 실제 사람 상대(온라인 2~4인)에게는 자동 생성 AI 대사를 붙이지 않는다.

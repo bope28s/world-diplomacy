@@ -147,7 +147,7 @@ function computeView(raw: Marker[], w: number, availH: number, zoom: boolean): {
     return { minX, maxX, minY, maxY, bw: Math.max(1, maxX - minX), bh: Math.max(1, maxY - minY) };
   };
   const padTop = w >= 900 ? 122 : PAD.top;
-  const padBottom = w >= 900 ? 124 : PAD.bottom;
+  const padBottom = w >= 900 ? 180 : PAD.bottom;
   const rawBb = bboxOf(raw);
   // 1차 배율 — 겹침 최소 간격을 픽셀 기준으로 정하기 위한 어림값
   const s0 = Math.max(
@@ -186,17 +186,19 @@ function computeView(raw: Marker[], w: number, availH: number, zoom: boolean): {
   const cy = (bb.minY + bb.maxY) / 2;
   // 최대 확대 — viewBox 폭이 300 지도단위보다 좁아지지 않게(래스터 해상도·과대 확대 방지)
   const sMax = w / 300;
-  let s = Math.min((w - PAD.x * 2) / bb.bw, Math.max(120, availH - PAD.top - PAD.bottom) / bb.bh, sMax);
+  let s = Math.min((w - PAD.x * 2) / bb.bw, Math.max(120, availH - padTop - padBottom) / bb.bh, sMax);
   s = Math.max(0.2, s);
   const contentH = bb.bh * s + padTop + padBottom;
   // 위아래로 약간의 지도 문맥(최대 약 48px 안팎)만 남기고 바다는 잘라 낸다
   const contextMax = MAP_H * s + 210;
-  const want = Math.max(contentH, Math.min(contextMax, contentH * 1.25 + 40));
+  // v10.1 — 남는 높이를 채워 지도가 위아래 빈 공간 없이 꽉 차게(도크 2줄로 높이가 줄어도 지도가 주인공)
+  const want = Math.max(contentH, Math.min(contextMax, Math.max(availH, contentH * 1.25 + 40)));
   const hStage = Math.max(170, Math.min(availH, want));
   const vw = w / s;
   const vh = hStage / s;
   let vx = cx - vw / 2;
-  let vy = cy - vh / 2;
+  // v10.1 — 상단 여백을 정확히 padTop으로 고정해 하단은 오버레이 띠(참모·팁·속보) 위에 노드 카드가 머물게 한다
+  let vy = contentH <= availH + 1 ? bb.minY - padTop / s : cy - vh / 2;
   if (vw <= MAP_W) vx = Math.max(0, Math.min(MAP_W - vw, vx));
   if (vh <= MAP_H) vy = Math.max(0, Math.min(MAP_H - vh, vy));
   // 가로도 지도 밖으로 못 나가게(세로는 바다 색과 이어지므로 바운딩을 부드럽게)
@@ -240,6 +242,8 @@ export default function WorldMap({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [popPos, setPopPos] = useState<{ left: number; top: number } | null>(null);
+  /** v10.1 — 지도 위·아래 오버레이(턴 칩·참모·팁·속보) 띠가 차지하는 픽셀 높이 */
+  const [ovBand, setOvBand] = useState({ top: 0, bottom: 0 });
 
   useLayoutEffect(() => {
     const el = boxRef.current;
@@ -270,6 +274,18 @@ export default function WorldMap({
 
   const { view, placed } = useMemo(() => computeView(markers, size.w, size.h, zoom), [markers, size.w, size.h, zoom]);
   const { vx, vy, vw, vh, hStage } = view;
+
+  // v10.1 — 황금 항로 배지가 참모·팁·속보 띠를 가리지 않도록 실제 오버레이 띠 높이를 잰다
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const topEl = stage.querySelector('.v10-map-top') as HTMLElement | null;
+    const botEl = stage.querySelector('.v10-map-bottom') as HTMLElement | null;
+    const sr = stage.getBoundingClientRect();
+    const top = topEl ? Math.max(0, topEl.getBoundingClientRect().bottom - sr.top + 5) : 0;
+    const bottom = botEl ? Math.max(0, sr.bottom - botEl.getBoundingClientRect().top + 5) : 0;
+    setOvBand((prev) => (Math.abs(prev.top - top) < 1 && Math.abs(prev.bottom - bottom) < 1 ? prev : { top, bottom }));
+  }, [overlay, size.w, size.h, hStage]);
   const u = size.w ? vw / size.w : 1; // 1px에 해당하는 지도 단위(선 굵기 보정)
   const pctX = (x: number) => `${((x - vx) / vw) * 100}%`;
   const pctY = (y: number) => `${((y - vy) / vh) * 100}%`;
@@ -345,8 +361,13 @@ export default function WorldMap({
     const ay = ((m.y - vy) / vh) * r.height;
     let left = ax - pr.width / 2;
     left = Math.max(6, Math.min(r.width - pr.width - 6, left));
-    let top = ay + 54;
-    if (top + pr.height > r.height - 6) top = ay - 84 - pr.height;
+    // v10.1 — 커진 팝업: 이름 카드 아래 우선, 자리가 없으면 건물 위로 올려 지도 경계를 넘지 않게 보정
+    const selP = state.players.find((p) => p.id === selectedId);
+    const lv = Math.min(5, Math.max(1, selP?.dev ?? 1));
+    const bh = MAP_BUILDING_H[lv - 1] * (r.width >= 900 ? 1.25 : 1);
+    const belowTop = ay + 48;
+    const aboveTop = ay - 12 - bh - pr.height;
+    let top = belowTop + pr.height > r.height - 6 ? aboveTop : belowTop;
     top = Math.max(6, Math.min(r.height - pr.height - 6, top));
     setPopPos({ left, top });
     // selectedId·popup·크기·뷰가 바뀔 때만 다시 잰다
@@ -400,24 +421,67 @@ export default function WorldMap({
     }
     return null;
   };
-  // 황금 항로 핀은 가장 중요한 이름표 — 곡선 위 자리를 골라 잡되, 노드 카드와 겹치면 선 옆으로 살짝 띄운다
+  // 황금 항로 핀은 가장 중요한 이름표 — 곡선 위 자리를 골라 잡되, 나라 이름 카드·건물과 겹치면 선 옆으로 띄운다
   const goldenMid = (() => {
     if (!golden) return null;
+    const stageW = size.w;
+    const stageH = zoom ? hStage : size.h;
+    if (!stageW || !stageH) return null;
     const dx = golden.b.x - golden.a.x;
     const dy = golden.b.y - golden.a.y;
     const len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len;
     const ny = dx / len;
-    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
+    // v10.1 — 노드 이름 카드와 그 위 건물 영역까지 피해 배지가 인접 국가를 가리지 않게
+    const bScale = stageW >= 900 ? 1.25 : 1;
+    const keepOut: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (const m of placed) {
+      const pl = markers.find((x) => x.player.id === m.id)?.player;
+      const lv = Math.min(5, Math.max(1, pl?.dev ?? 1));
+      const bh = MAP_BUILDING_H[lv - 1] * bScale;
+      const ax = ((m.x - vx) / vw) * stageW;
+      const ay = ((m.y - vy) / vh) * stageH;
+      const halfB = bh * 0.62 + 6 + (pl?.branchChoice ? 22 : 0);
+      keepOut.push({ x1: ax - halfB, y1: ay - 9 - bh - 4, x2: ax + halfB, y2: ay + 2 });
+      keepOut.push({ x1: ax - 54, y1: ay + 2, x2: ax + 54, y2: ay + 48 });
+    }
+    const halfPillW = stageW >= 900 ? 86 : 74;
+    const halfPillH = 15;
+    // v10.1 — 위·아래 오버레이 띠(턴 칩 / 참모·팁·속보)도 피한다
+    if (ovBand.top > 0) keepOut.push({ x1: -9999, y1: -9999, x2: 9999, y2: ovBand.top });
+    if (ovBand.bottom > 0) keepOut.push({ x1: -9999, y1: stageH - ovBand.bottom, x2: 9999, y2: 9999 });
+    const inStage = (cx: number, cy: number) =>
+      cx >= halfPillW + 4 && cx <= stageW - halfPillW - 4 && cy >= halfPillH + 4 && cy <= stageH - halfPillH - 4;
+    const clearOfNodes = (cx: number, cy: number) =>
+      keepOut.every(
+        (r) => cx + halfPillW <= r.x1 || cx - halfPillW >= r.x2 || cy + halfPillH <= r.y1 || cy - halfPillH >= r.y2,
+      );
+    const overlapArea = (cx: number, cy: number) =>
+      keepOut.reduce((s2, r) => {
+        const ow = Math.min(cx + halfPillW, r.x2) - Math.max(cx - halfPillW, r.x1);
+        const oh = Math.min(cy + halfPillH, r.y2) - Math.max(cy - halfPillH, r.y1);
+        return s2 + (ow > 0 && oh > 0 ? ow * oh : 0);
+      }, 0);
+    let best: { p: [number, number]; cost: number } | null = null;
+    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
       const base = curvePoint([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3, t);
-      for (const offPx of [0, 54, -54, 78, -78, 100, -100]) {
+      for (const offPx of [0, 40, -40, 64, -64, 88, -88, 112, -112, 138, -138, 166, -166, 194, -194]) {
         const off = offPx / pxPerMap;
         const p: [number, number] = [base[0] + nx * off, base[1] + ny * off];
-        if (!tooClose(p, 0, placedPx) && !tooClose(p, 72, nodePts)) {
+        const cx = ((p[0] - vx) / vw) * stageW;
+        const cy = ((p[1] - vy) / vh) * stageH;
+        if (!inStage(cx, cy)) continue;
+        if (clearOfNodes(cx, cy)) {
           placedPx.push(p);
           return p;
         }
+        const cost = overlapArea(cx, cy);
+        if (!best || cost < best.cost) best = { p, cost };
       }
+    }
+    if (best && best.cost < overlapArea(((golden.a.x + golden.b.x) / 2 - vx) / vw * stageW, ((golden.a.y + golden.b.y) / 2 - vy) / vh * stageH)) {
+      placedPx.push(best.p);
+      return best.p;
     }
     const fb = curvePoint([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3, 0.5);
     placedPx.push(fb);
@@ -605,11 +669,17 @@ export default function WorldMap({
             return (
               <div
                 key={`b-${player.id}`}
+                role="button"
+                tabIndex={-1}
+                aria-label={`${country(player.country).name} 건물 — 누르면 ${country(player.country).short} 행동`}
                 className={`building ${pulse?.[player.id] === 'dev' || pulse?.[player.id] === 'star' ? 'is-fx-dev' : ''} ${
                   branch ? `is-branch-${branch}` : ''
                 }`}
                 style={{ left: pctX(m.x), top: pctY(m.y) }}
-                aria-hidden
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect?.(player.id);
+                }}
               >
                 <Building stage={player.dev} countryId={player.country} />
                 {fx?.some((f) => f.kind === 'dev' && f.a === player.id) && <span className="fx-dev-ring" aria-hidden />}

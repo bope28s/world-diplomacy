@@ -23,14 +23,14 @@ export interface TipDef {
 export const TIP_ORDER: TipKey[] = ['upkeep', 'final', 'start', 'dev', 'trade', 'diplomacy', 'aid', 'contract'];
 
 export const TIP_DEFS: Record<TipKey, TipDef> = {
-  start: { key: 'start', text: '1턴 1행동 — 나라를 눌러 바로 행동하세요.' },
+  start: { key: 'start', text: '1턴 1행동 — 나라를 눌러 행동하세요.' },
   dev: { key: 'dev', text: '발전하면 별을 받고 특화 생산이 늘어요.' },
   trade: { key: 'trade', text: '새 나라 첫 거래는 양국 ⭐+2예요.' },
-  diplomacy: { key: 'diplomacy', text: '동맹 2국 — 첫 동맹 ⭐+1 · 매 라운드 특화 +1이에요.' },
-  aid: { key: 'aid', text: '원조는 동맹끼리 ⭐+1 · 3라운드 쿨타임이에요.' },
-  contract: { key: 'contract', text: '특별 계약은 R3·6·9 · 최다 입찰 ⭐+3이에요.' },
-  upkeep: { key: 'upkeep', text: '유지비는 라운드 끝 — 부족하면 ⭐−1이에요.' },
-  final: { key: 'final', text: '마지막 라운드 — 임무·공개상까지 더해 최다 별이 승리해요.' },
+  diplomacy: { key: 'diplomacy', text: '동맹 2국 — 첫 동맹 ⭐+1 · 특화 +1이에요.' },
+  aid: { key: 'aid', text: '원조는 동맹끼리 ⭐+1 · 3R 쿨타임이에요.' },
+  contract: { key: 'contract', text: '특별 계약 R3·6·9 · 최다 입찰 ⭐+3이에요.' },
+  upkeep: { key: 'upkeep', text: '유지비는 라운드 끝 — 부족 시 ⭐−1이에요.' },
+  final: { key: 'final', text: '마지막 R — 임무·공개상까지 최다 별이에요.' },
 };
 
 export const TIPS_OFF_KEY = 'wd.tips.off';

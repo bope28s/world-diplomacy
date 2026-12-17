@@ -259,6 +259,7 @@ export type UiIconKind =
   | 'crown'
   | 'goal'
   | 'sound'
+  | 'turn'
   | 'mute';
 
 const UI_NAME: Record<UiIconKind, string> = {
@@ -272,6 +273,7 @@ const UI_NAME: Record<UiIconKind, string> = {
   crown: '선두',
   goal: '비밀임무',
   sound: '소리 켜짐',
+  turn: '턴 넘김',
   mute: '소리 꺼짐',
 };
 
@@ -377,6 +379,16 @@ function UiBody({ k }: { k: UiIconKind }) {
       <>
         <path d="M4.2 9.2h3.4l4.4-4v13.6l-4.4-4H4.2z" fill="#DCEBFA" stroke="#2F5F86" strokeWidth="1.4" strokeLinejoin="round" />
         <path d="M15.2 8.7a4.7 4.7 0 0 1 0 6.6M17.6 6.2a8 8 0 0 1 0 11.6" fill="none" stroke="#2F5F86" strokeWidth="1.5" strokeLinecap="round" />
+      </>
+    );
+  }
+  if (k === 'turn') {
+    // 턴 넘김 — 앞으로 보내는 두 겹 화살표
+    return (
+      <>
+        <path d="M4.2 6.6l5.4 5.4-5.4 5.4" fill="none" stroke="#8FC7F0" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M12.4 6.6l5.4 5.4-5.4 5.4" fill="none" stroke="#F6C94E" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M19.6 5.6v12.8" stroke="#DCEBFA" strokeWidth="2" strokeLinecap="round" />
       </>
     );
   }

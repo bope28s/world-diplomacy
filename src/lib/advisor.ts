@@ -50,11 +50,16 @@ export function bestPartnerFor(game: GameState, me: Player, key: ResourceKey): P
   return [...pool].sort((a, b) => b.res[key] - a.res[key] || a.id.localeCompare(b.id))[0] ?? null;
 }
 
-/** 자원 묶음을 '자금 1개 · 식량 2개'처럼 — 수치를 문장에 그대로 넣는다 */
+/** 자원 묶음을 짧게 '⚡1 🔬2'로 — 360px 참모 줄이 버튼 앞에서 잘리지 않게 */
 function resAmounts(map: Partial<Record<ResourceKey, number>>): string {
   return ORDER.filter((k) => (map[k] ?? 0) > 0)
-    .map((k) => `${RESOURCE_LABEL[k].name} ${map[k]}개`)
-    .join(' · ');
+    .map((k) => `${RESOURCE_LABEL[k].icon}${map[k]}`)
+    .join(' ');
+}
+
+/** 계약 제목 꾸미는 말(사업·프로젝트 등)을 떼어 참모 한 줄에 짧게 */
+function shortContract(title: string): string {
+  return title.replace(/ (사업|프로젝트|펀드|공급|지원|건설)$/, '');
 }
 
 function whoAndWith(p: Player, withFinal: string, withoutFinal: string): string {
@@ -78,57 +83,57 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
     const lack = ORDER.filter((k) => (up[k] ?? 0) > 0);
     const first = lack[0];
     const partner = first ? bestPartnerFor(game, me, first) : null;
-    const via = partner ? `${whoAndWith(partner, '과', '와')} 무역하거나 ` : '';
-    // 식량만 모자란 경우가 가장 흔하다 — 사용자가 읽기 쉬운 예문 그대로
+    // 식량만 모자란 경우가 가장 흔하다 — 360px에서 버튼과 나란히 놓아도 잘리지 않게 짧게
     if (lack.length === 1 && lack[0] === 'food') {
-      const trade = partner ? `${whoAndWith(partner, '과', '와')} 무역` : '무역';
+      const price = marketBuyPrice(game, me, 'food') * Math.min(up.food, RULES.market.limit.food);
+      const trade = partner ? `${whoAndWith(partner, '과', '와')} 무역` : `시장 💰${price}`;
       return {
-        text: `🌾 식량 ${up.food}개가 부족해요. ${trade} · 시장 💰${marketBuyPrice(game, me, 'food') * Math.min(up.food, RULES.market.limit.food)}.`,
+        text: `🌾 식량 ${up.food}개 부족 · ${trade}`,
         sheet: 'trade',
         label: '무역 열기',
         targetId: partner?.id,
       };
     }
     return {
-      text: `⚠️ 유지비 ${resAmounts(up)} 부족 — ⭐−1. ${via}시장.`,
+      text: `⚠️ 유지비 부족 · ${resAmounts(up)}`,
       sheet: 'trade',
       label: '무역 열기',
       targetId: partner?.id,
     };
   }
 
-  // 3) 식량 부족 — 예: "식량 2개가 부족해요. 브라질과 무역해 보세요."
+  // 3) 식량 부족 — 예: "🌾 식량 2개 부족 · 브라질과 무역"
   const gap = foodGap(game, me);
   if (gap > 0) {
     const partner = bestPartnerFor(game, me, 'food');
     const price = marketBuyPrice(game, me, 'food') * Math.min(gap, RULES.market.limit.food);
-    const via = partner ? `${whoAndWith(partner, '과', '와')} 무역` : '무역';
+    const via = partner ? `${whoAndWith(partner, '과', '와')} 무역` : `시장 💰${price}`;
     return {
-      text: `🌾 식량 ${gap}개가 부족해요. ${via} · 시장 💰${price}.`,
+      text: `🌾 식량 ${gap}개 부족 · ${via}`,
       sheet: 'trade',
       label: '무역 열기',
       targetId: partner?.id,
     };
   }
 
-  // 4) 특별 계약 입찰 — 지금 낼 수 있는 수량까지
+  // 4) 특별 계약 입찰 — 지금 낼 수 있는 수량까지 (예: 🏆 재난 복구 · ⚡4+ (보유 6))
   if (bidOpen(game) && !game.contract.submitted.includes(me.id)) {
     const c = game.contract;
     return {
-      text: `🏆 ${c.title} · ${RESOURCE_LABEL[c.resource].name} ${c.minBid}개~ · ⭐+${c.reward} (보유 ${me.res[c.resource]})`,
+      text: `🏆 ${shortContract(c.title)} · ${RESOURCE_LABEL[c.resource].icon}${c.minBid}+ (보유 ${me.res[c.resource]})`,
       sheet: 'bid',
       label: '입찰 열기',
     };
   }
 
-  // 5) 발전 — 필요한 비용과 지금 보유를 함께
+  // 5) 발전 — 필요한 비용만 짧게
   if (me.dev < RULES.dev.max) {
     const cost = devCost(game, me);
     const canPay =
       me.res.money >= cost.money && me.res.energy >= cost.energy && me.res.tech >= cost.tech;
     if (canPay) {
       return {
-        text: `🏭 발전하면 ⭐+${devStarReward(me.dev + 1)} — 💰${cost.money} ⚡${cost.energy} 🔬${cost.tech} 필요, 지금 💰${me.res.money} ⚡${me.res.energy} 🔬${me.res.tech}.`,
+        text: `🏭 발전 가능 ⭐+${devStarReward(me.dev + 1)} · 💰${cost.money} ⚡${cost.energy} 🔬${cost.tech}`,
         sheet: 'dev',
         label: '발전 열기',
       };
@@ -142,7 +147,7 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
   if (fresh.length) {
     const t = fresh[0];
     return {
-      text: `🤝 ${whoAndWith(t, '과', '와')} 교역 없음 — 첫 거래 ⭐+2.`,
+      text: `🤝 ${whoAndWith(t, '과', '와')} 교역 없음 · 첫 거래 ⭐+2`,
       sheet: 'trade',
       label: '무역 열기',
       targetId: t.id,
@@ -157,8 +162,8 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
         .sort((a, b) => a.id.localeCompare(b.id))[0] ?? null;
     return {
       text: target
-        ? `🌐 동맹 자리 있음 — ${whoAndWith(target, '과', '와')} 첫 동맹 ⭐+${RULES.alliance.firstStar}.`
-        : `🌐 동맹 최대 ${RULES.alliance.max}국 · 첫 동맹 ⭐+${RULES.alliance.firstStar}.`,
+        ? `🌐 동맹 자리 있음 · ${whoAndWith(target, '과', '와')} ⭐+${RULES.alliance.firstStar}`
+        : `🌐 동맹 최대 ${RULES.alliance.max}국 · 첫 동맹 ⭐+${RULES.alliance.firstStar}`,
       sheet: 'alliance',
       label: '외교 열기',
     };
@@ -171,14 +176,14 @@ export function advisorAdvice(game: GameState, me: Player): Advice {
     return {
       text: ally
         ? `🎁 ${country(ally.country).short}에 원조 ⭐+1 (${me.aidGiven}/${RULES.aid.maxGive})`
-        : `🎁 원조 동맹끼리 · 제공 ${me.aidGiven}/${RULES.aid.maxGive}회`,
+        : `🎁 원조 동맹끼리 · ${me.aidGiven}/${RULES.aid.maxGive}회`,
       sheet: 'aid',
       label: '원조 열기',
     };
   }
 
   return {
-    text: `🏆 ${game.maxRounds}R 뒤 최다 별 · 동점은 경제력.`,
+    text: `🏆 ${game.maxRounds}R 최다 별 · 동점은 경제력`,
     sheet: null,
     label: '',
   };

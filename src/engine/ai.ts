@@ -128,23 +128,21 @@ function moneyShortfall(state: GameState, ai: Player): number {
   return Math.max(0, target - (ai.res.money + prod));
 }
 
-/** 필요한 자금을 한 번에 만드는 시장 판매 묶음 — v7.1 매도 한도가 있으면 남은 한도까지 */
+/**
+ * 필요한 자금을 만드는 시장 판매 — v10.1: 한 번의 시장 거래는 1가지 자원만 판다.
+ * 가장 값어치가 큰(가격×남는 양) 자원 하나를 골라 남은 매도 한도 안에서 판다.
+ */
 function sellPlan(state: GameState, ai: Player, needMoney: number): Partial<Resources> | null {
   if (needMoney <= 0) return null;
   const picks = RES_ORDER.filter((k) => k !== 'money')
     .map((k) => ({ k, spare: surplusOf(state, ai, k), price: marketSellPrice(state, ai, k), left: sellLeftFor(ai.marketSold, k) }))
     .filter((c) => c.spare > 0 && c.price > 0 && c.left > 0)
     .sort((a, b) => b.price * b.spare - a.price * a.spare);
-  const sells: Partial<Resources> = {};
-  let left = needMoney;
-  for (const c of picks) {
-    if (left <= 0) break;
-    const qty = Math.min(c.spare, c.left, Math.max(1, Math.ceil(left / c.price)));
-    if (qty <= 0) continue;
-    sells[c.k] = qty;
-    left -= qty * c.price;
-  }
-  return Object.keys(sells).length ? sells : null;
+  const best = picks[0];
+  if (!best) return null;
+  const qty = Math.min(best.spare, best.left, Math.max(1, Math.ceil(needMoney / best.price)));
+  if (qty <= 0) return null;
+  return { [best.k]: qty };
 }
 
 /**
@@ -689,22 +687,17 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     }
   }
 
-  /* 4) 발전·입찰 재료를 시장에서 사 모은다 */
+  /* 4) 발전·입찰 재료를 시장에서 사 모은다 — v10.1: 한 번에 1가지 자원만 산다 */
   if (gap === 0) {
-    const buys: Partial<Resources> = {};
-    let price = 0;
     for (const k of ['energy', 'tech'] as const) {
       const need = ai.dev < RULES.dev.max ? (k === 'energy' ? cost.energy : cost.tech) : 0;
       const missing = Math.max(0, need - ai.res[k]);
       const left = marketLimitFor(k) - (ai.marketBought[k] ?? 0);
       const qty = Math.min(missing, left);
-      if (qty > 0) {
-        buys[k] = qty;
-        price += marketBuyPrice(state, ai, k) * qty;
+      const price = marketBuyPrice(state, ai, k) * qty;
+      if (qty > 0 && ai.res.money - price >= 4 + up.money) {
+        cands.push({ score: 2.6 * style.market * style.dev, action: { type: 'market', buys: { [k]: qty }, sells: {} } });
       }
-    }
-    if (sumPartial(buys) > 0 && ai.res.money - price >= 4 + up.money) {
-      cands.push({ score: 2.6 * style.market * style.dev, action: { type: 'market', buys, sells: {} } });
     }
     if (ai.res.money < 6 + up.money) {
       if (BALANCE.aiV70) {

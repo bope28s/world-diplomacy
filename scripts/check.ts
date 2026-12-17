@@ -22,6 +22,7 @@ import {
   isAllied,
   bidOpen,
   productionOf,
+  nextProductionOf,
   zeroRes,
   relationOf,
   resultStandings,
@@ -350,21 +351,46 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   }
 }
 
-/* 9. 시장 — 사기/팔기 분리, 복수 자원 한 번에 1턴, 자원별 매수 3개 */
+/* 9. 시장 — 사기/팔기 분리, 한 번에 1종 자원(v10.1), 자원별 한도 */
 {
   let g = base(10);
   setRes(g, 'me', { money: 60, food: 2, energy: 2, tech: 2 });
   active(g, 'me');
   const before = g.turnIndex;
-  const r = run(g, { type: 'market', buys: { food: 2, tech: 1 }, sells: {} });
-  ok(r.ok, '복수 자원 사기', r.message);
+  const r = run(g, { type: 'market', buys: { food: 2 }, sells: {} });
+  ok(r.ok, '한 자원 사기', r.message);
   if (r.ok) {
     eq(r.state.turnIndex, before + 1, '시장 거래는 1턴');
     const me = playerOf(r.state, 'me');
     eq(me.res.food, 4, '식량 2 매수');
-    eq(me.res.tech, 3, '기술 1 매수');
-    eq(me.res.money, 60 - 4 * 2 - 5, '매수 대금 자금 차감(기술 5)');
+    eq(me.res.money, 60 - 4 * 2, '매수 대금 자금 차감(식량 4)');
     eq(me.marketBought.food, 2, '식량 매수 기록');
+  }
+  // v10.1 — 한 번의 시장 거래(1턴)에 딱 1가지 자원만 사거나 판다
+  let g1m = base(100);
+  setRes(g1m, 'me', { money: 60, food: 2, energy: 2, tech: 2 });
+  active(g1m, 'me');
+  const twoBuy = run(g1m, { type: 'market', buys: { food: 2, tech: 1 }, sells: {} });
+  ok(!twoBuy.ok, 'v10.1 시장 — 2종 동시 매수 차단', twoBuy.message);
+  ok(/한 가지 자원/.test(twoBuy.message), 'v10.1 시장 — 1종 안내 문구', twoBuy.message);
+  let g1s = base(103);
+  setRes(g1s, 'me', { money: 0, food: 4, energy: 4, tech: 4 });
+  active(g1s, 'me');
+  const twoSell = run(g1s, { type: 'market', buys: {}, sells: { food: 2, energy: 1 } });
+  ok(!twoSell.ok, 'v10.1 시장 — 2종 동시 매도 차단', twoSell.message);
+  // 서로 다른 턴이면 같은 라운드에도 다른 자원을 살 수 있다(행동당 1종)
+  let g1t = base(104);
+  setRes(g1t, 'me', { money: 60, food: 2, energy: 2, tech: 2 });
+  active(g1t, 'me');
+  const firstBuy = run(g1t, { type: 'market', buys: { food: 2 }, sells: {} });
+  ok(firstBuy.ok, 'v10.1 시장 — 첫 거래(식량)', firstBuy.message);
+  if (firstBuy.ok) {
+    const st2 = clone(firstBuy.state);
+    st2.activeId = 'me';
+    st2.pendingDeal = null;
+    const nextBuy = run(st2, { type: 'market', buys: { tech: 1 }, sells: {} });
+    ok(nextBuy.ok, 'v10.1 시장 — 다음 턴에 다른 자원 매수 가능', nextBuy.message);
+    if (nextBuy.ok) eq(playerOf(nextBuy.state, 'me').res.tech, 3, 'v10.1 시장 — 다른 자원 매수 반영');
   }
 
   let gs = base(101);
@@ -1405,9 +1431,14 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   active(g, 'me');
   const over = run(g, { type: 'market', buys: { tech: 4 }, sells: {} });
   ok(!over.ok, '기술 4개 매수는 한도 초과', over.message);
-  const okBuy = run(g, { type: 'market', buys: { tech: 3, energy: 3, food: 0 }, sells: {} });
-  ok(okBuy.ok, '기술 3·에너지 3 매수는 가능', okBuy.message);
-  const again = run(clone(okBuy.state), { type: 'market', buys: { tech: 1 }, sells: {} });
+  const multi = run(g, { type: 'market', buys: { tech: 3, energy: 3, food: 0 }, sells: {} });
+  ok(!multi.ok, 'v10.1 시장 — 기술·에너지 동시 매수 불가', multi.message);
+  const okBuy = run(g, { type: 'market', buys: { tech: 3 }, sells: {} });
+  ok(okBuy.ok, '기술 3개 매수는 가능', okBuy.message);
+  const againState = clone(okBuy.state);
+  againState.activeId = 'me';
+  againState.pendingDeal = null;
+  const again = run(againState, { type: 'market', buys: { tech: 1 }, sells: {} });
   ok(!again.ok, '같은 라운드 기술 추가 매수 불가', again.message);
 
   // 매도 한도 — 같은 라운드에 기술 3개를 다 팔면 더 팔 수 없다
@@ -3458,7 +3489,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v10\.0 ·/.test(home), 'v10 타이틀 — 버전 표기');
+  ok(/v10\.1 ·/.test(home), 'v10 타이틀 — 버전 표기');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -3576,7 +3607,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ame.res = { money: 5, food: 0, energy: 2, tech: 2 };
   const a1 = advisorAdvice(ag, ame);
   eq(a1.sheet, 'trade', 'v9.4 참모 — 식량 부족은 무역 시트');
-  ok(/식량 [0-9]+개가 부족해요/.test(a1.text), 'v9.4 참모 — 식량 부족 수치', a1.text);
+  ok(/식량 [0-9]+개 부족/.test(a1.text), 'v9.4 참모 — 식량 부족 수치', a1.text);
   ok(!!a1.targetId, 'v9.4 참모 — 무역 상대 지목');
   ok(a1.text.includes(country(playerOf(ag, a1.targetId!).country).short ?? ''), 'v9.4 참모 — 상대 나라 이름', a1.text);
   ok(a1.text.includes('무역'), 'v9.4 참모 — 무역 권유', a1.text);
@@ -3586,22 +3617,22 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const ame2 = playerOf(ag2, ag2.myId);
   ame2.res = { money: 0, food: 0, energy: 0, tech: 0 };
   const a2 = advisorAdvice(ag2, ame2);
-  ok(/식량 [0-9]+개가 부족해요/.test(a2.text), 'v9.4 참모 — 식량만 모자라면 식량 문구', a2.text);
-  ok(/[0-9]개/.test(a2.text), 'v9.4 참모 — 자원 수량 포함', a2.text);
+  ok(/식량 [0-9]+개 부족/.test(a2.text), 'v9.4 참모 — 식량만 모자라면 식량 문구', a2.text);
+  ok(/식량 [0-9]+개/.test(a2.text), 'v9.4 참모 — 자원 수량 포함', a2.text);
   const ag2b = base(9407);
   ag2b.round = 5;
   const ame2b = playerOf(ag2b, ag2b.myId);
   ame2b.res = { money: 0, food: 0, energy: 0, tech: 0 };
   const a2b = advisorAdvice(ag2b, ame2b);
   ok(/유지비/.test(a2b.text) && /부족/.test(a2b.text), 'v9.4 참모 — 여러 자원 부족은 유지비 문구', a2b.text);
-  ok((a2b.text.match(/[0-9]+개/g) ?? []).length >= 2, 'v9.4 참모 — 부족 자원을 모두 수치로', a2b.text);
+  ok((a2b.text.match(/(💰|🌾|⚡|🔬)\d+/g) ?? []).length >= 2, 'v9.4 참모 — 부족 자원을 모두 수치로', a2b.text);
 
   const ag3 = base(9404);
   const ame3 = playerOf(ag3, ag3.myId);
   ame3.res = { money: 40, food: 20, energy: 20, tech: 20 };
   const a3 = advisorAdvice(ag3, ame3);
   eq(a3.sheet, 'dev', 'v9.4 참모 — 발전 가능하면 발전 시트');
-  ok(/발전하면/.test(a3.text) && /⭐\+/.test(a3.text), 'v9.4 참모 — 발전 보상', a3.text);
+  ok(/발전 가능/.test(a3.text) && /⭐\+/.test(a3.text), 'v9.4 참모 — 발전 보상', a3.text);
   ok(/💰[0-9]+/.test(a3.text) && /🔬[0-9]+/.test(a3.text), 'v9.4 참모 — 발전 비용·보유 수치', a3.text);
 
   const ag4 = base(9405);
@@ -3930,8 +3961,8 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/onDeselect=\{\(\) => setSelectedId\(null\)\}/.test(gs) && /onClick=\{\(\) => onDeselect\?\.\(\)\}/.test(mapSrc), 'v10 직접 터치 — 빈 바다 누르면 닫힘');
   ok(/setSelectedId\(\(cur\) => \(cur === id \? null : id\)\)/.test(gs), 'v10 직접 터치 — 같은 나라 다시 누르면 닫힘');
   ok(/\.map-pop-anchor \{[^}]*z-index: 8/.test(css) && /clamp|Math\.max\(6, Math\.min/.test(mapSrc), 'v10 직접 터치 — 화면 경계 안쪽으로 클램프');
-  ok(/내 나라 발전/.test(gs) && /특별 계약/.test(gs) && /턴 넘기기/.test(gs) && /정보/.test(gs), 'v10 하단 도크 — 3개 버튼');
-  ok(/grid-template-columns: 1\.35fr 1fr 1\.15fr/.test(css), 'v10 하단 도크 — 3열 배치');
+  ok(/내 나라 발전/.test(gs) && /특별 계약/.test(gs) && /턴 넘기기/.test(gs) && /정보/.test(gs), 'v10 하단 도크 — 접근성 라벨 유지');
+  ok(/grid-template-columns: repeat\(3, 1fr\)/.test(css), 'v10.1 하단 도크 — 3열 × 2행');
 
   /* (f) 레이아웃 — 2×2 국가 카드 제거, 지도가 메인 */
   ok(!/className="bd-rank"/.test(gs), 'v10 레이아웃 — 2×2 요약 카드 제거');
@@ -3965,6 +3996,191 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/instanceId/.test(gs) && /setTimeout/.test(onlineSrc), 'v10 유지 — setTimeout 폴링·사건 커서');
   ok(/\.sheet:has\(> \.sheet-cta\)/.test(css), 'v10 유지 — 바텀시트 하단 잘림 규칙');
   ok(/display-mode: standalone/.test(css) && /safe-area-inset-bottom/.test(css), 'v10 유지 — standalone 안전 여백');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v10.1 — 시장 1종 제한 · 6버튼 도크 · 팝업 확대 · 대사 고정
+   ═══════════════════════════════════════════════════════════ */
+{
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const css = src('../src/index.css');
+  const gs = src('../src/components/GameScreen.tsx');
+  const mapSrc = src('../src/components/WorldMap.tsx');
+  const sheets = src('../src/components/ActionSheets.tsx');
+  const iconSrc = src('../src/components/ResourceIcon.tsx');
+
+  /* (a) AI 시장 거래 — 한 번에 1종 자원만 */
+  let seenMarket = 0;
+  let badMarket = 0;
+  let badDetail = '';
+  for (const seed of [10101, 20202]) {
+    let g = createGame({
+      simulation: true,
+      countries: ['KR', 'DE', 'CN', 'SA'],
+      strategies: ['economy', 'grow', 'rival', 'diplomacy'],
+      seed,
+    });
+    let guard = 0;
+    while (g.phase === 'play' && guard < 500) {
+      const aid = g.activeId;
+      const a = chooseAIAction(g, aid);
+      if (a?.type === 'market') {
+        const kinds = (['food', 'energy', 'tech'] as ResourceKey[]).filter(
+          (k) => ((a.buys?.[k] ?? 0) > 0) || ((a.sells?.[k] ?? 0) > 0),
+        );
+        seenMarket += 1;
+        if (kinds.length > 1) {
+          badMarket += 1;
+          badDetail = kinds.join('+');
+        }
+      }
+      const next = stepAITurn(g);
+      if (next === g) break;
+      g = next;
+    }
+  }
+  ok(seenMarket > 0, 'v10.1 AI 시장 — 거래 관측', `${seenMarket}건`);
+  eq(badMarket, 0, 'v10.1 AI 시장 — 한 번에 1종 자원만', badDetail);
+  ok(/function sellPlan[\s\S]{0,900}return \{ \[best\.k\]: qty \}/.test(src('../src/engine/ai.ts')), 'v10.1 AI 시장 — 판매 계획도 1종');
+
+  /* (b) AI 대사 고정 — PersonaLine 메모이제이션 */
+  ok(/useMemo\(\s*\(\) => personaLine\(game, me, targetId/.test(sheets), 'v10.1 대사 — PersonaLine 메모이제이션');
+  ok(/\[game\.round, me\.id, targetId, kind, phase, reason\]/.test(sheets), 'v10.1 대사 — 라운드·대상·단계로 고정');
+  ok(/skipPersonaIds/.test(gs) && /e\.seq > prevSeq/.test(gs), 'v10.1 무역 성사 — 제안 직후 중복 대사 플래시 생략');
+
+  /* (c) 건물 클릭 → 나라 선택 팝업 */
+  ok(/role="button"[\s\S]{0,260}className={`building/.test(mapSrc), 'v10.1 건물 — role=button');
+  ok(/className={`building[\s\S]{0,420}e\.stopPropagation\(\);\s*onSelect\?\.\(player\.id\);/.test(mapSrc), 'v10.1 건물 — 클릭하면 나라 선택');
+  ok(!/className={`building[\s\S]{0,200}aria-hidden/.test(mapSrc), 'v10.1 건물 — aria-hidden 제거');
+  ok(/\.v10-map \.building \{[^}]*pointer-events: auto/.test(css) && /\.v10-map \.building \{[^}]*cursor: pointer/.test(css), 'v10.1 건물 — 클릭 가능 커서');
+
+  /* (d) 팝업 확대 + 경계 보정 */
+  ok(/\.map-pop \{[^}]*padding: 10px 12px/.test(css), 'v10.1 팝업 — 여백 확대');
+  ok(/\.map-pop \.mp-btn \{[^}]*min-height: 42px/.test(css) && /\.map-pop \.mp-btn \{[^}]*font-size: 14\.5px/.test(css), 'v10.1 팝업 — 버튼 42px·14.5px');
+  ok(/\.map-pop \.mp-head b \{[^}]*font-size: 16\.5px/.test(css), 'v10.1 팝업 — 제목 16.5px');
+  ok(/min-width: 222px/.test(css), 'v10.1 팝업 — 창 너비 확대');
+  ok(/const belowTop = ay \+ 48/.test(mapSrc) && /aboveTop = ay - 12 - bh - pr\.height/.test(mapSrc), 'v10.1 팝업 — 경계 보정(카드 아래/건물 위)');
+
+  /* (e) 6버튼 2줄 도크 */
+  const dockRegion = gs.slice(gs.indexOf("bd-actions v10-dock"), gs.indexOf("sheet === 'info'"));
+  const labels = ['<b>발전</b>', '<b>무역</b>', '<b>동맹</b>', '<b>원조</b>', '<b>턴 넘김</b>', '<b>정보</b>'];
+  const orderIdx = labels.map((s) => dockRegion.indexOf(s));
+  ok(orderIdx.every((v) => v >= 0), 'v10.1 도크 — 6버튼 라벨(발전·무역·동맹 / 원조·턴 넘김·정보)', JSON.stringify(orderIdx));
+  ok(orderIdx.every((v, i) => i === 0 || v > orderIdx[i - 1]), 'v10.1 도크 — 6버튼 순서');
+  ok(!/is-split/.test(dockRegion) && !/act-bid/.test(dockRegion), 'v10.1 도크 — 합친 버튼·입찰 버튼 제거');
+  ok(/\.bd\.v51 \.bd-actions\.v10-dock \{[^}]*grid-template-columns: repeat\(3, 1fr\)/.test(css), 'v10.1 도크 — 3열 2행');
+  ok(/\.bd\.v51 \.v10-dock \.v10-act \{[^}]*height: 50px/.test(css), 'v10.1 도크 — 버튼 높이 50px');
+  ok(/<b>턴 넘김<\/b>/.test(gs) && /aria-label="턴 넘기기"/.test(gs), 'v10.1 도크 — 턴 넘김 라벨');
+  ok(/k="turn"/.test(gs) && /'turn'/.test(iconSrc), 'v10.1 도크 — 턴 넘김 아이콘');
+
+  /* (f) 상단 이벤트 배너 — 입찰 / 세계 정세 / 유지비 부족 / 빈 슬롯 */
+  ok(/v101-bidslot/.test(gs) && /openBid \? \(/.test(gs) && /onClick=\{\(\) => setSheet\('bid'\)\}/.test(gs), 'v10.1 상단 배너 — 입찰 열림 시 클릭 → 입찰 창');
+  ok(/v101-bid is-event/.test(gs) && /setSheet\('event'\)/.test(gs) && /\{event\.detail\}/.test(gs), 'v10.1 상단 배너 — 세계 정세 1줄 요약 → 상세');
+  ok(/v101-bid is-warn/.test(gs) && /up\.any \? \(/.test(gs), 'v10.1 상단 배너 — 평상시엔 유지비 부족만');
+  ok(/v101-bid-idle/.test(gs) && /\.v101-bidslot \{[^}]*height: 36px/.test(css), 'v10.1 상단 배너 — 고정 높이 슬롯');
+  ok(/sheet === 'event' && event/.test(gs), 'v10.1 세계 정세 — 상세 팝업');
+  ok(!/v51-event v10-event/.test(gs), 'v10.1 지도 상단 — 중복 이벤트 칩 제거');
+
+  /* (g) 정보 모달 — 현황 확인 메뉴만 */
+  const infoRegion = gs.slice(gs.indexOf("sheet === 'info'"), gs.indexOf("sheet === 'country'"));
+  ok(
+    /속보/.test(infoRegion) && /공개상/.test(infoRegion) && /비밀임무/.test(infoRegion) && /자원 상세/.test(infoRegion) && /내 나라 전황/.test(infoRegion) && /특별 계약/.test(infoRegion),
+    'v10.1 정보 — 현황 6메뉴',
+  );
+  ok(
+    !/무역 · 시장/.test(infoRegion) && !/외교 · 동맹/.test(infoRegion) && !/info-pass/.test(infoRegion) && !/type: 'pass'/.test(infoRegion) && !/setSheet\('trade'\)/.test(infoRegion),
+    'v10.1 정보 — 중복 행동 버튼 제거',
+  );
+
+  /* (h) 황금 항로 배지 — 건물·카드 영역 회피 */
+  ok(/keepOut/.test(mapSrc) && /clearOfNodes/.test(mapSrc) && /MAP_BUILDING_H\[lv - 1\] \* bScale/.test(mapSrc), 'v10.1 황금 항로 배지 — 건물·카드 영역 회피');
+  ok(/halfPillW/.test(mapSrc) && /inStage\(cx, cy\)/.test(mapSrc), 'v10.1 황금 항로 배지 — 지도 안쪽만');
+
+  /* (i) 시장 UI — [국가무역 | 국제시장] 탭 · 1종 선택 흐름 */
+  ok(/국가무역\s*<\/button>/.test(sheets), 'v10.1 시장 — 국가무역 탭 표기');
+  ok(/className="tabs v101-tabs"/.test(sheets) && /\.tabs\.v101-tabs \{[^}]*grid-template-columns: 1fr 1fr/.test(css), 'v10.1 시장 — 탭 같은 너비');
+  ok(/v101-mres/.test(sheets) && /v101-mqty/.test(sheets) && /최대/.test(sheets), 'v10.1 시장 — 1종 선택·수량·최대 원탭');
+  ok(/buys: \{ \[mKey\]: qty \}, sells: \{\}/.test(sheets) && /sells: \{ \[mKey\]: qty \}/.test(sheets), 'v10.1 시장 — 1종 자원만 전송');
+  ok(!/market-grid/.test(sheets) && /setMQty\(maxQty\)/.test(sheets), 'v10.1 시장 — 3종 스텝퍼 제거');
+  ok(/한 번에 1가지 자원만/.test(sheets), 'v10.1 시장 — 1종 안내 문구');
+
+  /* (j) v10.1 자원바 — 윗줄 보유량 / 아랫줄 +생산 −유지비 (예상 잔여는 표시하지 않는다) */
+  ok(/brs-top/.test(gs) && /brs-flow/.test(gs), 'v10.1 자원바 — 2단(보유량 / +생산 −유지비)');
+  ok(/nextProductionOf/.test(gs) && /export function nextProductionOf/.test(src('../src/engine/game.ts')), 'v10.1 자원바 — 다음 생산 예정 계산');
+  ok(/const lastRound = game\.round >= game\.maxRounds/.test(gs) && /lastRound \? 0 : nextProdRaw\[k\]/.test(gs), 'v10.1 자원바 — 마지막 라운드 생산 +0');
+  ok(!/brs-flow[\s\S]{0,200}after/.test(gs) && !/\.brs-flow \.after/.test(css), 'v10.1 자원바 — 예상 잔여(→) 제외');
+  ok(/\.bd\.v51 \.v10-res \.brs \{[^}]*height: 60px/.test(css) && /\.bd\.v51 \.v10-res \.brs \{[^}]*flex-direction: column/.test(css), 'v10.1 자원바 — 60px 2단');
+  ok(/\.brs-flow \.plus \{[^}]*color: #7fe0a6/.test(css) && /\.brs-flow \.minus \{[^}]*color: #ffb09f/.test(css), 'v10.1 자원바 — 생산 초록·유지비 주황');
+  ok(/\.bd\.v51 \.v10-res \.brs\.is-short \{[^}]*226, 104, 74/.test(css) && /\.bd\.v51 \.v10-res \.brs\.is-upkeep \{[^}]*255, 215, 122/.test(css), 'v10.1 자원바 — 부족·주의 표시 유지');
+  {
+    const gn = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 10102 });
+    gn.phase = 'play';
+    const meN = playerOf(gn, gn.myId);
+    const baseProd = productionOf(gn, meN);
+    eq(nextProductionOf(gn, meN), baseProd, 'v10.1 다음 생산 — 세계 정세 없으면 이번 생산과 같다');
+    gn.event = { id: 'harvest', title: '대풍년', icon: '🌾', detail: '', tone: 'good', produce: { food: 3 } };
+    eq(nextProductionOf(gn, meN).food, baseProd.food, 'v10.1 다음 생산 — 세계 정세 생산 변동은 제외');
+    meN.pendingBonus.food = 1;
+    eq(nextProductionOf(gn, meN).food, baseProd.food + 1, 'v10.1 다음 생산 — 발전 보너스 포함');
+    const aiN = gn.players.find((p) => p.isAI)!;
+    linkAlly(gn, meN.id, aiN.id, gn.round);
+    const spec = country(aiN.country).specialty;
+    eq(nextProductionOf(gn, meN)[spec], baseProd[spec] + (spec === 'food' ? 1 : 0) + allianceBonusFor(spec, 0), 'v10.1 다음 생산 — 동맹 보너스 포함');
+  }
+
+  /* (k) v10.1 문구 — 참모·팁이 360px 버튼 옆에서 잘리지 않게 짧게 */
+  {
+    const advTexts: string[] = [];
+    {
+      const g = base(10104);
+      const m = playerOf(g, g.myId);
+      m.res = { money: 5, food: 0, energy: 2, tech: 2 };
+      advTexts.push(advisorAdvice(g, m).text);
+    }
+    {
+      const g = base(10105);
+      g.round = 5;
+      const m = playerOf(g, g.myId);
+      m.res = { money: 0, food: 0, energy: 0, tech: 0 };
+      advTexts.push(advisorAdvice(g, m).text);
+    }
+    {
+      const g = base(10106);
+      const m = playerOf(g, g.myId);
+      m.res = { money: 40, food: 20, energy: 20, tech: 20 };
+      m.dev = 2;
+      g.round = 3;
+      g.contract = { ...g.contract, round: 3, submitted: [], bids: {}, resolved: false };
+      const ab = advisorAdvice(g, m);
+      ok(ab.sheet === 'bid' && /^🏆/.test(ab.text) && /\(보유 \d+\)/.test(ab.text), 'v10.1 참모 — 입찰 문구', ab.text);
+      advTexts.push(ab.text);
+    }
+    {
+      const g = base(10107);
+      const m = playerOf(g, g.myId);
+      m.res = { money: 40, food: 20, energy: 20, tech: 20 };
+      m.dev = 2;
+      advTexts.push(advisorAdvice(g, m).text);
+    }
+    {
+      const g = base(10108);
+      const m = playerOf(g, g.myId);
+      m.res = { money: 40, food: 20, energy: 20, tech: 20 };
+      m.dev = RULES.dev.max;
+      m.aidGiven = RULES.aid.maxGive;
+      m.partners = g.players.filter((p) => p.id !== m.id).map((p) => p.id);
+      advTexts.push(advisorAdvice(g, m).text);
+      m.allyIds = g.players.filter((p) => p.id !== m.id).slice(0, 2).map((p) => p.id);
+      advTexts.push(advisorAdvice(g, m).text);
+    }
+    ok(advTexts.length >= 5 && advTexts.every((t) => t.length <= 28), 'v10.1 참모 문구 — 모두 28자 이내', advTexts.map((t) => `${t.length}`).join(','));
+    ok(TIP_ORDER.every((k) => TIP_DEFS[k].text.length <= 28), 'v10.1 팁 문구 — 모두 28자 이내', TIP_ORDER.map((k) => TIP_DEFS[k].text.length).join(','));
+    ok(/shortContract/.test(src('../src/lib/advisor.ts')) && /\.replace\(\/ \(사업\|프로젝트/.test(src('../src/lib/advisor.ts')), 'v10.1 참모 — 계약 제목 축약');
+  }
+
+  /* (l) 한 줄 처리 */
+  ok(/\.v101-bid \{[^}]*white-space: nowrap/.test(css) && /\.v101-market-note \{[^}]*white-space: nowrap/.test(css), 'v10.1 한 줄 — 배너·안내 nowrap');
+  ok(/\.bd\.v51 \.v10-dock \.v10-act \.bact-tx em \{[^}]*white-space: nowrap/.test(css), 'v10.1 한 줄 — 도크 부제 nowrap');
 }
 
 /* 결과 */

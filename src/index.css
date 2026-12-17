@@ -11009,38 +11009,76 @@ button {
   gap: 5px;
   flex: 0 0 auto;
 }
+/* v10.1 — 자원바 2단: 윗줄(아이콘·보유량·주의/부족 배지) / 아랫줄(+생산 −유지비 →예상) */
 .bd.v51 .v10-res .brs {
-  height: 42px;
-  padding: 0 4px;
-  gap: 4px;
+  height: 60px;
+  padding: 4px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: center;
+  gap: 2px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 0 rgba(0, 0, 0, 0.25);
+  min-width: 0;
+}
+.bd.v51 .v10-res .brs .brs-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1;
 }
 .bd.v51 .v10-res .brs .brs-ic {
   display: inline-flex;
   align-items: center;
   line-height: 1;
 }
-.bd.v51 .v10-res .brs b {
-  font-size: 17px;
+.bd.v51 .v10-res .brs .brs-top b {
+  font-size: 20px;
   line-height: 1;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
 }
-.bd.v51 .v10-res .brs .lock {
+.bd.v51 .v10-res .brs .brs-flow {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
   font-size: 11px;
-  color: #8fe0b8;
+  line-height: 1.1;
+  white-space: nowrap;
   font-weight: 800;
+  min-width: 0;
+}
+.bd.v51 .v10-res .brs .brs-flow .plus {
+  font-style: normal;
+  color: #7fe0a6;
+  font-weight: 900;
+}
+.bd.v51 .v10-res .brs .brs-flow .plus.is-zero {
+  color: #7f95a8;
+}
+.bd.v51 .v10-res .brs .brs-flow .minus {
+  font-style: normal;
+  color: #ffb09f;
+  font-weight: 900;
 }
 .bd.v51 .v10-res .brs .short {
   font-size: 11px;
+  font-style: normal;
   color: #ff9b8a;
   font-weight: 900;
+  line-height: 1;
 }
 .bd.v51 .v10-res .brs .upw {
   font-size: 11px;
+  font-style: normal;
   color: #ffd77a;
+  line-height: 1;
 }
 .bd.v51 .v10-res .brs.is-short {
   background: rgba(226, 104, 74, 0.16);
@@ -11194,10 +11232,14 @@ button {
   pointer-events: none;
   z-index: 3;
 }
+/* v10.1 — 건물을 눌러도 나라 선택 팝업이 열린다 */
 .v10-map .building {
   position: absolute;
   transform: translate(-50%, calc(-100% - 9px));
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   z-index: 0;
   display: flex;
   flex-direction: column;
@@ -11676,7 +11718,7 @@ button {
   white-space: nowrap;
 }
 
-/* ── 플로팅 미니 액션 팝업 ── */
+/* ── 플로팅 미니 액션 팝업 (v10.1 — 모바일 터치용 확대) ── */
 .map-pop-anchor {
   position: absolute;
   z-index: 8;
@@ -11684,12 +11726,14 @@ button {
 .map-pop {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px 6px 6px;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  min-width: 222px;
+  max-width: min(266px, calc(100vw - 28px));
   background: #fdfaf2;
-  border: 1.6px solid #d8c9a6;
-  border-radius: 13px;
-  box-shadow: 0 8px 20px rgba(4, 14, 26, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.6) inset;
+  border: 1.8px solid #d8c9a6;
+  border-radius: 16px;
+  box-shadow: 0 10px 26px rgba(4, 14, 26, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.6) inset;
   color: #22384f;
   animation: popIn 0.14s ease-out both;
 }
@@ -11706,22 +11750,28 @@ button {
 .map-pop .mp-head {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
+  gap: 7px;
+  font-size: 14px;
   line-height: 1.2;
   white-space: nowrap;
 }
+.map-pop .mp-head > span:first-child svg,
+.map-pop .mp-head .cf,
+.map-pop .mp-head .cf svg {
+  width: 22px;
+  height: auto;
+}
 .map-pop .mp-head b {
-  font-size: 12.5px;
+  font-size: 16.5px;
   font-weight: 900;
   color: #14293f;
 }
 .map-pop .mp-head em {
   font-style: normal;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 800;
   margin-left: auto;
-  padding: 1px 5px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #eef1f5;
   color: #52687d;
@@ -11743,35 +11793,37 @@ button {
   color: #b1251c;
 }
 .map-pop .mp-gold {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 900;
   color: #6a4a00;
   background: linear-gradient(180deg, #fff0a8, #ffd75c);
   border: 1px solid #c08c1c;
-  border-radius: 7px;
-  padding: 1px 6px;
+  border-radius: 8px;
+  padding: 3px 7px;
   text-align: center;
   white-space: nowrap;
 }
 .map-pop .mp-btns {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 4px;
+  gap: 7px;
 }
 .map-pop .mp-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 5px 8px;
-  border-radius: 9px;
-  font-size: 11.5px;
+  gap: 5px;
+  min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  font-size: 14.5px;
   font-weight: 900;
   line-height: 1.2;
   white-space: nowrap;
   border: 1px solid rgba(20, 40, 60, 0.12);
   background: #eef2f6;
   color: #2a4258;
+  touch-action: manipulation;
 }
 .map-pop .mp-btn.is-trade {
   background: #dff6e8;
@@ -11801,21 +11853,26 @@ button {
   transform: scale(0.96);
 }
 
-/* ── 하단 도크: 3개(내 나라 발전 · 특별 계약 · 턴 넘기기 / 정보) ── */
+/* ── 하단 도크: v10.1 복원 6개(3열×2행) — 발전·무역·동맹 / 원조·턴 넘김·정보 ── */
 .bd.v51 .v10-deck {
   flex: 0 0 auto;
   padding-top: 0;
 }
 .bd.v51 .bd-actions.v10-dock {
   display: grid;
-  grid-template-columns: 1.35fr 1fr 1.15fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
 .bd.v51 .v10-dock .v10-act {
-  height: 62px;
-  padding: 0 9px;
-  gap: 7px;
-  border-radius: 14px;
+  height: 50px;
+  padding: 0 7px;
+  gap: 6px;
+  border-radius: 13px;
+  min-width: 0;
+}
+.bd.v51 .v10-dock .v10-act .bact-ico svg {
+  width: 20px;
+  height: 20px;
 }
 .bd.v51 .v10-dock .v10-act.is-primary {
   background: linear-gradient(180deg, #2f78ff, #1f56d6);
@@ -11840,12 +11897,33 @@ button {
 .bd.v51 .v10-dock .v10-act .bact-tx b {
   font-size: 13.5px;
   white-space: nowrap;
+  line-height: 1.15;
 }
 .bd.v51 .v10-dock .v10-act .bact-tx em {
   font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.2;
+}
+.bd.v51 .v10-dock .v10-act.act-trade {
+  background: linear-gradient(180deg, rgba(70, 201, 139, 0.22), rgba(70, 201, 139, 0.05));
+  border-color: rgba(70, 201, 139, 0.38);
+}
+.bd.v51 .v10-dock .v10-act.act-ally {
+  background: linear-gradient(180deg, rgba(127, 177, 255, 0.22), rgba(127, 177, 255, 0.05));
+  border-color: rgba(127, 177, 255, 0.4);
+}
+.bd.v51 .v10-dock .v10-act.act-aid {
+  background: linear-gradient(180deg, rgba(255, 154, 196, 0.2), rgba(255, 154, 196, 0.05));
+  border-color: rgba(255, 154, 196, 0.42);
+}
+.bd.v51 .v10-dock .v10-act.act-info {
+  background: linear-gradient(180deg, rgba(255, 215, 122, 0.14), rgba(255, 215, 122, 0.03));
+  border-color: rgba(255, 215, 122, 0.34);
+}
+.bd.v51 .v10-dock .v10-act.act-pass:disabled {
+  opacity: 0.45;
 }
 .bd.v51 .v10-dock .v10-act .bact-tx em.is-lack {
   color: #ffb09f;
@@ -11956,10 +12034,13 @@ button {
     font-size: 18px;
   }
   .bd.v51 .v10-res .brs {
-    height: 48px;
+    height: 64px;
   }
-  .bd.v51 .v10-res .brs b {
-    font-size: 19px;
+  .bd.v51 .v10-res .brs .brs-top b {
+    font-size: 23px;
+  }
+  .bd.v51 .v10-res .brs .brs-flow {
+    font-size: 12.5px;
   }
   .v10-map .building-img {
     transform: scale(1.25);
@@ -11988,14 +12069,19 @@ button {
     height: 34px;
   }
   .bd.v51 .v10-dock .v10-act {
-    height: 72px;
-    padding: 0 14px;
+    height: 56px;
+    padding: 0 11px;
+    gap: 7px;
+  }
+  .bd.v51 .v10-dock .v10-act .bact-ico svg {
+    width: 23px;
+    height: 23px;
   }
   .bd.v51 .v10-dock .v10-act .bact-tx b {
-    font-size: 16px;
+    font-size: 15px;
   }
   .bd.v51 .v10-dock .v10-act .bact-tx em {
-    font-size: 12px;
+    font-size: 11.5px;
   }
   .v10-dock .is-split .bpi-pass b {
     font-size: 15px;
@@ -12009,9 +12095,13 @@ button {
   .v10-dock .is-split .bpi-info b {
     font-size: 11.5px;
   }
+  .map-pop .mp-head b {
+    font-size: 18px;
+  }
   .map-pop .mp-btn {
-    font-size: 13px;
-    padding: 7px 12px;
+    font-size: 15px;
+    padding: 10px 14px;
+    min-height: 46px;
   }
   .bd.v51 .v10-legend {
     font-size: 11.5px;
@@ -12023,11 +12113,14 @@ button {
     font-size: 12.5px;
   }
   .bd.v51 .v10-dock .v10-act {
-    padding: 0 7px;
+    padding: 0 6px;
     gap: 5px;
   }
   .bd.v51 .v10-dock .v10-act .bact-tx b {
-    font-size: 12.5px;
+    font-size: 13px;
+  }
+  .bd.v51 .v10-dock .v10-act .bact-tx em {
+    font-size: 11px;
   }
   .mnode .mn-top b {
     font-size: 12.5px;
@@ -12227,3 +12320,321 @@ button {
   box-shadow: none;
   border-radius: 0;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v10.1 — 6버튼 2줄 도크 · 특별 계약 배너 · 1종 시장 UI
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── 특별 계약(입찰)·세계 정세 이벤트 배너 — 자원바 아래 고정 높이 슬롯 ── */
+.v101-bidslot {
+  flex: 0 0 auto;
+  height: 36px;
+  min-width: 0;
+}
+.v101-bid-idle {
+  height: 100%;
+}
+.v101-bid {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #dbe8f4;
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-align: left;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 0 rgba(0, 0, 0, 0.25);
+  -webkit-tap-highlight-color: transparent;
+}
+.v101-bid.is-open {
+  background: linear-gradient(180deg, #ffe990, #f2c64e);
+  border-color: #b5861f;
+  color: #4a3400;
+  animation: bidBannerPulse 1.8s ease-in-out infinite;
+}
+.v101-bid.is-open.is-done {
+  background: linear-gradient(180deg, rgba(143, 224, 184, 0.28), rgba(143, 224, 184, 0.1));
+  border-color: rgba(143, 224, 184, 0.55);
+  color: #dff7e9;
+  animation: none;
+}
+.v101-bid.is-event {
+  background: linear-gradient(180deg, rgba(120, 185, 255, 0.24), rgba(120, 185, 255, 0.06));
+  border-color: rgba(120, 185, 255, 0.45);
+  color: #eaf3fc;
+}
+.v101-bid.is-event.is-good {
+  background: linear-gradient(180deg, rgba(70, 201, 139, 0.28), rgba(70, 201, 139, 0.07));
+  border-color: rgba(70, 201, 139, 0.55);
+  color: #e6fff2;
+}
+.v101-bid.is-event.is-bad {
+  background: linear-gradient(180deg, rgba(226, 104, 74, 0.32), rgba(226, 104, 74, 0.08));
+  border-color: rgba(226, 104, 74, 0.6);
+  color: #ffe6e0;
+}
+.v101-bid.is-warn {
+  background: linear-gradient(180deg, rgba(226, 104, 74, 0.32), rgba(226, 104, 74, 0.08));
+  border-color: rgba(226, 104, 74, 0.6);
+  color: #ffe6e0;
+}
+.v101-bid-tag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  font-weight: 900;
+}
+.v101-bid.is-open .v101-bid-tag {
+  background: rgba(90, 60, 0, 0.16);
+}
+.v101-bid b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+.v101-bid-info {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.v101-bid-go {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #eaf3fc;
+}
+.v101-bid.is-open .v101-bid-go {
+  background: #4a3400;
+  color: #ffe990;
+}
+.v101-bid.is-open.is-done .v101-bid-go {
+  background: rgba(143, 224, 184, 0.25);
+  color: #dff7e9;
+}
+.v101-bid.is-event .v101-bid-go,
+.v101-bid.is-warn .v101-bid-go {
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+}
+.v101-bid:active {
+  transform: scale(0.99);
+}
+@keyframes bidBannerPulse {
+  0%,
+  100% {
+    box-shadow: 0 3px 10px rgba(160, 105, 10, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+  50% {
+    box-shadow: 0 5px 16px rgba(255, 196, 60, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v101-bid.is-open {
+    animation: none;
+  }
+}
+@media (min-width: 900px) {
+  .v101-bidslot {
+    height: 40px;
+  }
+  .v101-bid {
+    height: 100%;
+    gap: 8px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .v101-bid b {
+    font-size: 14px;
+  }
+  .v101-bid-tag,
+  .v101-bid-info,
+  .v101-bid-go {
+    font-size: 12.5px;
+  }
+}
+
+/* ── [국가무역 | 국제시장] 탭 — 같은 너비·간격, 큼직하게 ── */
+.tabs.v101-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 15px;
+  margin-bottom: 10px;
+}
+.tabs.v101-tabs button {
+  padding: 11px 8px;
+  font-size: 15px;
+  font-weight: 900;
+  border-radius: 11px;
+  white-space: nowrap;
+  color: #6b6250;
+}
+.tabs.v101-tabs button.is-on {
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(80, 60, 10, 0.16), inset 0 0 0 1.5px var(--gold);
+}
+
+/* ── 1종 시장 UI: [사기|팔기] → 자원 1개 → 수량 → 거래 ── */
+.seg.v101-market-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.seg.v101-market-mode button {
+  height: 42px;
+  border-radius: 11px;
+  font-size: 15px;
+  font-weight: 900;
+  padding: 0 8px;
+}
+.v101-market-note {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v101-mres {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.v101-mres-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px 7px;
+  border-radius: 12px;
+  background: #fffdf6;
+  border: 1.5px solid var(--line);
+  color: var(--ink);
+  line-height: 1.2;
+  white-space: nowrap;
+  min-width: 0;
+}
+.v101-mres-btn b {
+  font-size: 13px;
+  font-weight: 900;
+}
+.v101-mres-btn .v101-mres-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--gold-2);
+}
+.v101-mres-btn em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.v101-mres-btn.is-on {
+  border-color: var(--gold);
+  background: #fff4d2;
+  box-shadow: 0 0 0 2px rgba(230, 170, 40, 0.28);
+}
+.v101-mres-btn:disabled {
+  opacity: 0.45;
+  filter: grayscale(0.5);
+}
+.v101-mres-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.v101-mqty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: #fffdf6;
+  border: 1px solid var(--line);
+}
+.v101-mqty-lab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: var(--ink);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v101-mqty-ctl {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.v101-mqty-ctl button {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #eef2f6;
+  border: 1px solid #d8e1ea;
+  font-size: 19px;
+  font-weight: 900;
+  color: #24425e;
+  line-height: 1;
+}
+.v101-mqty-ctl button:disabled {
+  opacity: 0.4;
+}
+.v101-mqty-ctl b {
+  min-width: 28px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.v101-mqty-ctl .v101-mqty-max {
+  width: auto;
+  padding: 0 11px;
+  font-size: 13px;
+  background: #ffe9ae;
+  border-color: #e4c470;
+  color: #6a4a00;
+}
+
+/* 정보 모달 — 현황 확인 메뉴 2×3 */
+.info-grid.is-status {
+  grid-template-columns: repeat(2, 1fr);
+}
+.info-grid.is-status button {
+  padding: 12px 12px;
+  font-size: 13.5px;
+}
+

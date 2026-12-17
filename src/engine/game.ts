@@ -503,6 +503,27 @@ export function productionOf(state: GameState, p: Player): Resources {
   return out;
 }
 
+/**
+ * v10.1 — 다음 라운드 생산 예정량(발전·동맹 보너스 포함 · 세계 정세 랜덤 변수 제외).
+ * startRound가 쓰는 값과 같은 식에서 event.produce·보복 감점처럼 판마다 바뀌는 항만 뺐다.
+ */
+export function nextProductionOf(state: GameState, p: Player): Resources {
+  const def = country(p.country);
+  const out: Resources = { ...def.produce };
+  const nextRound = state.round + 1;
+  for (const k of RES_KEYS) out[k] += p.prodBonus[k] + (p.pendingBonus[k] ?? 0);
+  (p.allyIds ?? []).forEach((allyId, slot) => {
+    const ally = state.players.find((x) => x.id === allyId);
+    if (!ally) return;
+    if (nextRound <= (p.allySince?.[allyId] ?? 0)) return;
+    const spec = country(ally.country).specialty;
+    out[spec] += allianceBonusFor(spec, slot);
+  });
+  if (p.support) out.food += RULES.support.food;
+  for (const k of RES_KEYS) out[k] = Math.max(0, out[k]);
+  return out;
+}
+
 /* ───────────── 특별 계약 ───────────── */
 
 export function contractForRound(seed: number, round: number): ContractState {
@@ -843,7 +864,7 @@ export function startRound(state: GameState, round: number): GameState {
   if (next.goldenRoute && next.goldenRoute[0]) {
     const ga = playerOf(next, next.goldenRoute[0]);
     const gb = playerOf(next, next.goldenRoute[1]);
-    news(next, '✨', `황금 항로 ${country(ga.country).flag}${country(ga.country).short} ↔ ${country(gb.country).flag}${country(gb.country).short} · 제안 성사 시 💰+${GOLDEN_ROUTE_BONUS}`, 'good', undefined, 1);
+    news(next, '✨', `황금 항로 ${country(ga.country).short}↔${country(gb.country).short} · 제안 시 💰+${GOLDEN_ROUTE_BONUS}`, 'good', undefined, 1);
   }
   if (isBidRound(round)) {
     news(next, '🏆', `R${round} ${next.contract.title} 입찰 · 최소 ${next.contract.minBid}개`, 'plain');
@@ -1387,6 +1408,9 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       if (!totalBuy && !totalSell) return fail(s, '사고팔 자원을 정해 주세요.');
       if (totalBuy && totalSell) return fail(s, '시장에서는 한 턴에 사기와 팔기 중 하나만 할 수 있습니다.');
       if ((buys.money ?? 0) || (sells.money ?? 0)) return fail(s, '자금은 시장에서 사고팔 수 없습니다.');
+      // v10.1 — 한 번의 시장 거래(1턴)에는 딱 1가지 자원만 사거나 팔 수 있다
+      const kinds = RES_KEYS.filter((k) => (Math.floor(buys[k] ?? 0) > 0) || (Math.floor(sells[k] ?? 0) > 0));
+      if (kinds.length > 1) return fail(s, '시장 거래는 한 번에 한 가지 자원만 할 수 있습니다.');
 
       let cost = 0;
       for (const k of RES_KEYS) {

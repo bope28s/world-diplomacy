@@ -38,7 +38,10 @@
     "live:v95": "node scripts/v95-live.mjs",
     "states:v100": "tsx scripts/v100-states.ts",
     "verify:v100": "node scripts/v100-verify.mjs",
-    "online:v100": "node scripts/v100-online.mjs"
+    "online:v100": "node scripts/v100-online.mjs",
+    "states:v101": "tsx scripts/v101-states.ts",
+    "verify:v101": "node scripts/v101-verify.mjs",
+    "preview:v101": "node scripts/v101-preview.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
