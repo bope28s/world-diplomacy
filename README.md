@@ -64,12 +64,14 @@
 | `npm run sim:v11` (SEED0=9001) | **2,800판 · 오류 0** · 8/8 밴드 (24.7 / 26.8 / 24.9 / 22.9 / 27.3 / 26.6 / 23.1 / 23.6%) |
 | 건전성(SEED0=1) | 유지비 실패 9.2% · 무역 65.5건/판 · 동맹 8.14 · 배신 1.17 · 원조 2.79 (v10.2 수준 유지) |
 | `npm run verify:v11` (로컬) | **30/30** — 360×700·1920×945 · 단골 항로 2개·상선 2척 · 금빛/은빛 배지 · 배신 빗금 · 바다 색온도 변화 · 막판 브리핑·수 읽기 1줄 · 입찰 0.4초 순차(1→4행)·수주 강조 · 결정적 순간 3줄 · 가로 넘침 0 · 콘솔 오류 0 |
-| 로컬 번들 | `assets/index-DNBkdic1.js` 763.7kB(gzip 기준 빌드 경고 임계 초과는 기존과 동일) · `assets/index-_OdSGBQE.css` 179.9kB · precache 63항목 |
+| `npm run verify:v11` (라이브) | **30/30** — `https://world-diplomacy.vercel.app` · 콘솔 오류 0 · 가로 넘침 0 |
+| `npm run online:v11` (라이브 2기기) | **7/7** — 방 생성 → 2기기 입장 → R4까지 실제 주행 · 두 기기 같은 라운드·같은 나라 카드 · 서버 세이브가 라운드를 따라감 · **v11.0 `flow`·`memory` 필드까지 함께 저장** · 황금 항로 동기화 · 콘솔 오류 0 (10라운드 완주 주행은 `FULL=1`) |
+| 번들 | 로컬 = 라이브 `assets/index-DNBkdic1.js` 764.1kB(gzip 234.8) · `assets/index-_OdSGBQE.css` 179.9kB(gzip 35.4) · precache 63항목 |
 
 ### 재현 · 산출물
 - `npm run sim:v11` · `SEED0=9001 npm run sim:v11` · `npx tsx scripts/v11-probe.ts`(기능 프로브)
 - `npm run build && npm run states:v11 && npm run verify:v11` — 상태: `screens/v11-states/`(`state-living-warm`·`state-living-cold`·`state-endgame`·`state-bid-result`·`state-r10-final`)
-- 스크린샷 `screens/v11/` (모바일 `01-home`·`02-brief`·`03-living-warm`·`04-living-cold`·`05-endgame`·`06-bid-reveal`·`07-bid-winner`·`08-result`·`08b-decisive`, PC `09-living`·`10-endgame`·`11-result`)
+- 스크린샷 `screens/v11/`·`screens/v11-live/` (모바일 `01-home`·`02-brief`·`03-living-warm`·`04-living-cold`·`05-endgame`·`06-bid-reveal`·`07-bid-winner`·`08-result`·`08b-decisive`, PC `09-living`·`10-endgame`·`11-result`)
 - 마이그레이션: 세이브 version **15**(v11.0). 예전 세이브는 기억·집계를 빈 값으로 채워 그대로 이어집니다.
 
 ## v10.4 — 한국 5단계 건물 v2 정식 적용 · 자원 칸 오른쪽 위 빨간 `부족` 배지
