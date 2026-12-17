@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Action, GameState, Player, ResourceKey, Resources } from '../types';
+import type { Action, DipMemoryKind, GameState, Player, ResourceKey, Resources } from '../types';
 import { country } from '../data/countries';
 import { allyOfferLabel, bidButtonLabel, canOfferAlly } from '../lib/labels';
 import {
@@ -1926,6 +1926,7 @@ export function PersonaLine({
   kind,
   phase,
   reason,
+  memory,
   compact,
 }: {
   game: GameState;
@@ -1934,13 +1935,15 @@ export function PersonaLine({
   kind: 'trade' | 'alliance' | 'aid';
   phase: 'offer' | 'incoming' | 'accepted' | 'refused' | 'counter' | 'blocked';
   reason?: string;
+  /** v11.0 — 이번 판정에 실제로 작동한 외교 기억(엔진 event.data.memory) */
+  memory?: DipMemoryKind;
   compact?: boolean;
 }) {
   const text = useMemo(
-    () => personaLine(game, me, targetId, { kind, phase, reason }),
+    () => personaLine(game, me, targetId, { kind, phase, reason, memory }),
     // v10.1 — 같은 라운드·같은 협상 단계에서는 문장을 고정한다(수량 +/- 리렌더에도 대사가 바뀌지 않게)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [game.round, me.id, targetId, kind, phase, reason],
+    [game.round, me.id, targetId, kind, phase, reason, memory],
   );
   if (!text) return null;
   const p = playerOf(game, targetId);

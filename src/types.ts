@@ -44,6 +44,25 @@ export interface PlayerStats {
   bids: number;
 }
 
+/**
+ * v11.0 — 외교 기억의 종류. 실제로 일어난 사건만 기록하고 유효 라운드가 지나면 지운다.
+ *  · tradeCrisis  유지비 위기를 해결해 준 무역 → 3라운드간 수락 기준 완화
+ *  · aidCrisis    위기 상황에서 받은 원조 → 4라운드간 수락 기준 완화 + 우선 검토
+ *  · steadyTrade  지속적인 상호 이익 거래 → 3라운드간 교역 대상 우선순위 상승
+ *  · betrayal     동맹 배신 → 5라운드간 수락 기준 강화
+ */
+export type DipMemoryKind = 'tradeCrisis' | 'aidCrisis' | 'steadyTrade' | 'betrayal';
+
+export interface DiploMemory {
+  kind: DipMemoryKind;
+  /** 기억의 대상 나라 */
+  otherId: string;
+  /** 기록한 라운드 */
+  round: number;
+  /** 이 라운드까지 유효(포함) */
+  until: number;
+}
+
 /** 별 획득 내역 — 발전·교역·계약·유지비·목표·경제 + v5.3 동맹·배신 */
 export interface StarBreak {
   dev: number;
@@ -143,6 +162,8 @@ export interface Player {
   /** 같은 조건 재제안 금지용 */
   rejectedOffers: { key: string; round: number }[];
   foodShort?: boolean;
+  /** v11.0 — 외교 기억(사건별 유효 라운드). 협상 수락 기준·교역 우선순위에만 쓰인다 */
+  memory?: DiploMemory[];
 }
 
 export interface Relation {
@@ -215,6 +236,8 @@ export interface GameEvent {
     fresh?: boolean;
     /** v10.0 황금 항로 무역 — 양국 💰+1 */
     golden?: boolean;
+    /** v11.0 — 이 판정에 실제로 작동한 외교 기억(대사 근거). 없으면 대사에서 언급하지 않는다 */
+    memory?: DipMemoryKind;
   };
 }
 
@@ -248,6 +271,28 @@ export interface NewsItem {
   trade?: { aId: string; bId: string; terms: string };
   /** 화면 연출용 — 무역 성사·원조 완료·타국 동맹 체결 배너 */
   flash?: { kind: 'trade' | 'aid' | 'alliance'; aId: string; bId: string };
+}
+
+/**
+ * v11.0 — 정세 연동 집계. R2·R5·R8 이벤트 추첨 창(직전 이벤트 이후)의 실제 행동을 센다.
+ * 특화 자원별 칸은 '그 특화국이 한 행동'을 센다(예: 기술국 발전 → tech.dev).
+ */
+export interface FlowSpec {
+  dev: number;
+  trade: number;
+  aid: number;
+  alliance: number;
+}
+
+export interface FlowStats {
+  /** 실질 교역 성사 횟수 */
+  trades: number;
+  /** 유지비 미달 횟수 */
+  upkeepFails: number;
+  /** 배신 횟수 */
+  betrayals: number;
+  /** 특화 자원별 행동 집계 — energy(SA·ZA) · tech(KR·DE) · food(BR·AU) · money(US·CN) */
+  spec: Record<ResourceKey, FlowSpec>;
 }
 
 export interface WorldEvent {
@@ -455,4 +500,13 @@ export interface GameState {
     resource: ResourceKey;
     amount: number;
   } | null;
+  /** v11.0 — 정세 연동 누적 집계(게임 전체) */
+  flow?: FlowStats;
+  /** v11.0 — 마지막 이벤트 추첨 시점의 집계 스냅샷(추첨 창의 시작점) */
+  flowBase?: FlowStats;
+  /**
+   * v11.0 — 최근 AI 판정에서 실제로 작동한 외교 기억.
+   * 협상 대사는 이 값이 같은 상대·같은 라운드일 때만 기억을 말한다(일어나지 않은 일 금지).
+   */
+  memoryUse?: { aiId: string; otherId: string; kind: DipMemoryKind; round: number; serial: number } | null;
 }

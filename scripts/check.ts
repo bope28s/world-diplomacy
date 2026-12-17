@@ -81,6 +81,21 @@ import { parseSetup } from '../src/lib/settings';
 import { formatMatchDate, matchId, matchRecord, mergeMatch, parseMatches } from '../src/lib/matchLog';
 import { firstFreeCountry, inviteUrl, joinIssue, joinIssueMessage, parseJoinCode, reassignCountries } from '../src/lib/invite';
 import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
+import {
+  MEMORY_ROUNDS,
+  MEMORY_THRESHOLD_CAP,
+  eventWeights,
+  finalizeTrade,
+  flowTrend,
+  flowWindow,
+  memoryEffect,
+  memoriesAbout,
+  remember,
+} from '../src/engine/game';
+import { LOOKAHEAD_TOP, LOOKAHEAD_W, estTradeAccept, lookaheadStats } from '../src/engine/ai';
+import { intentHint } from '../src/lib/intent';
+import { endgameBrief } from '../src/lib/endgame';
+import { decisiveMoments } from '../src/lib/resultStory';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
 
 let pass = 0;
@@ -141,7 +156,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 14, '버전 14 (v10)');
+  eq(g.version, 15, '버전 15 (v11)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -693,7 +708,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 14, '세이브 버전 14');
+  eq(g.version, 15, '세이브 버전 15');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -2209,7 +2224,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 14, '세이브 버전 14');
+  eq(SAVE_VERSION, 15, '세이브 버전 15');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2217,7 +2232,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 14, '마이그레이션 후 버전 14');
+  eq(m?.version, 15, '마이그레이션 후 버전 15');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');
@@ -3100,12 +3115,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 {
   const g = base(930);
   const lines = worldBrief(g);
-  ok(lines.length >= 2 && lines.length <= 3, 'v9.1 브리핑 2~3줄', `${lines.length}줄`);
-  ok(lines[0].includes(country(g.players[0].country).short), 'v9.1 브리핑 — 참가국 이름');
-  const specs = g.players.map((p) => RESOURCE_LABEL[country(p.country).specialty].name);
-  ok(lines.some((l) => specs.some((sp) => l.includes(sp))), 'v9.1 브리핑 — 특화 자원 구도');
-  ok(lines.some((l) => l.includes('R3')), 'v9.1 브리핑 — 첫 계약 라운드(R3)');
-  ok(lines.every((l) => !/승률|우승할 것/.test(l)), 'v9.1 브리핑 — 승률 예측은 넣지 않는다');
+  // v11.0 — 중복 2줄(R1 · 4개국 / 특화 ...)을 지우고 쉬운 2줄만 남긴다
+  eq(lines.length, 2, 'v11.0 브리핑 — 2줄');
+  ok(lines[0].includes('⭐+2') && lines[0].includes('⭐+1'), 'v11.0 브리핑 — 첫 교역·첫 동맹 별', lines[0]);
+  ok(lines[1].includes('3·6·9') && lines[1].includes('계약'), 'v11.0 브리핑 — 특별 계약 일정', lines[1]);
+  ok(lines.every((l) => !/R1 ·|특화 /.test(l)), 'v11.0 브리핑 — 중복 2줄 삭제');
+  ok(lines.every((l) => !/승률|우승할 것/.test(l)), 'v11.0 브리핑 — 승률 예측은 넣지 않는다');
 }
 
 /* 5) 3개 챕터 */
@@ -3136,7 +3151,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete v12.history;
   const m = migrateSave(v12);
   ok(!!m, 'v9.1 v12 세이브 이어하기');
-  eq(m?.version, 14, 'v10 v14로 올린다');
+  eq(m?.version, 15, 'v11 v15로 올린다');
   ok(Array.isArray(m?.starHistory) && Array.isArray(m?.history), 'v9.1 새 필드 기본값(빈 배열)');
   eq(m?.players[0].res.food, g.players[0].res.food, 'v9.1 이어하기 — 자원 보존');
   const withHist = base(941);
@@ -3253,8 +3268,8 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     brief.teams.every((t) => !!t.short && !!t.specialty && !!t.specialtyLabel && !!t.label),
     'v9.3 브리핑 — 국기·특화·성향 라벨',
   );
-  ok(brief.lines.length >= 2 && brief.lines.length <= 3, 'v9.3 브리핑 — 2~3줄', `${brief.lines.length}줄`);
-  ok(brief.lines[0].includes('R1') && brief.lines.join(' ').includes('특화'), 'v9.3 브리핑 — 라운드·특화 구도');
+  eq(brief.lines.length, 2, 'v11.0 브리핑 모델 — 2줄');
+  ok(brief.lines.join(' ').includes('⭐+2') && brief.lines.join(' ').includes('3·6·9'), 'v11.0 브리핑 모델 — 쉬운 규칙 2줄');
   ok(!/승률|우세|유리할 것/.test(brief.lines.join(' ')), 'v9.3 브리핑 — 추측(승률 예측) 없음');
   eq(worldBrief(g1), brief.lines, 'v9.3 브리핑 — 기존 worldBrief와 같은 문장');
 
@@ -3497,7 +3512,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v10\.2 ·/.test(home), 'v10 타이틀 — 버전 표기');
+  ok(/v11\.0 ·/.test(home), 'v11 타이틀 — 버전 표기');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -4053,7 +4068,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
   /* (b) AI 대사 고정 — PersonaLine 메모이제이션 */
   ok(/useMemo\(\s*\(\) => personaLine\(game, me, targetId/.test(sheets), 'v10.1 대사 — PersonaLine 메모이제이션');
-  ok(/\[game\.round, me\.id, targetId, kind, phase, reason\]/.test(sheets), 'v10.1 대사 — 라운드·대상·단계로 고정');
+  ok(/\[game\.round, me\.id, targetId, kind, phase, reason, memory\]/.test(sheets), 'v11.0 대사 — 라운드·대상·단계·기억으로 고정');
   ok(/skipPersonaIds/.test(gs) && /e\.seq > prevSeq/.test(gs), 'v10.1 무역 성사 — 제안 직후 중복 대사 플래시 생략');
 
   /* (c) 건물 클릭 → 나라 선택 팝업 */
@@ -4688,6 +4703,365 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
   /* (d) 부족해도 플레이를 막지 않는다 — 기존 규칙(⭐−1 한 번) 그대로 */
   ok(upkeepForRound(7).food === 3 && upkeepForRound(1).money === 0, 'v10.4 배지 — 유지비 표 수치는 그대로');
+}
+
+
+/* ═══════════════════════════════════════════════════════════
+   v11.0 THE LIVING WORLD — 외교 기억 · 두 수 앞 판단 · 정세 연동 · 연출
+   ═══════════════════════════════════════════════════════════ */
+
+/* (a) 외교 기억 — 종류별 유효 라운드와 상한 */
+{
+  const g = base(11001);
+  const ai = playerOf(g, 'ai-1');
+  const me = playerOf(g, 'me');
+  ai.memory = [];
+  remember(ai, 'tradeCrisis', me.id, 3);
+  remember(ai, 'aidCrisis', me.id, 3);
+  remember(ai, 'betrayal', me.id, 3);
+  const list = memoriesAbout(g, ai, me.id);
+  eq(list.length, 3, 'v11.0 기억 — 상대별 3건 기록');
+  eq(
+    list.map((m) => `${m.kind}:${m.until}`).sort().join(','),
+    `aidCrisis:${3 + MEMORY_ROUNDS.aidCrisis},betrayal:${3 + MEMORY_ROUNDS.betrayal},tradeCrisis:${3 + MEMORY_ROUNDS.tradeCrisis}`,
+    'v11.0 기억 — 유효 라운드(무역 3R · 원조 4R · 배신 5R)',
+  );
+  const eff = memoryEffect(g, ai, me.id);
+  ok(eff.threshold >= -MEMORY_THRESHOLD_CAP && eff.threshold <= MEMORY_THRESHOLD_CAP, 'v11.0 기억 — 합산 상한 ±0.15', String(eff.threshold));
+  ok(eff.strongest === 'betrayal' || eff.strongest === 'aidCrisis', 'v11.0 기억 — 가장 큰 보정을 대사 근거로', String(eff.strongest));
+
+  // 라운드가 지나면 자동 소멸 — R3 기록: 무역은 R6까지, 원조는 R7까지, 배신은 R8까지
+  g.round = 7;
+  ok(memoriesAbout(g, ai, me.id).length === 2, 'v11.0 기억 — 무역 기억은 3R 뒤 만료(R7에 2건만 남음)');
+  g.round = 9;
+  eq(memoriesAbout(g, ai, me.id).length, 0, 'v11.0 기억 — 배신 기억도 5R 뒤 만료');
+  eq(memoryEffect(g, ai, me.id).threshold, 0, 'v11.0 기억 — 만료 뒤 보정 0');
+}
+
+/* (b) 유지비 위기를 해결해 준 무역 → 받은 쪽이 3라운드 기억 */
+{
+  const g = base(11002);
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  g.round = 1;
+  me.res = { money: 20, food: 0, energy: 0, tech: 0 };
+  ai.res = { money: 20, food: 10, energy: 10, tech: 10 };
+  me.memory = [];
+  ok(upkeepGap(g, me).short.includes('food'), 'v11.0 무역 기억 — 교환 전 식량 유지비 부족');
+  finalizeTrade(g, ai, me, { food: 3 }, { money: 3 }, ai.id);
+  ok(!upkeepGap(g, me).any, 'v11.0 무역 기억 — 교역으로 유지비 충족');
+  ok(memoriesAbout(g, me, ai.id).some((m) => m.kind === 'tradeCrisis'), 'v11.0 무역 기억 — 위기를 넘긴 상대를 기억');
+  ok(!memoriesAbout(g, ai, me.id).some((m) => m.kind === 'tradeCrisis'), 'v11.0 무역 기억 — 위기가 없던 쪽은 기록하지 않는다');
+}
+
+/* (c) 위기에서 받은 원조 → 4라운드 기억 */
+{
+  const g = base(11003);
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  g.round = 1;
+  linkAlly(g, 'me', ai.id, 1);
+  me.res = { money: 20, food: 10, energy: 2, tech: 2 };
+  ai.res = { money: 5, food: 0, energy: 2, tech: 2 };
+  ai.memory = [];
+  ai.style = 'diplomacy';
+  active(g, 'me');
+  const r = run(g, { type: 'aidOffer', target: ai.id, give: { food: 4 } });
+  ok(r.ok, 'v11.0 원조 기억 — 원조 제안 성립', r.message);
+  const got = playerOf(r.state, ai.id);
+  ok(memoriesAbout(r.state, got, me.id).some((m) => m.kind === 'aidCrisis'), 'v11.0 원조 기억 — 위기에서 받은 원조를 4R 기억');
+  eq(memoriesAbout(r.state, got, me.id).find((m) => m.kind === 'aidCrisis')?.until, 1 + MEMORY_ROUNDS.aidCrisis, 'v11.0 원조 기억 — 4라운드 유효');
+}
+
+/* (d) 동맹 배신 → 5라운드 기억 + 단골 항로 초기화 */
+{
+  const g = base(11004);
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  g.round = 5;
+  linkAlly(g, 'me', ai.id, 3);
+  me.tradeCounts = { [ai.id]: 5 };
+  ai.tradeCounts = { [me.id]: 5 };
+  ai.memory = [];
+  active(g, 'me');
+  const r = run(g, { type: 'betray', target: ai.id });
+  ok(r.ok, 'v11.0 배신 — 실행', r.message);
+  const victim = playerOf(r.state, ai.id);
+  ok(memoriesAbout(r.state, victim, me.id).some((m) => m.kind === 'betrayal'), 'v11.0 배신 기억 — 피해국이 배신국을 5R 기억');
+  ok(memoryEffect(r.state, victim, me.id).threshold > 0, 'v11.0 배신 기억 — 수락 기준 강화(+)');
+  eq(victim.tradeCounts?.[me.id] ?? 0, 0, 'v11.0 배신 — 단골 항로 초기화(누적 교역 0)');
+  eq(playerOf(r.state, me.id).tradeCounts?.[ai.id] ?? 0, 0, 'v11.0 배신 — 배신국 쪽 누적도 초기화');
+}
+
+/* (e) 지속적 상호 이익 거래 → 교역 대상 우선순위 */
+{
+  const g = base(11005);
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  ai.memory = [];
+  ai.tradeCounts = { [me.id]: 2 };
+  me.tradeCounts = { [ai.id]: 2 };
+  me.res = { money: 30, food: 30, energy: 30, tech: 30 };
+  ai.res = { money: 30, food: 30, energy: 30, tech: 30 };
+  finalizeTrade(g, me, ai, { food: 2 }, { energy: 2 }, me.id);
+  const eff = memoryEffect(g, ai, me.id);
+  ok(eff.kinds.includes('steadyTrade'), 'v11.0 지속 교역 — 3회째에 기억 기록');
+  ok(eff.priority > 0 && eff.threshold === 0, 'v11.0 지속 교역 — 수락 기준이 아니라 우선순위만(+)');
+}
+
+/* (f) 기억 보정이 실제 판정을 바꾼다 — 같은 조건에서 수락/거절이 갈린다 */
+{
+  let flipped = false;
+  let sample = '';
+  for (let n = 1; n <= 8 && !flipped; n += 1) {
+    for (let m = 1; m <= 8 && !flipped; m += 1) {
+      const mk = () => {
+        const g = base(11006);
+        const ai = playerOf(g, 'ai-1');
+        const me = playerOf(g, 'me');
+        ai.style = 'rival';
+        ai.memory = [];
+        ai.res = { money: 20, food: 20, energy: 10, tech: 10 };
+        me.res = { money: 20, food: 20, energy: 10, tech: 10 };
+        g.round = 2;
+        return { g, ai, me };
+      };
+      const a = mk();
+      const before = aiTradeVerdict(a.g, a.ai, a.me, { food: n }, { money: m });
+      const b = mk();
+      remember(b.ai, 'tradeCrisis', b.me.id, b.g.round);
+      const after = aiTradeVerdict(b.g, b.ai, b.me, { food: n }, { money: m });
+      if (before.verdict !== 'accept' && after.verdict === 'accept') {
+        flipped = true;
+        sample = `🌾${n} ↔ 💰${m}: ${before.verdict} → ${after.verdict}`;
+      }
+    }
+  }
+  ok(flipped, 'v11.0 기억 — 실제 판정에서 수락 기준을 완화한다', sample);
+  ok(flipped && /→ accept/.test(sample), 'v11.0 기억 — 거절/역제안이 수락으로 바뀌는 사례 존재', sample);
+
+  // 일반 거절은 기억을 남기지 않는다
+  const g = base(11007);
+  const ai = playerOf(g, 'ai-1');
+  ai.memory = [];
+  active(g, 'me');
+  const me = playerOf(g, 'me');
+  me.res = { money: 20, food: 20, energy: 10, tech: 10 };
+  run(g, { type: 'tradeOffer', target: ai.id, give: { food: 1 }, want: { money: 4 } });
+  eq((ai.memory ?? []).length, 0, 'v11.0 기억 — 일반 거절은 불이익·기억 없음');
+}
+
+/* (g) 기억 대사 — 실제로 작동했을 때만 기억을 말한다 */
+{
+  const g = base(11008);
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  const withMem = personaLine(g, me, ai.id, { kind: 'trade', phase: 'accepted', memory: 'tradeCrisis' });
+  ok(/유지비 위기/.test(withMem), 'v11.0 대사 — 작동한 기억을 말한다', withMem);
+  const noMem = personaLine(g, me, ai.id, { kind: 'trade', phase: 'accepted' });
+  ok(!/유지비 위기|원조는 잊지|꾸준히 서로 남는|배신은 아직/.test(noMem), 'v11.0 대사 — 기억이 없으면 기억을 말하지 않는다', noMem);
+  ok(!/일어나지/.test(noMem), 'v11.0 대사 — 메타 문구 없음');
+}
+
+/* (h) 정세 연동 — 기본 10 + 흐름 신호(최대 20), 자연 변수는 그대로 */
+{
+  const g = base(11009);
+  // base()는 실제 AI 턴을 돌리므로 집계가 쌓여 있다 — '흐름 없음' 상태로 만든다
+  g.flow = undefined;
+  g.flowBase = undefined;
+  const w0 = eventWeights(g);
+  ok(Object.keys(w0).length === EVENT_POOL.length, 'v11.0 정세 — 10종 모두 가중치');
+  ok(Object.values(w0).every((v) => v === 10), 'v11.0 정세 — 흐름이 없으면 모두 기본 10');
+
+  // 교역이 활발한 판 — 호황 가중치만 올라간다
+  const h = base(11010);
+  h.flow = {
+    trades: 24,
+    upkeepFails: 0,
+    betrayals: 0,
+    spec: {
+      money: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      food: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      energy: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      tech: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+    },
+  };
+  h.flowBase = structuredClone(h.flow);
+  h.flowBase.trades = 0;
+  const w1 = eventWeights(h);
+  ok(w1.boom > 10 && w1.boom <= 20, 'v11.0 정세 — 교역 활발 → 세계 호황 가중 상향', String(w1.boom));
+  eq(w1.harvest, 10, 'v11.0 정세 — 대풍년은 기본 확률 유지');
+  eq(w1.climate, 10, 'v11.0 정세 — 기후 재해는 기본 확률 유지');
+
+  // 배신·갈등 → 보호무역
+  const b = base(11011);
+  b.flow = structuredClone(h.flow);
+  b.flow.trades = 0;
+  b.flow.betrayals = 2;
+  b.flowBase = structuredClone(b.flow);
+  b.flowBase.betrayals = 0;
+  const w2 = eventWeights(b);
+  ok(w2.protection > 10 && w2.protection <= 20, 'v11.0 정세 — 배신·갈등 → 보호무역 가중 상향', String(w2.protection));
+
+  // 기술국(KR·DE) 발전·교역 → 기술 혁명 (KR·DE가 판에 있을 때만)
+  const t = base(11012);
+  ok(t.players.some((p) => country(p.country).specialty === 'tech'), 'v11.0 정세 — 기술국 참가 확인');
+  t.flow = structuredClone(h.flow);
+  t.flow.trades = 0;
+  t.flow.spec.tech = { dev: 3, trade: 4, aid: 0, alliance: 1 };
+  t.flowBase = structuredClone(t.flow);
+  t.flowBase.spec.tech = { dev: 0, trade: 0, aid: 0, alliance: 0 };
+  const w3 = eventWeights(t);
+  ok(w3['tech-rev'] > 10 && w3['tech-rev'] <= 20, 'v11.0 정세 — 기술국 흐름 → 기술 혁명 가중 상향', String(w3['tech-rev']));
+
+  // 같은 상태면 같은 추첨(온라인·시뮬레이션 재현)
+  const e1 = startRound(clone(h), 2).event?.id;
+  const e2 = startRound(clone(h), 2).event?.id;
+  eq(e1, e2, 'v11.0 정세 — 같은 상태·시드는 같은 이벤트(결정적)');
+
+  // R1·R4·R7 기류 1줄
+  const tr = base(11013);
+  ok(flowTrend(tr) === null || typeof flowTrend(tr)?.text === 'string', 'v11.0 기류 — 문구 형식');
+  const tr2 = base(11014);
+  tr2.flow = structuredClone(h.flow);
+  tr2.flowBase = structuredClone(h.flow);
+  tr2.flowBase.trades = 0;
+  tr2.round = 4;
+  const trend = flowTrend(tr2);
+  ok(!!trend && /기류가 강해졌습니다/.test(trend.text), 'v11.0 기류 — 가장 강한 흐름 1줄', trend?.text);
+  ok(!!trend && !/확정|반드시|예정/.test(trend.text), 'v11.0 기류 — 확정 스포일러 아님');
+  const r1 = startRound(clone(tr2), 4);
+  ok(r1.news.some((n) => /기류가 강해졌습니다/.test(n.text)), 'v11.0 기류 — R4 속보에 1줄 반영');
+}
+
+/* (i) 두 수 앞 판단 — 상위 4개 · 후속 60% · 실제로 선택을 바꾼다 */
+{
+  eq(LOOKAHEAD_TOP, 4, 'v11.0 두 수 앞 — 상위 4개 후보');
+  eq(LOOKAHEAD_W, 0.6, 'v11.0 두 수 앞 — 후속 행동 가치 60%');
+  const g = base(11015);
+  const before = { ...lookaheadStats };
+  for (let i = 0; i < 40; i += 1) {
+    const cur = playerOf(g, g.activeId);
+    if (!cur.isAI) break;
+    chooseAIAction(g, cur.id);
+  }
+  ok(lookaheadStats.decisions > (before.decisions ?? 0), 'v11.0 두 수 앞 — 판단마다 후보를 평가');
+
+  // 수락률 어림 — 조건이 좋을수록 높다
+  const gg = base(11016);
+  const ai = playerOf(gg, 'ai-1');
+  const me = playerOf(gg, 'me');
+  ai.style = 'rival';
+  const low = estTradeAccept(gg, me, ai, { food: 1 }, { money: 6 });
+  const high = estTradeAccept(gg, me, ai, { food: 6 }, { money: 1 });
+  ok(high > low, 'v11.0 수락률 — 조건이 좋을수록 높다', `${low.toFixed(2)} < ${high.toFixed(2)}`);
+  ok(low >= 0 && high <= 0.95, 'v11.0 수락률 — 0~0.95 범위');
+}
+
+/* (j) AI 수 읽기 힌트 — 큰 행동을 준비하는 AI 1줄 */
+{
+  const g = base(11017);
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  g.round = 2;
+  for (const p of g.players) {
+    if (p.isAI) p.res = { money: 30, food: 30, energy: 30, tech: 30 };
+  }
+  ok(intentHint(g, me) === null, 'v11.0 수 읽기 — 준비 중인 AI가 없으면 힌트 없음');
+  g.contract.resolved = true;
+  ai.dev = 1;
+  const cost = devCost(g, ai);
+  ai.res = { money: Math.max(0, cost.money - 1), food: 10, energy: cost.energy + 2, tech: cost.tech + 2 };
+  for (const p of g.players) if (p.isAI && p.id !== ai.id) p.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  const hint = intentHint(g, me);
+  ok(!!hint && hint.kind === 'dev', 'v11.0 수 읽기 — 발전 준비 AI를 잡아낸다', JSON.stringify(hint));
+  ok(!!hint && /만 더 모으면 Lv\.\d 발전/.test(hint.text), 'v11.0 수 읽기 — 1줄 문구(부족 자원·목표 레벨)', hint?.text);
+}
+
+/* (k) 막판 브리핑 — R9~10에만 1줄 */
+{
+  const g = base(11018);
+  const me = playerOf(g, 'me');
+  g.round = 8;
+  ok(endgameBrief(g, me) === null, 'v11.0 막판 — R8까지는 표시하지 않는다');
+  g.round = 9;
+  const b = endgameBrief(g, me);
+  ok(!!b && /1위/.test(b.text), 'v11.0 막판 — 1위와의 별 격차 1줄', b?.text);
+  ok(!!b && /별 차|선두/.test(b.text), 'v11.0 막판 — 격차 또는 선두 표시');
+  g.round = 10;
+  ok(endgameBrief(g, me) !== null, 'v11.0 막판 — R10에도 표시');
+}
+
+/* (l) 결정적 순간 — 실제 기록만, 2~3줄 */
+{
+  let g: GameState = createGame({ simulation: true, countries: ['KR', 'DE', 'ZA', 'AU'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed: 11019 });
+  let guard = 0;
+  while (g.phase !== 'finished' && guard < 700) {
+    guard += 1;
+    const act = chooseAIAction(g, g.activeId) ?? ({ type: 'pass' as const });
+    const r = applyAction(g, act, g.activeId, false);
+    if (!r.ok) {
+      const fb = applyAction(g, { type: 'pass' }, g.activeId, false);
+      if (!fb.ok) break;
+      g = fb.state;
+      continue;
+    }
+    g = r.state;
+  }
+  ok(g.phase === 'finished', 'v11.0 결정적 순간 — 표본 판 완주');
+  const rows = resultStandings(g);
+  const dm = decisiveMoments(g, rows);
+  ok(dm.length >= 2 && dm.length <= 3, 'v11.0 결정적 순간 — 2~3줄', `${dm.length}줄`);
+  eq(dm[dm.length - 1]?.round, g.maxRounds, 'v11.0 결정적 순간 — 마지막 줄은 최종 라운드');
+  ok(dm.every((b) => b.text && !/라이벌|특보|승률/.test(b.text)), 'v11.0 결정적 순간 — 창작·제외 항목 없음');
+  const rounds = dm.map((b) => b.round);
+  ok(rounds.every((r, i) => i === 0 || r >= rounds[i - 1]), 'v11.0 결정적 순간 — 시간순');
+}
+
+/* (m) 화면·연출 배선 */
+{
+  const map = readFileSync('src/components/WorldMap.tsx', 'utf8');
+  ok(/standingPairs/.test(map) && /route-standing/.test(map), 'v11.0 지도 — 단골 교역 항로');
+  ok(/animateMotion dur="7s" repeatCount="indefinite"/.test(map), 'v11.0 지도 — 상선 왕복 애니메이션');
+  ok(/territory-hatch/.test(map) && /wd-hatch/.test(map), 'v11.0 지도 — 배신 영토 빗금');
+  ok(/is-gold/.test(map) && /allyRounds/.test(map), 'v11.0 지도 — 동맹 배지 은빛→금빛');
+  ok(/mn-allyspec/.test(map), 'v11.0 지도 — 내 핀 옆 동맹 특화 자원 표식');
+  ok(/sea-stop-0/.test(map) && /--sea0/.test(map), 'v11.0 지도 — 정세별 바다 색온도');
+  ok(/STANDING_TRADE_MIN = 3/.test(map), 'v11.0 지도 — 단골 항로 기준 누적 3회');
+
+  const gs = readFileSync('src/components/GameScreen.tsx', 'utf8');
+  ok(/endgameBrief\(game, me\)/.test(gs) && /v11-endgame/.test(gs), 'v11.0 화면 — 막판 브리핑 1줄');
+  ok(/intentHint\(game, me\)/.test(gs) && /v11-intent/.test(gs), 'v11.0 화면 — AI 수 읽기 힌트 1줄');
+  ok(/shown === 0 \? 200 : 400/.test(gs), 'v11.0 입찰 — 0.4초 간격 순차 공개');
+  ok(/is-lead is-winner/.test(gs), 'v11.0 입찰 — 수주 행 강조');
+  ok(/sfx\.crisis\(\)/.test(gs), 'v11.0 사운드 — 세계 위기 경고음 배선');
+  ok(/memory=\{activeEvent\.data\?\.memory\}/.test(gs), 'v11.0 대사 — 거절 팝업에 기억 근거 전달');
+
+  const snd = readFileSync('src/audio/sound.ts', 'utf8');
+  ok(/crisis\(\)/.test(snd), 'v11.0 사운드 — crisis 효과음');
+  ok(/chime\(hz\('A5'\), 0\.4, 0\.022, 0\.2\)/.test(snd), 'v11.0 사운드 — 원조 3음 보강');
+
+  const res = readFileSync('src/components/ResultScreen.tsx', 'utf8');
+  ok(/decisiveMoments\(game, rows\)/.test(res) && /결정적 순간/.test(res), 'v11.0 결과 — 결정적 순간 타임라인');
+
+  const css = readFileSync('src/index.css', 'utf8');
+  for (const sel of ['.route-standing', '.territory-hatch', '.line-pill.is-alliance.is-gold', '.mn-allyspec', '.v11-endgame', '.v11-intent', '.decisive .dc-row']) {
+    ok(css.includes(sel), `v11.0 CSS — ${sel}`);
+  }
+}
+
+/* (n) 문구 정리 — 8개국 부정적 표현 제거 · 버전 표기 */
+{
+  const bad = ['허기', '목숨줄', '식량은 늘 부족'];
+  for (const c of DEFAULT_POOL) {
+    const def = country(c);
+    ok(!bad.some((w) => def.tagline.includes(w) || def.abilityDetail.includes(w)), `v11.0 문구 — ${def.short} 부정 표현 없음`);
+  }
+  eq(country('KR').tagline, '세계 최고 기술력으로 앞서가는 나라', 'v11.0 문구 — 한국 tagline');
+  ok(country('SA').abilityDetail.includes('풍부한 에너지 생산으로'), 'v11.0 문구 — 사우디 능력 설명');
+  ok(country('BR').abilityDetail.includes('세계 교역의 중심이 됩니다'), 'v11.0 문구 — 브라질 능력 설명');
+  const home = readFileSync('src/components/Home.tsx', 'utf8');
+  ok(/v11\.0 ·/.test(home), 'v11.0 홈 — 버전 표기');
 }
 
 /* 결과 */

@@ -20,6 +20,8 @@
     "live:v65": "node scripts/live-v65.mjs",
     "sim:v71": "tsx scripts/sim-v71.ts",
     "sim:v80": "tsx scripts/sim-v80.ts",
+    "sim:v11": "tsx scripts/sim-v11.ts",
+    "probe:v11": "tsx scripts/v11-probe.ts",
     "states:v80": "tsx scripts/v80-states.ts",
     "verify:v80": "node scripts/v80-verify.mjs",
     "online:v80": "node scripts/v80-online.mjs",
@@ -45,7 +47,9 @@
     "states:v102": "tsx scripts/v102-states.ts",
     "verify:v102": "node scripts/v102-verify.mjs",
     "states:v103": "tsx scripts/v103-states.ts",
+    "states:v11": "tsx scripts/v11-states.ts",
     "verify:v103": "node scripts/v103-verify.mjs",
+    "verify:v11": "node scripts/v11-verify.mjs",
     "preview:v103": "node scripts/v103-preview.mjs"
   },
   "dependencies": {

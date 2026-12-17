@@ -208,3 +208,88 @@ export function storyHeadline(game: GameState, rows: Standing[]): string {
   const w = winner ? `${country(winner.country).short} ⭐${winner.stars}` : '';
   return `${s.title.title} · 우승 ${w}`;
 }
+
+/* ───────────── v11.0 결정적 순간 타임라인 ───────────── */
+
+export interface DecisiveBeat {
+  round: number;
+  icon: string;
+  text: string;
+}
+
+/** 라운드별 1위 — starHistory만으로 (동률이면 먼저 정렬된 나라) */
+function leadersByRound(game: GameState): { round: number; id: string; stars: number }[] {
+  const series = starSeries(game);
+  return series.map((p) => {
+    let best: { id: string; stars: number } | null = null;
+    for (const pl of game.players) {
+      const s = p.stars[pl.id] ?? 0;
+      if (!best || s > best.stars) best = { id: pl.id, stars: s };
+    }
+    return { round: p.round, id: best?.id ?? '', stars: best?.stars ?? 0 };
+  });
+}
+
+/**
+ * 결과 화면 '결정적 순간' 2~3줄.
+ * **실제 기록만** 근거로 쓴다: 라운드별 별(starHistory)·핵심 사건(history: 계약·배신·선두)·최종 별.
+ * 일어나지 않은 인과(“동맹 덕분에 이겼다”)는 만들지 않고, 순서와 숫자만 말한다.
+ * 세계 특보 헤드라인·'최대 라이벌' 평은 사용자가 제외했으므로 쓰지 않는다.
+ */
+export function decisiveMoments(game: GameState, rows: Standing[]): DecisiveBeat[] {
+  const winnerId = game.winnerIds[0] ?? rows[0]?.id ?? game.myId;
+  const winner = game.players.find((p) => p.id === winnerId);
+  if (!winner) return [];
+  const wShort = country(winner.country).short;
+  const beats: DecisiveBeat[] = [];
+
+  // ① 선두 등극 — 우승자가 마지막으로 1위가 된 라운드 (또는 R1부터 선두 유지)
+  const leaders = leadersByRound(game).filter((l) => l.round < game.maxRounds);
+  if (leaders.length) {
+    let lastTake: { round: number; stars: number } | null = null;
+    let prev = '';
+    for (const l of leaders) {
+      if (l.id === winnerId && prev !== winnerId) lastTake = { round: l.round, stars: l.stars };
+      prev = l.id;
+    }
+    const first = leaders[0];
+    if (lastTake) {
+      beats.push({ round: lastTake.round, icon: '👑', text: `${wShort}, 선두 등극 ⭐${lastTake.stars}` });
+    } else if (first.id === winnerId) {
+      const last = leaders[leaders.length - 1];
+      beats.push({ round: first.round, icon: '👑', text: `1라운드부터 R${last.round}까지 ${wShort} 선두 유지 (최대 ⭐${last.stars})` });
+    }
+  }
+
+  // ② 우승자의 특별 계약 수주 — 실제 기록에 있는 것만(가장 늦은 것 하나)
+  const contractBeats = (game.history ?? []).filter((b) => b.key.startsWith('contract') && b.text.includes(wShort));
+  const contract = contractBeats[contractBeats.length - 1];
+  if (contract) beats.push({ round: contract.round, icon: '🏆', text: contract.text });
+
+  // ③ 배신 — 마지막 3라운드의 배신을 우선(판을 흔든 순간), 없으면 가장 이른 배신
+  const betrayBeats = (game.history ?? []).filter((b) => b.key.startsWith('betray'));
+  if (betrayBeats.length) {
+    const late = betrayBeats.filter((b) => b.round >= game.maxRounds - 2);
+    const pick = (late.length ? late : betrayBeats)[0];
+    beats.push({ round: pick.round, icon: '🗡️', text: pick.text });
+  }
+
+  // ④ 마지막 라운드 — 최종 별 확정 (항상 포함)
+  const topStars = Math.max(...game.players.map((p) => p.stars));
+  const tie = game.winnerIds.length > 1;
+  beats.push({
+    round: game.maxRounds,
+    icon: '🏆',
+    text: `${game.maxRounds}라운드 최종 — ${wShort} ⭐${topStars}${tie ? ' (공동 우승)' : ' 우승'}`,
+  });
+
+  // 시간순으로 정렬하고 중복 라운드는 하나만 남겨 2~3줄로 줄인다(마지막 줄은 반드시 유지)
+  const unique: DecisiveBeat[] = [];
+  for (const b of beats.sort((a, b) => a.round - b.round)) {
+    if (unique.some((x) => x.round === b.round && x.text === b.text)) continue;
+    unique.push(b);
+  }
+  const final = unique[unique.length - 1];
+  const rest = unique.slice(0, -1).slice(0, 2);
+  return [...rest, final];
+}

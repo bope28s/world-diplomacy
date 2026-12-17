@@ -1,4 +1,4 @@
-import type { CountryId, GameState, Player, ResourceKey } from '../types';
+import type { CountryId, DipMemoryKind, GameState, Player, ResourceKey } from '../types';
 import { country } from './countries';
 import { RESOURCE_LABEL, RULES } from './rules';
 import { isAllied, playerOf, relationOf, starRank, tradeDemand } from '../engine/game';
@@ -184,7 +184,20 @@ export interface PersonaCtx {
   phase: PersonaPhase;
   /** 엔진이 돌려준 거절·차단 사유 — 있으면 그대로 인용한다 */
   reason?: string;
+  /**
+   * v11.0 — 이번 판정에서 **실제로 작동한** 외교 기억만 넘어온다(engine의 `data.memory`).
+   * 값이 없으면 기억을 말하지 않는다 — 일어나지 않은 일을 언급하지 않기 위한 장치다.
+   */
+  memory?: DipMemoryKind;
 }
+
+/** 기억 대사 — 그 기억이 실제로 판정에 작용했을 때만 만들어진다 */
+const MEMORY_LINE: Record<DipMemoryKind, string> = {
+  tradeCrisis: '지난번 유지비 위기를 교역으로 넘겨 주셔서 기억하고 있습니다.',
+  aidCrisis: '위기 때 보내 주신 원조는 잊지 않았습니다.',
+  steadyTrade: '우리는 꾸준히 서로 남는 거래를 해 왔습니다.',
+  betrayal: '지난 배신은 아직 기억하고 있습니다.',
+};
 
 /**
  * 협상 대사 1~2문장.
@@ -197,6 +210,8 @@ export function personaLine(game: GameState, me: Player, targetId: string, ctx: 
   const rel = relationOf(game, me.id, target.id);
   const tone: RelTone = rel.score >= 2 ? 'warm' : rel.score <= -2 ? 'cold' : 'neutral';
   const opener = freshOpener(target.country, persona.label, tone);
+  // v11.0 — 실제로 작동한 기억이 있으면 그 사실을 먼저 말한다
+  if (ctx.memory) return `${opener} ${MEMORY_LINE[ctx.memory]}`;
   const fact = factLine(game, me, target, ctx);
   if (!fact) return `${opener} ${HABIT_LINE[persona.label]}`;
   return `${opener} ${fact}`;
@@ -262,8 +277,14 @@ function factLine(game: GameState, me: Player, target: Player, ctx: PersonaCtx):
 }
 
 /** 수락 직후 배너 옆에 붙는 한 줄 */
-export function personaAcceptedLine(game: GameState, me: Player, targetId: string, kind: 'trade' | 'alliance' | 'aid'): string {
-  return personaLine(game, me, targetId, { kind, phase: 'accepted' });
+export function personaAcceptedLine(
+  game: GameState,
+  me: Player,
+  targetId: string,
+  kind: 'trade' | 'alliance' | 'aid',
+  memory?: DipMemoryKind,
+): string {
+  return personaLine(game, me, targetId, { kind, phase: 'accepted', memory });
 }
 
 /** 거절 사유 팝업에 붙는 한 줄 — 엔진 사유를 그대로 인용한다 */
@@ -273,8 +294,9 @@ export function personaRefusedLine(
   targetId: string,
   kind: 'trade' | 'alliance' | 'aid',
   reason?: string,
+  memory?: DipMemoryKind,
 ): string {
-  return personaLine(game, me, targetId, { kind, phase: 'refused', reason });
+  return personaLine(game, me, targetId, { kind, phase: 'refused', reason, memory });
 }
 
 /* ───────────── v9.1 시작 세계 정세 브리핑 ───────────── */
@@ -324,17 +346,13 @@ export function worldBriefModel(game: GameState): BriefModel {
     count: teams.filter((t) => t.specialty === k).length,
     names: teams.filter((t) => t.specialty === k).map((t) => t.short),
   })).filter((g) => g.count > 0);
-  const comp = groups.map((g) => `${g.label} ${g.count}개국(${g.names.join('·')})`).join(' · ');
-  const names = teams.map((t) => t.short).join(' · ');
   const firstBid = RULES.contract.rounds[0];
+  void firstBid;
   return {
     teams,
     groups,
-    lines: [
-      `R1 · ${names} ${teams.length}개국`,
-      `특화 ${comp}`,
-      `첫 계약 R${firstBid} · 첫 동맹 ⭐+1 · 신규 교역 ⭐+2`,
-    ],
+    // v11.0 — 중복 2줄(R1 · 4개국 / 특화 ...)을 지우고 쉬운 2줄만 남긴다
+    lines: [`처음 교역한 나라마다 ⭐+${RULES.stars.newPartner} · 첫 동맹 ⭐+${RULES.alliance.firstStar}`, `3·6·9라운드 특별 계약 입찰 진행`],
   };
 }
 

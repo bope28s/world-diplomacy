@@ -25,8 +25,10 @@ import {
   isAllied,
   marketBuyPrice,
   marketSellPrice,
+  memoryEffect,
   playerOf,
   rankOf,
+  recordMemoryUse,
   relationOf,
   resourceValue,
   starRank,
@@ -37,6 +39,7 @@ import {
   upkeepGap,
   valueOfRes,
   zaBonusPick,
+  MEMORY_TOTAL_CAP,
 } from './game';
 
 interface Weights {
@@ -534,6 +537,194 @@ export function pickAIMission(p: Player, rand: () => number): string {
   return bestId;
 }
 
+/* ───────────── v11.0 두 수 앞 판단 · 견제 ─────────────
+ * 상위 4개 후보만 두 번째 행동까지 본다(비용 절제).
+ * 판 전체를 복제하지 않고 '행동이 남기는 자원·발전 단계'만 가볍게 계산한다.
+ * 동의가 필요한 행동(무역·원조·동맹)은 예상 수락률을 기대값에 넣는다.
+ * 기존 성향 가중치(STYLE_W)는 그대로 둔다.
+ */
+export const LOOKAHEAD_TOP = 4;
+export const LOOKAHEAD_W = 0.6;
+
+/** 두 수 앞 판단이 실제로 선택을 바꿔 고른 횟수 — 점검·프로브용(밸런스에 영향 없음) */
+export const lookaheadStats = { decisions: 0, changed: 0, byAction: {} as Record<string, number> };
+
+interface LiteAfter {
+  res: Resources;
+  dev: number;
+  partners: string[];
+}
+
+function liteOf(p: Player): LiteAfter {
+  return { res: { ...p.res }, dev: p.dev, partners: [...p.partners] };
+}
+
+function addRes(res: Resources, delta: Partial<Resources>) {
+  for (const k of RES_ORDER) res[k] = Math.max(0, res[k] + (delta[k] ?? 0));
+}
+
+/** 행동 하나가 남기는 자원·발전 단계(성사된 경우) — 구조 복제 없이 계산 */
+function liteAfter(state: GameState, ai: Player, action: Action): LiteAfter {
+  const out = liteOf(ai);
+  switch (action.type) {
+    case 'dev': {
+      if (ai.dev >= RULES.dev.max) break;
+      const cost = devCost(state, ai);
+      addRes(out.res, { money: -cost.money, energy: -cost.energy, tech: -cost.tech });
+      out.dev = ai.dev + 1;
+      break;
+    }
+    case 'bid': {
+      const k = state.contract.resource;
+      out.res[k] = Math.max(0, out.res[k] - Math.floor(action.qty));
+      break;
+    }
+    case 'market': {
+      let money = out.res.money;
+      for (const k of RES_ORDER) {
+        const q = Math.floor(action.buys?.[k] ?? 0);
+        if (q) {
+          money -= marketBuyPrice(state, ai, k) * q;
+          out.res[k] += q;
+        }
+      }
+      for (const k of RES_ORDER) {
+        const q = Math.floor(action.sells?.[k] ?? 0);
+        if (q) {
+          money += marketSellPrice(state, ai, k) * q;
+          out.res[k] = Math.max(0, out.res[k] - q);
+        }
+      }
+      out.res.money = Math.max(0, money);
+      break;
+    }
+    case 'tradeOffer': {
+      if (!canPay(ai, action.give)) break;
+      addRes(out.res, { money: (action.want.money ?? 0) - (action.give.money ?? 0), food: (action.want.food ?? 0) - (action.give.food ?? 0), energy: (action.want.energy ?? 0) - (action.give.energy ?? 0), tech: (action.want.tech ?? 0) - (action.give.tech ?? 0) });
+      if (!out.partners.includes(action.target) && out.partners.length < RULES.stars.maxPartners) out.partners.push(action.target);
+      break;
+    }
+    case 'aidOffer': {
+      addRes(out.res, { money: -(action.give.money ?? 0), food: -(action.give.food ?? 0), energy: -(action.give.energy ?? 0), tech: -(action.give.tech ?? 0) });
+      break;
+    }
+    case 'aidRequest': {
+      addRes(out.res, action.want);
+      break;
+    }
+    case 'allianceOffer': {
+      const target = playerOf(state, action.target);
+      const spec = country(target.country).specialty;
+      out.res[spec] += allianceSignBonus(spec, (ai.allyIds ?? []).length);
+      break;
+    }
+    case 'betray': {
+      const target = playerOf(state, action.target ?? alliesOf(state, ai)[0]?.id ?? '');
+      if (target) {
+        const spec = country(target.country).specialty;
+        out.res[spec] += Math.min(betrayCapFor(spec), target.res[spec]);
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return out;
+}
+
+/**
+ * 다음 차례 한 번의 기대 가치 — 발전·입찰·유지비·교역 중 가장 큰 것.
+ * 후보 점수와 같은 단위로 돌려준다(0~8).
+ */
+function followUpValue(state: GameState, ai: Player, after: LiteAfter): number {
+  const style = w(ai.style);
+  const fake = { ...ai, res: after.res, dev: after.dev } as Player;
+  let best = 0;
+  if (after.dev < RULES.dev.max) {
+    const cost = devCost(state, fake);
+    if (after.res.money >= cost.money && after.res.energy >= cost.energy && after.res.tech >= cost.tech) {
+      const left = Math.max(0, state.maxRounds - state.round);
+      const v = (2.3 + devStarReward(after.dev + 1) * 0.3 + Math.min(3, left) * 0.1) * style.dev * phaseMul(state.round, 'dev') * goalMul(ai, 'dev');
+      best = Math.max(best, v);
+    }
+  }
+  if (bidOpen(state) && !state.contract.submitted.includes(ai.id)) {
+    const c = state.contract;
+    if (after.res[c.resource] >= c.minBid) {
+      const v = (4.9 + c.reward * 0.25) * style.contract * phaseMul(state.round, 'contract') * goalMul(ai, 'contract');
+      best = Math.max(best, v);
+    }
+  }
+  const gap = upkeepGap(state, fake);
+  if (gap.any) best = Math.max(best, 5.6 * style.market * phaseMul(state.round, 'market'));
+  const freshLeft = state.players.some((p) => p.id !== ai.id && !after.partners.includes(p.id));
+  if (freshLeft && after.partners.length < RULES.stars.maxPartners) {
+    best = Math.max(best, 3.0 * style.trade * phaseMul(state.round, 'trade') * goalMul(ai, 'trade'));
+  }
+  return Math.min(8, best);
+}
+
+/** 상대가 이 조건을 받을 확률(어림) — 판정 함수의 기준선을 그대로 쓴다 */
+export function estTradeAccept(
+  state: GameState,
+  ai: Player,
+  other: Player,
+  give: Partial<Resources>,
+  want: Partial<Resources>,
+): number {
+  const inValue = valueOfRes(state, other, give);
+  const outValue = valueOfRes(state, other, want);
+  if (outValue <= 0) return 0;
+  const base =
+    other.style === 'rival' ? 1.22 : other.style === 'grow' ? 1.1 : other.style === 'economy' ? 0.97 : other.style === 'diplomacy' ? 0.88 : 1.06;
+  const rel = relationOf(state, other.id, ai.id).score;
+  let th = base + (rel <= -2 ? 0.22 : rel >= 2 ? -0.06 : 0) - (isAllied(state, other.id, ai.id) ? 0.1 : 0);
+  if (other.style === 'rival' && ai.id === starRank(state)[0]?.id) th += 0.05;
+  th += memoryEffect(state, other, ai.id).threshold;
+  const ratio = inValue / outValue;
+  if (ratio >= th) return 0.95;
+  if (ratio >= th * 0.68) return 0.5;
+  return 0.08;
+}
+
+/** 한 계획의 기대 가치 — 첫 행동 점수 + 0.6 × 후속 행동 가치 */
+function planValue(state: GameState, ai: Player, action: Action, base: number): number {
+  const own = liteOf(ai);
+  const beforeFu = followUpValue(state, ai, own);
+  const needsConsent =
+    action.type === 'tradeOffer' || action.type === 'aidOffer' || action.type === 'aidRequest' || action.type === 'allianceOffer';
+  if (!needsConsent) {
+    return base + LOOKAHEAD_W * (followUpValue(state, ai, liteAfter(state, ai, action)) / 8);
+  }
+  let p = 0.5;
+  if (action.type === 'tradeOffer') {
+    p = estTradeAccept(state, ai, playerOf(state, action.target), action.give, action.want);
+  } else if (action.type === 'allianceOffer') {
+    const t = playerOf(state, action.target);
+    p = t.style === 'diplomacy' ? 0.9 : t.style === 'rival' ? 0.45 : 0.7;
+  } else {
+    p = 0.6;
+  }
+  const acceptFu = followUpValue(state, ai, liteAfter(state, ai, action));
+  return base + LOOKAHEAD_W * ((p * acceptFu + (1 - p) * beforeFu) / 8);
+}
+
+/** 지난 2라운드에 별이 3개 이상 급등했는가 — 견제 판단용 */
+export function surgedRecently(state: GameState, id: string): boolean {
+  const hist = (state.starHistory ?? []).filter((h) => h && h.stars);
+  if (hist.length < 2) return false;
+  const now = playerOf(state, id)?.stars ?? 0;
+  const past = hist[hist.length - 2]?.stars?.[id] ?? now;
+  return now - past >= 3;
+}
+
+/** 이 무역이 상대를 더 크게 키우는가 — 급등국에 일방적으로 유리한 교역을 가려낸다 */
+function favorsOther(state: GameState, ai: Player, other: Player, give: Partial<Resources>, want: Partial<Resources>): boolean {
+  const theirs = valueOfRes(state, other, give) - valueOfRes(state, other, want);
+  const mine = valueOfRes(state, ai, want) - valueOfRes(state, ai, give);
+  return theirs > mine + 0.5;
+}
+
 /* ───────────── 행동 선택 ───────────── */
 
 export function chooseAIAction(state: GameState, aiId: string): Action | null {
@@ -636,7 +827,10 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       if ((offer.want.money ?? 0) <= 0) continue;
       if (wasRejected(state, ai, other.id, offer.give, offer.want)) continue;
       if (!likelyAccepted(state, ai, other, offer.give, offer.want)) continue;
-      cands.push({ score: 5.2 * style.trade, action: { type: 'tradeOffer', target: other.id, ...offer } });
+      // v11.0 — 지속적 교역 상대는 우선 검토, 지난 2라운드 급등국에 일방 유리한 교역은 신중히
+      let score = 5.2 * style.trade + memoryEffect(state, ai, other.id).priority;
+      if (surgedRecently(state, other.id) && favorsOther(state, ai, other, offer.give, offer.want)) score *= 0.85;
+      cands.push({ score, action: { type: 'tradeOffer', target: other.id, ...offer } });
     }
   }
 
@@ -747,10 +941,9 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
     if (!offer) continue;
     if (wasRejected(state, ai, other.id, offer.give, offer.want)) continue;
     if (!likelyAccepted(state, ai, other, offer.give, offer.want)) continue;
-    cands.push({
-      score: (3.0 + (myRank > 1 ? 0.3 : 0)) * style.trade,
-      action: { type: 'tradeOffer', target: other.id, ...offer },
-    });
+    let score = (3.0 + (myRank > 1 ? 0.3 : 0)) * style.trade + memoryEffect(state, ai, other.id).priority;
+    if (surgedRecently(state, other.id) && favorsOther(state, ai, other, offer.give, offer.want)) score *= 0.85;
+    cands.push({ score, action: { type: 'tradeOffer', target: other.id, ...offer } });
   }
 
   /* 6) 이미 거래한 나라와도 필요한 자원은 계속 산다 */
@@ -765,7 +958,7 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       const needKey = Object.keys(offer.want)[0] as ResourceKey;
       const useful = bidOpen(state) && state.contract.resource === needKey;
       if (useful || ai.dev < RULES.dev.max) {
-        cands.push({ score: 2.3 * style.trade, action: { type: 'tradeOffer', target: other.id, ...offer } });
+        cands.push({ score: 2.3 * style.trade + memoryEffect(state, ai, other.id).priority, action: { type: 'tradeOffer', target: other.id, ...offer } });
       }
     }
   }
@@ -865,7 +1058,14 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
       .sort((a, b) => allyCandidateScore(state, ai, b, allySlot) - allyCandidateScore(state, ai, a, allySlot))[0];
     if (partner) {
       const firstStar = ai.firstAllianceDone ? 0 : RULES.alliance.firstStar;
-      const base = 1.35 + allyCandidateScore(state, ai, partner, allySlot);
+      let base = 1.35 + allyCandidateScore(state, ai, partner, allySlot);
+      /* v11.0 — 동맹 붕괴 뒤 새 협력 검토: 최근 배신의 피해자와는 손잡을 명분이 생긴다.
+       * (내가 배신당했으면 새 동맹을 적극적으로 찾는다. 무조건 선두 공격은 하지 않는다) */
+      const lastB = state.lastBetrayal;
+      if (lastB && state.round - lastB.round <= 2) {
+        if (partner.id === lastB.toId && lastB.byId !== ai.id) base += 0.3;
+        if (lastB.toId === ai.id) base += 0.2;
+      }
       cands.push({
         score: (base + firstStar * 0.9) * style.alliance + (state.round === 1 ? 0.3 : 0),
         action: { type: 'allianceOffer', target: partner.id },
@@ -931,7 +1131,20 @@ export function chooseAIAction(state: GameState, aiId: string): Action | null {
   cands.sort((a, b) => b.score - a.score);
   const bestCand = cands[0];
   if (!bestCand || bestCand.score < 1.4) return null;
-  return bestCand.action;}
+
+  /* v11.0 — 두 수 앞 판단. 상위 4개만 실제로 두 번째 행동을 보정해 고른다.
+   *  · 후속 행동 예상 가치 60% 반영
+   *  · 무역·원조·동맹은 예상 수락률을 기대값에 넣는다
+   *  · 결과가 기존 1등과 사실상 같으면 기존 선택을 유지한다(밸런스 보호) */
+  const finalists = cands.slice(0, LOOKAHEAD_TOP).map((c) => ({ c, value: planValue(state, ai, c.action, c.score) }));
+  const bestEntry = finalists.find((f) => f.c === bestCand) ?? finalists[0];
+  finalists.sort((a, b) => b.value - a.value);
+  const chosen = finalists[0];
+  lookaheadStats.decisions += 1;
+  if (!chosen || chosen.value <= bestEntry.value + 1e-9) return bestCand.action;
+  lookaheadStats.changed += 1;
+  lookaheadStats.byAction[chosen.c.action.type] = (lookaheadStats.byAction[chosen.c.action.type] ?? 0) + 1;
+  return chosen.c.action;}
 
 /** v8.0 — 배신 성향 확률 (경쟁형은 쉽게, 외교형은 거의 안 한다) */
 function betrayRate(style: Strategy): number {
@@ -984,6 +1197,15 @@ export function aiTradeVerdict(
   // 신규 교역 상대라면 양국 ⭐+2가 걸려 있다 — 조금 더 너그럽다
   const fresh = !ai.partners.includes(proposer.id);
   if (fresh && ai.partners.length < RULES.stars.maxPartners) threshold -= 0.1;
+  /* v11.0 — 외교 기억. 실제로 일어난 사건만 반영하고, 합산 상한을 둔다.
+   *  · 유지비 위기를 해결해 준 무역 −5% · 위기에서 받은 원조 −10% · 배신 +15%
+   *  · relation.score 보정과 합쳐도 최종 총보정은 ±0.3을 넘지 않는다 */
+  const mem = memoryEffect(state, ai, proposer.id);
+  if (mem.threshold !== 0) {
+    const before = threshold;
+    threshold = Math.max(before - MEMORY_TOTAL_CAP, Math.min(before + MEMORY_TOTAL_CAP, threshold + mem.threshold));
+    if (Math.abs(threshold - before) > 1e-6) recordMemoryUse(state, ai, proposer.id, mem.strongest);
+  }
 
   if (!canPay(ai, want)) {
     const out: Partial<Resources> = {};
@@ -1099,6 +1321,15 @@ export function aiAidVerdict(
       // v8.0 — 원조를 받는 태도도 성향을 탄다(외교형은 쉽게 받고, 경쟁형은 까다롭다)
       const acceptAt = ai.style === 'diplomacy' ? 0.3 : ai.style === 'rival' ? 0.75 : ai.style === 'economy' ? 0.6 : 0.5;
       if (mine >= theirGain * acceptAt) return { ok: true, reason: '' };
+      // v11.0 — 위기에서 건져 준 상대의 원조는 더 쉽게 받는다(기억 −10%)
+      const mem = memoryEffect(state, ai, other.id);
+      if (mem.threshold < 0) {
+        const relaxed = acceptAt * (1 + mem.threshold * 2);
+        if (mine >= theirGain * relaxed) {
+          recordMemoryUse(state, ai, other.id, mem.strongest);
+          return { ok: true, reason: '' };
+        }
+      }
       // 막판에 선두를 도우면 순위가 굳는다 — 이익이 확실히 클 때만
       if (state.round >= state.maxRounds - 1 && other.id === leader?.id && mine < theirGain + 0.8) {
         return { ok: false, reason: '막판 선두를 도울 수는 없습니다.' };

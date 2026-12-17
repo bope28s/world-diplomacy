@@ -3,6 +3,10 @@ import { goalDefs } from '../data/goals';
 import { goldenRouteFor } from './golden';
 
 /**
+ * 세이브 형식 v11.0 — version 15.
+ *  · version 15에서 늘어난 필드: `Player.memory`(외교 기억)·`flow`/`flowBase`(정세 연동 집계)·`memoryUse`.
+ *    예전 세이브는 빈 값으로 시작한다(기억·집계 없이 이어서 진행 — 규칙·밸런스에 영향 없음).
+ *
  * 세이브 형식 v9.1 — version 13.
  * v8.x(version 12) 이하 세이브는 구조가 같아 필드 기본값만 채워 그대로 이어할 수 있다.
  *  · version 13에서 늘어난 필드: `starHistory`(라운드별 별 스냅샷)·`history`(세계사 타임라인).
@@ -11,7 +15,7 @@ import { goldenRouteFor } from './golden';
  *    version 10: `marketSold`·`tradeCounts`.
  * 그보다 오래된 형식은 규칙이 달라 초기화한다(화면에서 '이어하기'가 사라진다).
  */
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 export const SAVE_KEY = 'wd.game.v7';
 /** v6.x 시절 키 — 마이그레이션 뒤 지운다 */
@@ -75,6 +79,7 @@ function fillPlayer(p: Player): Player {
     tradedThisRound: p.tradedThisRound ?? [],
     rejectedOffers: p.rejectedOffers ?? [],
     foodShort: p.foodShort ?? false,
+    memory: p.memory ?? [],
   };
 }
 
@@ -114,6 +119,15 @@ export function migrateSave(raw: unknown): GameState | null {
     history: parsed.history ?? [],
     // v10.0 — 예전 세이브에는 황금 항로가 없다. 지금 라운드 기준으로 시드·순서에서 다시 계산한다
     goldenRoute: parsed.goldenRoute ?? goldenRouteFor(parsed.seed, parsed.round, parsed.players.map((p) => p.id)),
+    // v11.0 — 예전 세이브는 집계·기억 없이 시작한다
+    flow: parsed.flow ?? { trades: 0, upkeepFails: 0, betrayals: 0, spec: {
+      money: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      food: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      energy: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      tech: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+    } },
+    flowBase: parsed.flowBase ?? undefined,
+    memoryUse: parsed.memoryUse ?? null,
   };
   if (!migrated.activeId) migrated.activeId = migrated.players[0].id;
   return migrated;

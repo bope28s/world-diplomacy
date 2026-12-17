@@ -6,7 +6,7 @@ import { goalBonus, goalDef } from '../data/goals';
 import { RULES } from '../data/rules';
 import { CHAPTERS } from '../data/chapters';
 import { keyBeats, starSeries } from '../lib/history';
-import { playStory } from '../lib/resultStory';
+import { decisiveMoments, playStory } from '../lib/resultStory';
 import { resultCardModel, saveResultCardPng } from '../lib/resultCard';
 import { recordMatch } from '../lib/matchLog';
 import { sfx } from '../audio/sound';
@@ -147,6 +147,8 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
   const [shared, setShared] = useState(false);
   const [cardState, setCardState] = useState<'idle' | 'busy' | 'shared' | 'saved'>('idle');
   const story = playStory(game, rows);
+  // v11.0 — 실제 기록(별 추이·계약·배신·최종)만으로 만든 '결정적 순간' 2~3줄
+  const moments = decisiveMoments(game, rows);
 
   // v9.4 — 한 판을 '최근 20경기'에 남긴다. 화면이 다시 마운트돼도 id로 중복을 막는다.
   const recorded = useRef(false);
@@ -463,6 +465,22 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
         <>
           {/* v9.1 — 한 판의 역사: 라운드별 ⭐ 추이 + 실제 사건 타임라인 + 공유 */}
           <StarChart game={game} />
+          {moments.length > 0 && (
+            <div className="decisive">
+              <span className="eyebrow">결정적 순간</span>
+              <div className="dc-list">
+                {moments.map((m) => (
+                  <div key={`${m.round}-${m.text}`} className="dc-row">
+                    <span className="dc-r">R{m.round}</span>
+                    <span className="dc-i" aria-hidden>
+                      {m.icon}
+                    </span>
+                    <span className="dc-t">{m.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {beats.length > 0 && (
             <div className="world-history">
               <span className="eyebrow">세계의 역사</span>

@@ -3,6 +3,9 @@ import type {
   ActionResult,
   ContractState,
   CountryId,
+  DipMemoryKind,
+  DiploMemory,
+  FlowStats,
   GameEvent,
   GameEventKind,
   GameState,
@@ -70,6 +73,150 @@ export const BRANCH_INFLUENCE_STAR = 1;
 
 export function zeroRes(): Resources {
   return { money: 0, food: 0, energy: 0, tech: 0 };
+}
+
+/* ───────────── v11.0 외교 기억 ─────────────
+ * 실제로 일어난 일만 기록하고, 유효 라운드가 지나면 자동으로 지운다.
+ * 협상 판정(aiTradeVerdict)은 이 기억의 보정을 relation.score 보정과 함께 합산해 쓴다.
+ */
+
+/** 기억별 유효 라운드 — plan v11.0 확정값 */
+export const MEMORY_ROUNDS: Record<DipMemoryKind, number> = {
+  tradeCrisis: 3,
+  aidCrisis: 4,
+  steadyTrade: 3,
+  betrayal: 5,
+};
+
+/** 기억별 수락 기준 보정폭 — trade −5% · aid −10% · betrayal +15% */
+export const MEMORY_THRESHOLD: Record<DipMemoryKind, number> = {
+  tradeCrisis: -0.05,
+  aidCrisis: -0.1,
+  steadyTrade: 0,
+  betrayal: 0.15,
+};
+
+/** 기억 보정 합산 상한 — 밸런스 붕괴 방지(한 방향 ±0.15) */
+export const MEMORY_THRESHOLD_CAP = 0.15;
+/** 기억 + 관계(relation.score)를 합친 최종 상한 */
+export const MEMORY_TOTAL_CAP = 0.3;
+
+function emptyMemories(): DiploMemory[] {
+  return [];
+}
+
+/** 외교 기억 한 건을 적는다 — 같은 종류·같은 상대는 새 라운드로 갱신 */
+export function remember(p: Player, kind: DipMemoryKind, otherId: string, round: number) {
+  if (!p.memory) p.memory = emptyMemories();
+  const until = round + MEMORY_ROUNDS[kind];
+  const existing = p.memory.find((m) => m.kind === kind && m.otherId === otherId);
+  if (existing) {
+    existing.round = round;
+    existing.until = until;
+  } else {
+    p.memory.push({ kind, otherId, round, until });
+  }
+  if (p.memory.length > 24) p.memory.splice(0, p.memory.length - 24);
+  return { kind, otherId, round, until };
+}
+
+/** 지금 유효한 기억만 — 상대별 */
+export function memoriesAbout(s: GameState, ai: Player, otherId: string): DiploMemory[] {
+  return (ai.memory ?? []).filter((m) => m.otherId === otherId && m.until >= s.round);
+}
+
+/** 라운드가 지난 기억을 지운다(세이브 크기·표시 일관성) */
+export function pruneMemories(p: Player, round: number) {
+  if (!p.memory) return;
+  p.memory = p.memory.filter((m) => m.until >= round);
+}
+
+export interface MemoryEffect {
+  /** 협상 수락 기준에 더할 값(−면 완화) */
+  threshold: number;
+  /** 교역 대상 우선순위 가산(steadyTrade) */
+  priority: number;
+  /** 실제로 작동한 기억 중 가장 큰 것 — 대사용 */
+  strongest: DipMemoryKind | null;
+  kinds: DipMemoryKind[];
+}
+
+/**
+ * 이 상대에 대한 지금의 기억 보정 — 합산 상한을 둔다.
+ *  · tradeCrisis −5% · aidCrisis −10% · betrayal +15%
+ *  · steadyTrade 는 수락 기준이 아니라 교역 대상 우선순위(+0.3)로만 쓰인다
+ */
+export function memoryEffect(s: GameState, ai: Player, otherId: string): MemoryEffect {
+  const list = memoriesAbout(s, ai, otherId);
+  const kinds = list.map((m) => m.kind);
+  let raw = 0;
+  let strongest: DipMemoryKind | null = null;
+  let best = 0;
+  for (const m of list) {
+    const v = MEMORY_THRESHOLD[m.kind] ?? 0;
+    raw += v;
+    if (Math.abs(v) > best) {
+      best = Math.abs(v);
+      strongest = m.kind;
+    }
+  }
+  const threshold = Math.max(-MEMORY_THRESHOLD_CAP, Math.min(MEMORY_THRESHOLD_CAP, raw));
+  const priority = kinds.includes('steadyTrade') ? 0.3 : 0;
+  return { threshold, priority, strongest: threshold === 0 ? null : strongest, kinds };
+}
+
+/** AI 판정에서 기억 보정이 실제로 쓰였음을 남긴다 — 협상 대사가 이것만 보고 말한다 */
+export function recordMemoryUse(s: GameState, ai: Player, otherId: string, kind: DipMemoryKind | null) {
+  if (!kind) return;
+  s.memoryUse = { aiId: ai.id, otherId, kind, round: s.round, serial: s.turnSerial };
+}
+
+/** 방금 판정에서 기억 보정이 쓰였다면 그 종류 — 대사·배너 근거. 두 나라 짝이 맞을 때만 */
+export function memoryNote(s: GameState, aId: string, bId: string): DipMemoryKind | undefined {
+  const m = s.memoryUse;
+  if (!m || m.round !== s.round) return undefined;
+  const match = (m.aiId === aId && m.otherId === bId) || (m.aiId === bId && m.otherId === aId);
+  return match ? m.kind : undefined;
+}
+
+/* ───────────── v11.0 정세 연동 집계 ───────────── */
+
+export function emptyFlow(): FlowStats {
+  return {
+    trades: 0,
+    upkeepFails: 0,
+    betrayals: 0,
+    spec: {
+      money: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      food: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      energy: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      tech: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+    },
+  };
+}
+
+/** 특화 자국 행동을 집계에 더한다 */
+export function bumpFlow(s: GameState, k: 'dev' | 'trade' | 'aid' | 'alliance', p: Player) {
+  if (!s.flow) s.flow = emptyFlow();
+  const spec = country(p.country).specialty;
+  s.flow.spec[spec][k] += 1;
+  if (k === 'trade') s.flow.trades += 1;
+}
+
+/** 이벤트 추첨 창(지난 이벤트 이후 지금까지)의 집계 — 추첨에 쓰고 화면 기류 문구도 여기서 나온다 */
+export function flowWindow(s: GameState): FlowStats {
+  const now = s.flow ?? emptyFlow();
+  const base = s.flowBase ?? emptyFlow();
+  const out = emptyFlow();
+  out.trades = Math.max(0, now.trades - base.trades);
+  out.upkeepFails = Math.max(0, now.upkeepFails - base.upkeepFails);
+  out.betrayals = Math.max(0, now.betrayals - base.betrayals);
+  for (const k of RES_ORDER) {
+    for (const f of ['dev', 'trade', 'aid', 'alliance'] as const) {
+      out.spec[k][f] = Math.max(0, now.spec[k][f] - (base.spec[k][f] ?? 0));
+    }
+  }
+  return out;
 }
 
 export function relKey(a: string, b: string): string {
@@ -631,6 +778,7 @@ export function createPlayer(
     tradedThisRound: [],
     rejectedOffers: [],
     foodShort: false,
+    memory: [],
   };
 }
 
@@ -700,6 +848,10 @@ export function createGame(opts: CreateOptions): GameState {
     starHistory: [],
     history: [],
     lastBetrayal: null,
+    // v11.0 — 정세 연동 집계·외교 기억
+    flow: emptyFlow(),
+    flowBase: emptyFlow(),
+    memoryUse: null,
   };
   for (let i = 0; i < players.length; i += 1) {
     for (let j = i + 1; j < players.length; j += 1) {
@@ -806,11 +958,123 @@ export function turnOrderFor(state: GameState, round: number): string[] {
   return [...one, ...one];
 }
 
-function pickEvent(seed: number, round: number, previousId: string | null): WorldEvent {
-  const rand = mulberry32(seed + round * 7919);
+/**
+ * v11.0 — 행동 연동 정세 신호.
+ * 직전 이벤트 이후 창(flowWindow)의 실제 행동에서 '어떤 기류가 강한지'를 계산한다.
+ *  · 참가 4개국 전체 흐름(3종): 직접 무역 활발 → 호황 / 유지비 미달·교역 위축 → 불황 / 배신·갈등 → 보호무역
+ *  · 특화국별 흐름(5종): 자금국(US·CN) / 에너지국(SA·ZA) / 기술국(KR·DE) / 식량국(BR·AU)
+ *  · 자연 변수(대풍년·기후 재해)는 손대지 않는다
+ * weight 는 기본 10에 더해질 값(최대 +10 → 최대 20). 확정 유도는 없다.
+ */
+export interface FlowSignal {
+  id: string;
+  /** 기본 가중치(10)에 더할 값 */
+  add: number;
+  /** R1·R4·R7에 보여 줄 한 줄(내가 밀어 올린 기류) */
+  trend: string;
+}
+
+export function flowSignals(s: GameState): FlowSignal[] {
+  const win = flowWindow(s);
+  const prevEvent = RULES.eventRounds.filter((r) => r < s.round).pop();
+  const rounds = prevEvent === undefined ? 1 : Math.max(1, s.round - prevEvent);
+  const trades = win.trades / rounds;
+  const upkeepFails = win.upkeepFails / rounds;
+  const betrayals = win.betrayals / rounds;
+  const specCount = (k: ResourceKey) => s.players.filter((p) => country(p.country).specialty === k).length;
+  const act = (k: ResourceKey) => (win.spec[k].dev * 2 + win.spec[k].trade + win.spec[k].aid + win.spec[k].alliance) / rounds;
+  const out: FlowSignal[] = [];
+  const clampAdd = (v: number) => Math.max(0, Math.min(10, v));
+  // 창에 아무 행동도 없으면 흐름을 말할 수 없다(예: R1 시작 직후·세이브 이어하기 첫 라운드)
+  const actions =
+    win.trades +
+    win.upkeepFails +
+    win.betrayals +
+    (['money', 'food', 'energy', 'tech'] as ResourceKey[]).reduce(
+      (sum, k) => sum + win.spec[k].dev + win.spec[k].trade + win.spec[k].aid + win.spec[k].alliance,
+      0,
+    );
+  if (actions === 0) return [];
+
+  // ① 참가 4개국 전체 흐름
+  if (trades > 6.5) out.push({ id: 'boom', add: clampAdd((trades - 6.5) * 2.2), trend: "교역이 활발해져 '세계 호황' 기류가 강해졌습니다." });
+  if (upkeepFails > 0.3 || trades < 4.5) {
+    out.push({
+      id: 'recession',
+      add: clampAdd((upkeepFails - 0.25) * 9 + Math.max(0, 4.5 - trades) * 2),
+      trend: "유지비 부담과 교역 위축으로 '세계 불황' 기류가 강해졌습니다.",
+    });
+  }
+  if (betrayals > 0.04) {
+    out.push({
+      id: 'protection',
+      add: clampAdd(4 + (betrayals - 0.04) * 30),
+      trend: "배신과 갈등이 늘어 '보호무역' 기류가 강해졌습니다.",
+    });
+  }
+
+  // ② 특화국별 흐름 — 그 특화국이 판에 있을 때만
+  if (specCount('money') > 0) {
+    const a = act('money');
+    if (a > 1.6) out.push({ id: 'rate-hike', add: clampAdd((a - 1.6) * 3), trend: "자금국이 시장을 키워 '금리 인상' 기류가 강해졌습니다." });
+  }
+  if (specCount('energy') > 0) {
+    const a = act('energy');
+    if (a > 1.4) out.push({ id: 'energy-rev', add: clampAdd((a - 1.4) * 3), trend: "에너지 교역이 활발해 '에너지 혁명' 기류가 강해졌습니다." });
+    else if (a < 1.0 || betrayals > 0.04) {
+      out.push({ id: 'oil-shock', add: clampAdd(3 + (1.0 - a) * 3 + betrayals * 20), trend: "에너지를 쥔 채 움직임이 줄어 '유가 충격' 기류가 강해졌습니다." });
+    }
+  }
+  if (specCount('tech') > 0) {
+    const a = act('tech');
+    if (a > 1.6) out.push({ id: 'tech-rev', add: clampAdd((a - 1.6) * 3), trend: "기술 교역·발전이 활발해 '기술 혁명' 기류가 강해졌습니다." });
+  }
+  if (specCount('food') > 0) {
+    const a = act('food');
+    if (a > 1.6) out.push({ id: 'tourism', add: clampAdd((a - 1.6) * 3), trend: "식량국 교류가 늘어 '관광 특수' 기류가 강해졌습니다." });
+  }
+  return out.filter((x) => x.add >= 2);
+}
+
+/** 기본 가중치 10 + 행동 연동 신호 → 이벤트별 가중치(최소 10 · 최대 20) */
+export function eventWeights(s: GameState): Record<string, number> {
+  const w: Record<string, number> = {};
+  for (const e of EVENT_POOL) w[e.id] = 10;
+  for (const sig of flowSignals(s)) {
+    if (sig.id in w) w[sig.id] = Math.min(20, w[sig.id] + sig.add);
+  }
+  return w;
+}
+
+/**
+ * v11.0 — 가중 추첨. 시드·라운드·지금 집계로만 결정되므로 같은 판을 보는 모든 기기와
+ * 시뮬레이션이 같은 결과를 본다(온라인 동기화 안전).
+ */
+function pickEventFlow(s: GameState, round: number, previousId: string | null): WorldEvent {
+  const rand = mulberry32(s.seed + round * 7919);
+  const weights = eventWeights(s);
   const pool = EVENT_POOL.filter((e) => e.id !== previousId);
   const list = pool.length ? pool : EVENT_POOL;
-  return list[Math.floor(rand() * list.length)] ?? EVENT_POOL[0];
+  const total = list.reduce((sum, e) => sum + (weights[e.id] ?? 10), 0);
+  let roll = rand() * total;
+  for (const e of list) {
+    roll -= weights[e.id] ?? 10;
+    if (roll <= 0) return e;
+  }
+  return list[list.length - 1] ?? EVENT_POOL[0];
+}
+
+/**
+ * v11.0 — R1·R4·R7에 보여 줄 정세 기류 1줄.
+ * 가장 강하게 밀어 올린 신호 하나만 고른다(확정 스포일러 아님 — 추첨 결과를 말하지 않는다).
+ */
+export function flowTrend(s: GameState): { id: string; text: string; tone: 'good' | 'bad' | 'plain' } | null {
+  const list = [...flowSignals(s)].sort((a, b) => b.add - a.add);
+  const top = list[0];
+  if (!top || top.add < 2) return null;
+  const good = top.id === 'boom' || top.id === 'energy-rev' || top.id === 'tech-rev' || top.id === 'tourism';
+  const bad = top.id === 'recession' || top.id === 'protection' || top.id === 'oil-shock' || top.id === 'rate-hike';
+  return { id: top.id, text: top.trend, tone: good ? 'good' : bad ? 'bad' : 'plain' };
 }
 
 export function startRound(state: GameState, round: number): GameState {
@@ -824,7 +1088,9 @@ export function startRound(state: GameState, round: number): GameState {
   next.activeId = next.turnOrder[0];
   next.roundReport = state.roundReport;
 
-  next.event = isEventRound(round) ? pickEvent(next.seed, round, next.event?.id ?? null) : null;
+  next.event = isEventRound(round) ? pickEventFlow(next, round, next.event?.id ?? null) : null;
+  // v11.0 — 이벤트 추첨 창의 기준점을 지금 집계로 옮긴다(다음 추첨은 이 이후 행동만 본다)
+  if (isEventRound(round)) next.flowBase = structuredClone(next.flow ?? emptyFlow());
   // v10.0 — 이번 라운드 황금 항로(무작위 1쌍). 시드+라운드로만 정해 모든 기기가 같은 쌍을 본다
   next.goldenRoute = goldenRouteFor(next.seed, round, next.players.map((p) => p.id));
 
@@ -834,6 +1100,8 @@ export function startRound(state: GameState, round: number): GameState {
 
   next.production = {};
   for (const p of next.players) {
+    // v11.0 — 유효 라운드가 지난 외교 기억은 지운다
+    pruneMemories(p, round);
     // 지난 라운드 발전 보너스를 이번 라운드부터 적용
     for (const k of RES_KEYS) {
       const add = p.pendingBonus[k] ?? 0;
@@ -860,6 +1128,11 @@ export function startRound(state: GameState, round: number): GameState {
   }
   if (next.event) {
     news(next, next.event.icon, `R${round} ${next.event.title} — ${next.event.detail}`, next.event.tone);
+  }
+  // v11.0 — R1·R4·R7에는 지금 흐름이 가장 강하게 밀어 올린 기류 1줄만 알린다(추첨 결과는 말하지 않는다)
+  if (round === 1 || round === 4 || round === 7) {
+    const trend = flowTrend(next);
+    if (trend) news(next, '📡', trend.text, trend.tone, undefined, 1);
   }
   if (next.goldenRoute && next.goldenRoute[0]) {
     const ga = playerOf(next, next.goldenRoute[0]);
@@ -953,6 +1226,8 @@ export function settleRound(state: GameState): GameState {
     p.foodShort = short.includes('food');
     if (!ok) {
       const lack = short.map((k) => RES_ICON[k]).join('·');
+      if (!next.flow) next.flow = emptyFlow();
+      next.flow.upkeepFails += 1;
       addStars(next, p, 'upkeep', RULES.stars.upkeepFail, `${lack} 유지 실패`);
       lines.push(`${country(p.country).flag}${country(p.country).short} ${lack} 유지비 부족 ⭐−1`);
       news(next, '⚠️', `${country(p.country).flag} ${country(p.country).short}, ${lack} 유지비 부족 ⭐−1`, 'bad');
@@ -1267,6 +1542,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       // v8.0 — Lv.3 도달 시 전략 분기: A 경제 성장형(특화 생산 +1) / B 국제 영향력형(별 +1 추가, 생산 증가 없음)
       const branch: 'growth' | 'influence' | null =
         actor.dev === 3 ? (action.branch ?? 'growth') : null;
+      bumpFlow(s, 'dev', actor);
       if (branch !== 'influence') actor.pendingBonus[specialty] = (actor.pendingBonus[specialty] ?? 0) + qty;
       if (branch) actor.branchChoice = branch;
 
@@ -1365,7 +1641,15 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
           'tradeRefused',
           actor.id,
           `${country(target.country).short} 무역 제안 거절 — ${verdict.reason ?? '조건이 내게 불리합니다.'}`,
-          { fromId: actor.id, toId: target.id, kind: 'trade', give: action.give, want: action.want, reason: verdict.reason },
+          {
+            fromId: actor.id,
+            toId: target.id,
+            kind: 'trade',
+            give: action.give,
+            want: action.want,
+            reason: verdict.reason,
+            memory: memoryNote(s, target.id, actor.id),
+          },
         );
         return { ok: true, state: s, message: `${target.name} 거절 — 이번 턴은 소모됩니다.`, major: true };
       }
@@ -1580,6 +1864,15 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       rel.score = RULES.betray.hostileScore;
       rel.noAllyUntil = s.round + RULES.alliance.noAllyRounds;
       s.lastBetrayal = { byId: actor.id, toId: target.id, round: s.round, serial: s.turnSerial, resource: spec, amount: steal };
+      /* v11.0 — 배신의 기억·지도 변화
+       *  · 피해국은 배신국에 5라운드간 수락 기준 강화(+15%)
+       *  · 두 나라 사이 단골 항로(누적 교역 3회)는 즉시 사라진다 — 다시 교역을 쌓아야 복구
+       */
+      remember(target, 'betrayal', actor.id, s.round);
+      if (actor.tradeCounts) delete actor.tradeCounts[target.id];
+      if (target.tradeCounts) delete target.tradeCounts[actor.id];
+      if (!s.flow) s.flow = emptyFlow();
+      s.flow.betrayals += 1;
 
       // 2번째 배신부터 국제 신뢰도 하락 — 배신마다 ⭐−1
       let trust = '';
@@ -1651,6 +1944,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
             aidKind: 'offer',
             give: bundle,
             reason: verdict.reason,
+            memory: memoryNote(s, target.id, actor.id),
           });
           return { ok: true, state: s, message: `${target.name} 거절 — ${verdict.reason} 이번 턴은 소모됩니다.`, major: true };
         }
@@ -1701,6 +1995,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
             aidKind: 'request',
             want: bundle,
             reason: verdict.reason,
+            memory: memoryNote(s, target.id, actor.id),
           });
           return { ok: true, state: s, message: `${target.name} 거절 — ${verdict.reason} 이번 턴은 소모됩니다.`, major: true };
         }
@@ -2001,7 +2296,7 @@ function offerKey(fromId: string, give: Partial<Resources>, want: Partial<Resour
   return `${fromId}:${g}:${w}`;
 }
 
-function finalizeTrade(
+export function finalizeTrade(
   s: GameState,
   from: Player,
   to: Player,
@@ -2009,10 +2304,16 @@ function finalizeTrade(
   want: Partial<Resources>,
   originId: string,
 ): string[] {
+  // v11.0 — 유지비 위기를 해결해 준 무역인지 보려면 교환 전후를 봐야 한다
+  const gapFromBefore = upkeepGap(s, from);
+  const gapToBefore = upkeepGap(s, to);
   pay(from, give);
   gain(from, want);
   pay(to, want);
   gain(to, give);
+  // v11.0 — 정세 연동: 누가 했든 실질 교역은 판 전체 흐름에 반영
+  bumpFlow(s, 'trade', from);
+  if (to.id !== from.id) bumpFlow(s, 'trade', to);
   // v8.1 — 교역 성사 집계·보너스 기준 통일: 모든 보상은 '실질 교환'(양쪽 1개 이상 · 같은 맞바꿈 아님)만 인정
   // v8.2 — 세계 호황 돈 보너스·외교 관계 상승도 같은 기준 안으로 (1↔1 맞교환으로 자금·관계를 긁지 못하게)
   const substant = substantiveTrade(give, want);
@@ -2078,6 +2379,18 @@ function finalizeTrade(
     to.tradeCounts[from.id] = (to.tradeCounts[from.id] ?? 0) + 1;
   }
 
+  /* v11.0 — 외교 기억 쓰기. 실제로 일어난 교환만 적는다 */
+  if (substant) {
+    // ① 유지비 위기를 해결해 준 무역 → 받은 쪽이 3라운드간 수락 기준 완화
+    if (gapToBefore.any && !upkeepGap(s, to).any) remember(to, 'tradeCrisis', from.id, s.round);
+    if (gapFromBefore.any && !upkeepGap(s, from).any) remember(from, 'tradeCrisis', to.id, s.round);
+    // ② 지속적 상호 이익 거래(같은 상대와 3회 이상 실질 교역) → 3라운드간 교역 우선순위 상승
+    if ((from.tradeCounts?.[to.id] ?? 0) >= 3) {
+      remember(from, 'steadyTrade', to.id, s.round);
+      remember(to, 'steadyTrade', from.id, s.round);
+    }
+  }
+
   // 제3자에게는 체결 사실만 — 품목·수량은 당사자에게만 보여 준다(비밀 협상)
   log(
     s,
@@ -2096,7 +2409,7 @@ function finalizeTrade(
     'tradeDone',
     'all',
     `${country(from.country).short} ↔ ${country(to.country).short} 무역 체결${fresh.length ? ' · 신규 교역 ⭐+2' : ''}${golden ? ` · 황금 항로 💰+${GOLDEN_ROUTE_BONUS}` : ''}`,
-    { aId: from.id, bId: to.id, kind: 'trade', give, want, fresh: fresh.length > 0, golden },
+    { aId: from.id, bId: to.id, kind: 'trade', give, want, fresh: fresh.length > 0, golden, memory: memoryNote(s, from.id, to.id) },
   );
   return fresh;
 }
@@ -2115,6 +2428,8 @@ function formAlliance(s: GameState, a: Player, b: Player) {
   const rel = relationOf(s, a.id, b.id);
   rel.score = Math.min(6, rel.score + 3);
   rel.noAllyUntil = 0;
+  bumpFlow(s, 'alliance', a);
+  bumpFlow(s, 'alliance', b);
 
   // 체결 즉시 서로 상대 특화 자원 — 첫 동맹은 자금 +3/나머지 +1, 두 번째 동맹은 절반(자금 2/나머지 1).
   // v6.4: 같은 두 나라 사이 체결 즉시 보상은 최초 1회만 — 배신 뒤 재체결로 중복 획득할 수 없다.
@@ -2227,8 +2542,11 @@ function aidCheck(
 
 /** 원조 성사 — 자원 이동·제공자 ⭐+1·관계 상승·기록 */
 function completeAid(s: GameState, giver: Player, receiver: Player, bundle: Partial<Resources>, byRequest: boolean) {
+  // v11.0 — 위기 상황(유지비 미달)에서 받은 원조인지 교환 전후로 본다
+  const gapBefore = upkeepGap(s, receiver);
   pay(giver, bundle);
   gain(receiver, bundle);
+  bumpFlow(s, 'aid', giver);
   giver.aidGiven += 1;
   if (byRequest) receiver.aidTaken += 1;
   if (!giver.aidPairs.includes(receiver.id)) giver.aidPairs.push(receiver.id);
@@ -2238,6 +2556,8 @@ function completeAid(s: GameState, giver: Player, receiver: Player, bundle: Part
   receiver.aidLastRound = { ...(receiver.aidLastRound ?? {}), [giver.id]: s.round };
   const rel = relationOf(s, giver.id, receiver.id);
   rel.score = Math.min(6, rel.score + 2);
+  // v11.0 — 위기에서 건져 준 원조 → 4라운드간 수락 기준 완화 + 우선 검토
+  if (gapBefore.any && !upkeepGap(s, receiver).any) remember(receiver, 'aidCrisis', giver.id, s.round);
   addStars(s, giver, 'aid', RULES.aid.star, `${country(receiver.country).short} 원조`);
   // v8.0 호주 능력 — 원조 제공이 성사되면 추가 자금
   let auNote = '';
@@ -2262,7 +2582,7 @@ function completeAid(s: GameState, giver: Player, receiver: Player, bundle: Part
     s,
     'aidDone',
     'all',    `${country(giver.country).short} → ${country(receiver.country).short} 원조 ${resToText(bundle)} · ${country(giver.country).short} ⭐+${RULES.aid.star}`,
-    { aId: giver.id, bId: receiver.id, kind: 'aid', give: bundle },
+    { aId: giver.id, bId: receiver.id, kind: 'aid', give: bundle, memory: memoryNote(s, giver.id, receiver.id) },
   );
 }
 

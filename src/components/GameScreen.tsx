@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Action, GameEvent, GameState, ResourceKey } from '../types';
+import type { Action, DipMemoryKind, GameEvent, GameState, ResourceKey } from '../types';
 import { country } from '../data/countries';
 import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
 import { goalBonus, goalDef } from '../data/goals';
 import { chapterLabel, chapterOf } from '../data/chapters';
 import { personaAcceptedLine, worldBriefModel } from '../data/aiPersona';
 import { advisorAdvice } from '../lib/advisor';
+import { intentHint } from '../lib/intent';
+import { endgameBrief } from '../lib/endgame';
 import { TIP_DEFS, loadSeenTips, nextTip, resetTips, saveSeenTips, setTipsEnabled, tipsEnabled, type TipKey } from '../lib/tips';
 import {
   applyAction,
@@ -188,6 +190,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     id: number;
     targetId: string;
     kind: 'trade' | 'alliance' | 'aid';
+    /** v11.0 — 이 판정에 실제로 작동한 외교 기억(없으면 undefined) */
+    memory?: DipMemoryKind;
   } | null>(null);
   /** v10.1 — 내가 방금 제안·수락한 협상에서 이미 대사를 봤으면 수락 플래시를 겹쳐 띄우지 않는다 */
   const skipPersonaIds = useRef<Set<string>>(new Set());
@@ -409,7 +413,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   useEffect(() => {
     if (game.round !== prevRound.current) {
       prevRound.current = game.round;
-      playSfx('round', () => sfx.event(), 600);
+      // v11.0 — 세계 위기(불황·유가 충격·보호무역)는 낮게 깔리는 경고음으로 알린다
+      if (game.event?.tone === 'bad') playSfx('crisis', () => sfx.crisis(), 600);
+      else playSfx('round', () => sfx.event(), 600);
       // v9.1 — 챕터가 바뀌면 2초 배너(모달 아님)
       const ch = chapterOf(game.round);
       if (ch.no !== prevChapter.current) {
@@ -486,9 +492,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         const otherIsAI = !!game.players.find((p) => p.id === other)?.isAI;
         if (other && otherIsAI) {
           const kind = next.kind === 'tradeDone' ? 'trade' : next.kind === 'aidDone' ? 'aid' : 'alliance';
-          if (!skipPersonaIds.current.has(next.id) && personaAcceptedLine(game, me, other, kind)) {
+          const memory = next.data?.memory;
+          if (!skipPersonaIds.current.has(next.id) && personaAcceptedLine(game, me, other, kind, memory)) {
             const id = Date.now();
-            setPersonaFlash({ id, targetId: other, kind });
+            setPersonaFlash({ id, targetId: other, kind, memory });
             window.setTimeout(() => setPersonaFlash((cur) => (cur?.id === id ? null : cur)), 2600);
           }
         }
@@ -496,6 +503,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       }
       const ms = bannerMs(next);
       window.setTimeout(() => setActiveEvent(null), ms);
+    } else if (next.kind === 'upkeepShort') {
+      // v11.0 — 유지비 부족은 세계 위기 경고음
+      playSfx('crisis', () => sfx.crisis(), 600);
     } else {
       playSfx('event', () => sfx.event());
     }
@@ -757,6 +767,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const myFx = fxOf(game.myId);
   // v9.4 — 참모 한 줄: 구체적 수치·대상 + 바로 열 버튼
   const advice = game.phase === 'play' && me.advisor ? advisorAdvice(game, me) : null;
+  /* v11.0 — AI 수 읽기 힌트(1줄) · R9~10 막판 브리핑(1줄) — 텍스트 축소 원칙: 각각 한 줄만 */
+  const intent = game.phase === 'play' && !game.pendingDeal && myTurn ? intentHint(game, me) : null;
+  const endgame = game.phase === 'play' ? endgameBrief(game, me) : null;
   const openAdvice = () => {
     if (!advice?.sheet) return;
     if (advice.sheet === 'trade' && advice.targetId) setTradeTarget(advice.targetId);
@@ -1143,6 +1156,11 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                       )}
                       {online?.busy && <span className="bt-sending">⏳</span>}
                     </div>
+                    {endgame && (
+                      <div className={`v11-endgame ${endgame.leading ? 'is-lead' : ''}`} role="status" aria-live="polite">
+                        <RichText text={endgame.text} size={13} />
+                      </div>
+                    )}
                   </div>
                   <div className="v10-map-bottom">
                     {advice && (
@@ -1155,6 +1173,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                             {advice.label} ›
                           </button>
                         )}
+                      </div>
+                    )}
+                    {intent && (
+                      <div className="v11-intent" role="status" aria-live="polite">
+                        <span className="vi-tag">👁 수 읽기</span>
+                        <RichText text={intent.text} size={13} />
                       </div>
                     )}
                     {tipVisible && (
@@ -1969,6 +1993,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               kind={activeEvent.data?.kind ?? 'trade'}
               phase="refused"
               reason={activeEvent.data?.reason}
+              memory={activeEvent.data?.memory}
             />
           )}
           {activeEvent.data?.kind === 'trade' && (
@@ -2039,6 +2064,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             targetId={personaFlash.targetId}
             kind={personaFlash.kind}
             phase="accepted"
+            memory={personaFlash.memory}
             compact
           />
         </div>
@@ -2068,14 +2094,16 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
         setShown((n) => n + 1);
         sfx.tick();
       },
-      shown === 0 ? 160 : 340,
+      shown === 0 ? 200 : 400,
     );
     return () => window.clearTimeout(t);
   }, [shown, done]);
 
-  // 내가 수주했으면 마지막에 목표 달성음과 같은 밝은 화음
+  // v11.0 — 수주국이 드러나는 순간 강조(내가 수주하면 목표 달성음까지)
   useEffect(() => {
-    if (done && winnerId === game.myId) sfx.goal();
+    if (!done || !winnerId) return;
+    sfx.contract();
+    if (winnerId === game.myId) window.setTimeout(() => sfx.goal(), 260);
   }, [done, winnerId, game.myId]);
 
   return (
@@ -2113,7 +2141,7 @@ function BidResultCard({ game, e, onClose }: { game: GameState; e: GameEvent; on
           return (
             <div
               key={r.id}
-              className={`bid-row ${r.id === game.myId ? 'is-me' : ''} ${won ? 'is-lead' : ''} ${
+              className={`bid-row ${r.id === game.myId ? 'is-me' : ''} ${won ? 'is-lead is-winner' : ''} ${
                 open ? 'is-open' : 'is-locked'
               }`}
             >
