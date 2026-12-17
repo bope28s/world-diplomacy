@@ -1,9 +1,64 @@
 # 🌍 세계 외교 대전 (WORLD DIPLOMACY)
 
-8개국 중 4개국이 **한 턴 한 행동**으로 겨루는 교차 턴 전략 웹 보드게임입니다. (v10.1)
+8개국 중 4개국이 **한 턴 한 행동**으로 겨루는 교차 턴 전략 웹 보드게임입니다. (v10.2)
 **4대 핵심 행동**(발전·무역·외교·🎁 원조)으로 압축하고, 행동하면 성공 여부와 무관하게 **즉시 1턴**이 지나갑니다.
 **조기 종료 없이 항상 10라운드를 완주**한 뒤 **최다 별**이 승리하며, **비밀임무(⭐+1~3)**와
 **공개상 3종(경제·무역·원조 1위, 각 ⭐+1)**까지 합산합니다. 최종 별이 같으면 **경제력(자원 환산)이 높은 나라**가 단독 우승합니다.
+
+## v10.2 — R1 세계 정세 우선 · 심플 무역 모달 · 자원 SVG 아이콘 통일 · 외교/배신 직접 연결 · 40종 5단계 건물
+
+**규칙·밸런스·Lv.3 분기·시장 1종 제한은 그대로**이고, 화면·문구·에셋만 손봤습니다. AI 판단 로직도 바꾸지 않아 밸런스는 8/8입니다.
+
+### 1) R1 세계 정세 브리핑 순서 수정
+- R1에 들어가면 AI가 첫 턴을 잡아 협상(`pendingDeal`)을 걸어 왔더라도 **세계 정세 브리핑 카드가 언제나 먼저** 뜬다. `[확인]`을 누른 순간에만 "봤음"을 저장하고, 그 전에는 AI 첫 턴도 진행하지 않는다.
+- 엔진: 목표 선택(`setGoal`)으로 `goal → play`가 될 때 AI 첫 턴을 바로 돌리지 않고 화면이 `[확인]` 뒤에 한 칸씩(`stepAITurn`) 진행한다. `applyAction`의 자동 AI 연쇄도 전환 직후에는 보류한다.
+- 화면: 브리핑 판단에서 `pendingDeal` 조건을 없앴고, 브리핑 중에는 협상 모달(`DealSheet`)·이벤트 확인 팝업 5종·배너·토스트가 모두 뒤로 숨는다(닫으면 대기 사건이 순서대로 재생). 이어하기·새로고침으로 R1에 바로 들어와도 첫 프레임부터 브리핑이 맨 앞(`useState` 초기값).
+- 온라인: 방장 기기의 자동 AI 진행(`kickAI`·`kickStalledAI`)도 R1 브리핑 `[확인]` 전에는 멈춘다(`wd.brief.{seed}` 확인).
+
+### 2) 무역 제안·역제안 존칭 100% · 모달 심플화
+- `ai.ts` 역제안 멘트 `"🌾 1개 더 얹으면 수락할게"` → `"🌾 1개 더 얹어 주시면 수락하겠습니다."`, `"💰 2 더 주면 수락할게"` → `"💰 2개 더 주시면 수락하겠습니다."`, `"지금은 그만큼 없어. 이만큼이면 어떨까?"` → `"지금은 그만큼 없습니다. 이만큼이면 어떠실까요?"`, 게임 기본 코멘트 `"조건을 조금 바꿔 보자."` → `"조건을 조금 바꿔 보겠습니다."`
+- `ai.ts`·`game.ts`·`aiPersona.ts`의 모든 한글 문자열을 반말 어미 정규식으로 전수 검사해 **0건** 확인.
+- 무역 제안/역제안 모달(`DealSheet`): 영문 `INSTANT NEGOTIATION`/`Counter offer`, `"응답 무료 · 응답 후 제안국 턴"`, `"수락 즉시 교환"`, `"자원을 교환하자는 제안입니다."` 등 중복·장황 문구를 걷어내고 **[상대국 무역 제안 / 역제안] → [AI 한 마디 말풍선] → [상대가 주는 것 ↔ 내가 주는 것] → [거절 / 역제안 / 수락]**만 남겼다. 역제안 코멘트는 있을 때만 1줄(`deal-note`)로 보여 준다. 일반 제안의 기본 `note`는 엔진에서 빈 문자열로 둔다.
+
+### 3) 자원 아이콘 4종(💰🌾⚡🔬) SVG 통일 — `RichText`
+- 문자열 속 자원 이모지를 게임 자체 SVG(`ResourceIcon`: 금화·황금 이삭·번개·톱니바퀴)로 바꾸는 `src/components/RichText.tsx`를 도입했다. 서로게이트 문자를 안전하게 나누도록 유니코드(`u`) 정규식 사용.
+- AI 대사(`PersonaLine`), 역제안 코멘트, 속보 목록, 최신 속보 1줄, 배너, 알림, 토스트, 참모 한 줄, 세계 정세(배너·팝업·상세), 입찰 공고/결과, 거절 사유, 비밀임무 진행, 나라 전황 시트, 홈 게임 규칙, 황금 항로 라벨까지 화면에 나오는 문자열 전부를 `RichText`로 렌더한다.
+- 계약·이벤트 아이콘(`c.icon`·`event.icon`·`n.icon`)도 같은 경로를 거친다. `첨단 AI 프로젝트`의 🔬는 기술 톱니(`data-icon="tech"`)로, 입찰 창 상단 아이콘(34px)과 상단 배너가 같은 그림을 쓴다.
+- 컴포넌트 `.tsx`에서 날 자원 이모지를 직접 렌더하는 곳은 0곳(단위 검사).
+
+### 4) 하단 메뉴 `동맹` → `외교`
+- 하단 6버튼 도크 라벨을 `발전 · 무역 · 외교 / 원조 · 턴 넘김 · 정보`로 바꾸고, 부제를 `외교 N/2 · 배신`으로 명시했다.
+- `외교` 시트 제목은 `외교 · 동맹 · 배신` — 기존 동맹 카드의 `배신`과 새 동맹 제안 목록을 한 화면에서 모두 다룬다.
+
+### 5) 지도 나라 클릭 팝업 → 그 나라로 바로 연결 · 동맹 시 `배신` 전환
+- 상대국 팝업: `무역` → 그 나라(`targetId`)와의 국가무역 화면을 대상 선택 상태로 바로 연다. `원조` → 그 나라로 원조 화면(동맹이 아니면 그 나라가 선택된 채 불가 사유·비활성 버튼 표시). `정보` → 그 나라 전황 시트(`CountrySheet`).
+- 팝업의 `동맹` 버튼은 **이미 동맹 중이면 `배신` 버튼(경고 톤 `.is-betray`)으로 바뀐다.**
+  - 비동맹: 클릭 → `외교` 시트의 `.ally-focus.is-offer` "OO와 동맹 제안" 확인 패널(조건이 안 맞으면 `R8부터 가능` 등 사유 표시).
+  - 동맹국: 클릭 → `.ally-focus.is-betray` "OO 배신?" 확인 패널(탈취 수·재동맹 금지·10R 배신 불가 반영, `[취소] [배신 · 1턴]`).
+
+### 6) 나라별 5단계 건축물 40종 — `public/buildings/{국가}-{1..5}.webp`
+- 기존 v9.3 24장을 **기존 1 → Lv.1 · 기존 2 → Lv.3 · 기존 3 → Lv.5**로 재배치하고, 부족한 중간 단계 **Lv.2·Lv.4 16장만 새로 생성**했다(`images --edit`로 앞 단계를 확장 → 같은 화풍·흰 배경). 8개국 × 5단계 = **40장**, 합계 **713KB**(평균 17.8KB, 한 장 8.4~23.5KB), 높이 200px WebP q90.
+- `buildingStage(lv)`는 이제 Lv.1~5를 그대로 1~5로 돌려주고, `buildingFiles`·`allBuildingFiles`(40장)·`preloadBuildings`(참가 4개국 20장)를 갱신했다. 나라 전황 단계 이름도 `기초·성장·확장·고도화·완성` 5단계.
+- 빌드: `scripts/build-buildings-v102.py` — 흰 배경 flood fill 제거·크롭·가로 1.72 이하·200px·WebP q90, 8행×5열 검수 시트 `raw/buildings-v10/_sheet-v102.webp`.
+
+### 검증 (2026-12-17)
+
+| 항목 | 결과 |
+| --- | --- |
+| `npx tsc --noEmit` | **0오류** |
+| `npm run check` | **1,404개 통과 · 0실패** (v10.2 신규 78항목: R1 브리핑 순서·엔진 AI 보류·온라인 briefSeen·존칭 0건·RichText 4종·계약 기술 아이콘·모달 심플화 SSR·외교/배신 패널 SSR·팝업 직접 연결·40종 매핑·원본 16장) |
+| `npm run sim:v80` (2,800판 × 2시드) | **시드 1: 밴드 8/8 · 21.5~27.8%** / **시드 9001: 밴드 8/8 · 21.7~28.5%**, 시뮬레이션 오류 0건 — 규칙 불변 |
+| `npm run verify:v102` (로컬) | **52/52** — 360×700·1280×800, R1 브리핑 우선(협상 대기 상태 포함), 심플 무역/역제안 모달, 도크 외교, 동맹국 팝업 [배신]·확인 패널, 비동맹 [동맹]·제안 패널, 팝업 무역/원조/정보 직접 연결, Lv.1~4 건물+발전 Lv.4→5, 자원 SVG 통일, 콘솔 오류 0 |
+| 라이브 `npm run verify:v102` | **52/52** — `https://world-diplomacy.vercel.app` · 모바일 360×700 + PC 1280×800 · 콘솔 오류 0 |
+| 라이브 번들 | `assets/index-CM6loUWj.js` 759.77kB(gzip 233.53) · `assets/index-BbQJfxdF.css` 178.89kB(gzip 35.02) · precache 63항목 · `sw.js` no-store |
+| 커밋 | `e982c28` (v10.2 본편) — `bope28s/world-diplomacy` main |
+
+### 재현 · 산출물
+- 로컬: `npm run build && npm run verify:v102` · 라이브: `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v102-live npm run verify:v102`
+- 스크린샷 `screens/v102-live/` (32장 + 40종 시트 1장): 모바일 `m-r1-brief` `m-r1-board` `m-r1-deal-brief-first` `m-deal-offer` `m-deal-counter` `m-board-allies` `m-popup-ally-betray` `m-alliance-betray` `m-popup-ally-offer` `m-alliance-offer` `m-alliance-offer-sa` `m-alliance-from-dock` `m-popup-trade-target` `m-popup-aid-blocked` `m-popup-info-sheet` `m-buildings-lv1-4` `m-dev-lv4-to-5` `m-event-modal-icons` `m-news-icons` `m-help-icons` `m-bid-ai-sheet` `m-home` · PC `pc-r1-brief` `pc-board-r1` `pc-deal-counter` `pc-board-allies` `pc-popup-betray` `pc-alliance-betray` `pc-buildings-lv1-4` `pc-dev-lv4-to-5` `pc-event-modal-icons` `pc-home` · `buildings-40-sheet.webp`
+- 상태: `npm run states:v102` → `screens/v102-states/` (`state-r1` `state-r1-deal` `state-deal-counter` `state-allies` `state-levels` `state-r5` `state-bid-ai`, `tips.json`)
+- 검증 로그: `screens/v102-live-verify.txt` · 시뮬: `screens/v102-sim-seed1.txt` · `screens/v102-sim-seed9001.txt`
+
 
 ## v10.1 — 6버튼 2줄 도크 · 상단 입찰/정세 배너 · 팝업 확대 · 1종 시장 UI · 자원바 2단
 
