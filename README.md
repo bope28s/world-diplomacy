@@ -5,9 +5,9 @@
 **조기 종료 없이 항상 10라운드를 완주**한 뒤 **최다 별**이 승리하며, **비밀임무(⭐+1~3)**와
 **공개상 3종(경제·무역·원조 1위, 각 ⭐+1)**까지 합산합니다. 최종 별이 같으면 **경제력(자원 환산)이 높은 나라**가 단독 우승합니다.
 
-## v11.1 — 지도 정리(역할 분리·동맹 색상·무역선) · 성능 최적화 · 규칙 버그 수정 (시안 · 로컬 검증만)
+## v11.1 — 지도 정리(역할 분리·동맹 색상·미니 국기·배신 아이콘) · 성능 최적화 · 규칙 버그 수정 (2026-12-18 라이브 배포)
 
-**v11.0 규칙·밸런스는 그대로**이고, 코드 버그 3건과 지도·입찰 팝업·성능을 손봤습니다. 이번 빌드는 **시안 단계** — GitHub 푸시·Vercel 배포는 하지 않고 로컬에서만 검증했습니다.
+**v11.0 규칙·밸런스는 그대로**이고, 코드 버그 3건과 지도·입찰 팝업·성능을 손봤습니다. 2026-12-18 로컬 시안·동맹 표시 3안 비교 시안을 거쳐 사용자가 고른 **최종 1안(카드 안 동맹국 미니 국기) + 카드 부제 통일 + 배신 아이콘 칩**을 정식 반영하고 **GitHub `main` 푸시·Vercel 라이브(`https://world-diplomacy.vercel.app`)에 배포**했습니다.
 
 ### 1) 규칙 버그 수정
 - **배신 vs 비밀임무('다자 협력국') 분리**: 지도 단골 항로용 `Player.routeCounts`를 `tradeCounts`(비밀임무)와 분리했습니다. 실질 교역 성사 시 둘 다 +1, **배신 시에는 `routeCounts`만 삭제**해 단골 항로만 끊기고 임무 진행은 보존됩니다. 세이브 v16 마이그레이션은 기존 `tradeCounts`를 `routeCounts` 초기값으로 복사합니다.
@@ -28,25 +28,33 @@
 - **무역선**: 상시 무한 상선(<animateMotion repeatCount="indefinite">)·`standing-dot` 제거. 교역이 성사된 순간에만 단발 `🚢` 이동 + 도착 나라 반짝임(`trade-arrive`). 평상시 1~2회는 얇은 점선, **3회+ 단골 항로는 굵고 선명한 금빛 실선**. 다른 카드를 피해 휘는 자동 곡선·앵커 보정으로 선이 카드 뒤에 묻히지 않고 건물 위·카드 아래 레이어에 그려집니다.
 - **외교(색상)**: 동맹국은 **나라 카드 테두리 + 영토 외곽선 + 영토 안쪽·카드 안쪽 틴트**를 같은 팀 컬러로 통일 — 내 동맹 로열블루 `#2563eb` 실선·블루 틴트, AI끼리 동맹은 푸시아/에메랄드 `#c026d3` 실선·푸시아 틴트(보라 점선 테두리 제거, 한색 틸 → 푸시아로 대비 강화). 카드 안쪽은 `rgba(팀색, 0.24→0.30)` 반투명 틴트(흰색 베이스)로 두 팀 차이가 한눈에 보이고, 제목 `#0f2740`·부제 `#2d4760`·별 숫자 `#6b3b00`으로 틴트 위 가독성(4.5:1 이상)을 유지합니다. 영토 안쪽 `fillOpacity`는 `0.32`(선택 시 `0.46`), 동맹 외곽선은 실선(비금빛 링 `strokeOpacity` 0.55)입니다. 범례 동맹 스와치도 블루·푸시아 2색 틴트입니다. **3라운드 이상 지속 동맹은 금빛 바깥 링 + 두꺼운 테두리**로 깊어집니다.
 - **오른쪽 끝 잘림 수정**: 지도 viewBox 좌우 여백을 카드 반폭(+3R+ 금빛 링·그림자) 기준으로 늘리고, 가장 왼쪽·오른쪽 나라의 건물 반폭과 오른쪽 `경제`/`외교` 배지 돌출(16px)을 나라별로 더해 — 360px 모바일·PC 모두에서 한국·호주 등 가장자리 나라의 카드·건물·배지가 지도 프레임 안에 온전히 들어옵니다.
-- **배신**: 배신 순간 단발 빨간 끊김 연출 + 영토 붉은 빗금 + 카드 `배신 R…` 표식으로만 남깁니다.
+- **동맹 미니 국기(최종 1안)**: 동맹국 카드 안 세 번째 줄에 현재 동맹을 맺은 상대국의 인라인 SVG 국기(`CountryFlag`, 최대 2개)를 흰 테두리 칩(`.al-flag`, 14.5×9.7px)으로 보여 줍니다(예: 독일 카드에 한국·중국 국기 2개). 내 카드는 기존 특화 칩(`⚡+1` 등)과 같은 줄에 나란히 두고, 내 동맹이 2개라 줄이 길어지면 특화 칩 묶음만 아래 줄로 접힙니다(`.mn-al` `flex-wrap`, `max-width: 88px` — 카드 폭이 넓어져 이웃 카드·지도 프레임을 가리지 않게).
+- **카드 부제 통일**: 관계가 색·미니 국기·배신 아이콘으로 드러나므로 `.mn-sub`에서 '동맹'·'배신'·'차례' 글자를 모두 빼고 모든 나라(나·동맹·배신·AI 차례 불문)를 `Lv.4 · 2위` 형식으로 통일했습니다. 차례는 `.mn-turn` 배지가 보여 줍니다.
+- **배신 아이콘 칩**: 배신 고립 중인 나라(`noAllyUntil >= 라운드`)는 카드 세 번째 줄에 **깨진 하트 SVG(빨간 두 조각) + 해제 라운드 `R11`**만 담은 빨간 칩(`.al-betray`, `#fff1f0`·`#d9483b`·`#a61b12`)을 표시합니다('배신' 글자 없음, `aria-label`로 설명). 배신 순간 단발 빨간 끊김 연출 + 영토 붉은 빗금과 함께 카드에서도 바로 읽힙니다.
+- **카드 간격**: 카드가 세 줄로 높아진 만큼 `computeView` 앵커 최소 간격을 112→128px로 넓혀 모바일에서 이웃 카드(중국–사우디 등)가 서로 가리지 않게 했습니다.
 - **나라 클릭 집중**: `selectedId`와 이어진 무역선만 또렷(`is-focus`), 나머지 선은 흐림(`is-dim`).
 - **막판 브리핑**: 지도 안 오버레이에서 빼서 **지도 위 띠**로 이동 — 건물을 가리지 않습니다.
 - **성능**: SVG 선·배·배신선의 `filter: drop-shadow`, 무한 `stroke-dashoffset`(`standingFlow`·`betrayDash`·`goldenFlow`), 무한 <animateMotion>, 무한 box-shadow(`deckPulse`·`nodeTurn`·`bidBannerPulse`·`hatchPulse`) 제거.
 
-### 검증 (2026-12-18 · 로컬)
+### 검증 (2026-12-18 · 로컬 → 라이브)
 
 | 항목 | 결과 |
 | --- | --- |
 | `npx tsc --noEmit` | **0오류** |
-| `npm run check` | **1,631개 통과 · 0실패** (v11.1 신규: routeCounts 분리·마이그레이션, flow.trades 1건당 1, 기억 base 기준 상한·뒤집힘 기록, bidSubmitted·gap 수정, 수 읽기 필터, 입찰 1회·자원 부족 비활성, 지도·성능 배선, 동맹 푸시아 실선·팀 틴트 0.24~0.30·영토 0.32·가독성 색·범례 스와치) |
+| `npm run check` | **1,654개 통과 · 0실패** (v11.1 신규: routeCounts 분리·마이그레이션, flow.trades 1건당 1, 기억 base 기준 상한·뒤집힘 기록, bidSubmitted·gap 수정, 수 읽기 필터, 입찰 1회·자원 부족 비활성, 지도·성능 배선, 동맹 푸시아 실선·팀 틴트 0.24~0.30·영토 0.32·가독성 색·범례 스와치, **최종: SSR 카드 미니 국기(최대 2개)·내 카드 같은 줄·부제 `Lv.N · N위` 통일·배신 깨진 하트 아이콘 칩 R11·AI 차례 배지**) |
 | `npm run sim:v11` (SEED0=1) | **2,800판 · 오류 0** · 8/8 밴드 (한국 26.1 · 미국 27.3 · 중국 24.3 · 독일 24.1 · 브라질 29.0 · 사우디 25.4 · 남아공 22.1 · 호주 21.8%) · 두 수 앞 선택 변경 **4.9%**(10,634/216,816) |
 | `npm run sim:v11` (SEED0=9001) | **2,800판 · 오류 0** · 8/8 밴드 (25.4 / 26.4 / 25.5 / 23.8 / 26.0 / 25.3 / 24.9 / 22.7%) · 두 수 앞 선택 변경 **4.9%**(10,612/216,858) |
-| `node scripts/v111-preview.mjs` | **32/32** — 360×780·360×700·1920×945 · 🤝 제거·단골 2/점선 1·팀 컬러·금빛 링·AI 푸시아(`#c026d3`) 실선/틴트·내 동맹 블루 틴트·카드 틴트 농도 0.24~0.30·틴트 위 가독성 4.5:1 이상·영토 틴트 0.32/실선·범례 스와치·배신 빗금/`배신 R11`·배지 유지·무한 애니메이션 0·하단 띠 비겹침·막판 브리핑 지도 바깥·클릭 집중·AI 차례엔 팝업 없음/내 차례에 1회·자원 부족 비활성·가로 넘침 0·모바일/PC 오른쪽 끝 카드·건물·배지 프레임 안(여유 11.7~23.5px)·콘솔 오류 0 |
-| 번들(로컬) | `assets/index-Df0qcKCh.js` 783.1kB(gzip 241.4) · `assets/index-Ck3g7LKV.css` 184.6kB(gzip 36.3) |
+| `node scripts/v111-preview.mjs` (로컬) | **40/40** — 360×780·360×700·1920×945 · 🤝 제거·단골 2/점선 1·팀 컬러·금빛 링·AI 푸시아(`#c026d3`) 실선/틴트·내 동맹 블루 틴트·카드 틴트 농도 0.24~0.30·틴트 위 가독성 4.5:1 이상·영토 틴트 0.32/실선·범례 스와치·**부제 통일 `Lv.N · N위`(동맹·배신 글자 없음)·동맹 미니 국기 4개(CountryFlag SVG, 카드 안)·내 카드 국기+특화 칩 같은 줄·배신 깨진 하트 SVG 칩 R11(`#e5392e`/`#ef4a3e`/`#7f1a14`, 빨간 칩)·2동맹 체인 독일 국기 2개(`KR,CN`)·사우디 비동맹은 국기 없이 배신 칩·AI 차례 카드는 부제 유지 + `mn-turn` 배지·PC 동일**·배지 유지·무한 애니메이션 0·하단 띠 비겹침·막판 브리핑 지도 바깥·클릭 집중·AI 차례엔 팝업 없음/내 차례에 1회·자원 부족 비활성·가로 넘침 0·모바일/PC 오른쪽 끝 카드·건물·배지 프레임 안(여유 6.7~23.5px)·콘솔 오류 0 |
+| `node scripts/v11-verify.mjs` (로컬) | **33/33** — 카드 부제 통일·동맹국 미니 국기(KR 2·DE 1·CN 1·SA 2, 내 카드 특화 칩 같은 줄)·배신 아이콘 칩(중국 R6·사우디 R7, 깨진 하트 2조각) 포함 |
+| `WD_URL=https://world-diplomacy.vercel.app/ node scripts/v11-verify.mjs` (라이브) | **33/33** — `screens/v11-live/` |
+| `WD_URL=https://world-diplomacy.vercel.app/ node scripts/v111-preview.mjs` (라이브) | **40/40** — `screens/v111-live/`(`01-r9-living-mobile`·`02-country-focus-mobile`·`03-bid-myturn-poor-mobile`·`04-living-pc`·`05-chain-flags-mobile`) |
+| 라이브 번들 | `assets/index-BEj91pQx.js` 784,169B(gzip 241,823B) · `assets/index-CvHgbUhE.css` 185,579B(gzip 36,442B) |
+| Git | 커밋 `3fd3db4` — `bope28s/world-diplomacy` `main` 푸시 완료(이후 README 문서 커밋 포함) |
 
 ### 재현 · 산출물
-- `npm run states:v111` → `screens/v111-states/`(`state-r9-living`·`state-r3-bid-poor`·`state-r3-bid-ai`)
-- `npm run build && npm run preview:v111` → `screens/v111-preview/`(`01-r9-living-mobile`·`02-country-focus-mobile`·`03-bid-myturn-poor-mobile`·`04-living-pc`) — `CHROME_PATH`·`LD_LIBRARY_PATH`·`TMPDIR` 환경은 v11 검증과 동일
+- `npm run states:v111` → `screens/v111-states/`(`state-r9-living`·`state-r9-chain`·`state-r3-bid-poor`·`state-r3-bid-ai`)
+- `npm run build && npm run preview:v111` → `screens/v111-preview/`(`01-r9-living-mobile`·`02-country-focus-mobile`·`03-bid-myturn-poor-mobile`·`04-living-pc`·`05-chain-flags-mobile`) — `CHROME_PATH`·`LD_LIBRARY_PATH`·`TMPDIR` 환경은 v11 검증과 동일
+- 라이브 스크린샷: `screens/v111-live/`(`OUT=screens/v111-live WD_URL=https://world-diplomacy.vercel.app/ node scripts/v111-preview.mjs`), `screens/v11-live/`(`verify:v11`)
 - 시뮬레이션 출력: `screens/v111-sim-seed1.txt`·`screens/v111-sim-seed9001.txt`
 - 마이그레이션: 세이브 version **16**(v11.1). 예전 세이브의 `tradeCounts`는 `routeCounts` 초기값으로 복사됩니다.
 
