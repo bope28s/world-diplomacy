@@ -1207,6 +1207,8 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const submitted = c.submitted.includes(me.id);
   const myBid = c.bids[me.id] ?? 0;
   const stock = me.res[c.resource];
+  /** v11.1 — 최소 입찰 수량보다 자원이 적으면 입찰 버튼을 비활성으로 두고 이유를 보여 준다 */
+  const poor = stock < c.minBid;
   const [qty, setQty] = useState(Math.min(stock, Math.max(c.minBid, myBid || c.minBid)));
   const next = upcomingBidRound(game);
   const def = country(me.country);
@@ -1293,10 +1295,10 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!myTurn || qty < c.minBid || qty > stock}
+              disabled={!myTurn || poor || qty < c.minBid || qty > stock}
               onClick={() => onAction({ type: 'bid', qty })}
             >
-              {bidButtonLabel(myTurn, qty)}
+              {bidButtonLabel(myTurn, qty, poor, c.minBid)}
             </button>
           </div>
         </>

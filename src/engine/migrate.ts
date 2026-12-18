@@ -3,6 +3,10 @@ import { goalDefs } from '../data/goals';
 import { goldenRouteFor } from './golden';
 
 /**
+ * 세이브 형식 v11.1 — version 16.
+ *  · version 16에서 늘어난 필드: `Player.routeCounts`(지도 단골 항로 표시용 누적 교역).
+ *    예전 세이브의 `tradeCounts`가 있으면 `routeCounts` 초기값으로 복사한다(항로 표시 유지).
+ *
  * 세이브 형식 v11.0 — version 15.
  *  · version 15에서 늘어난 필드: `Player.memory`(외교 기억)·`flow`/`flowBase`(정세 연동 집계)·`memoryUse`.
  *    예전 세이브는 빈 값으로 시작한다(기억·집계 없이 이어서 진행 — 규칙·밸런스에 영향 없음).
@@ -15,7 +19,7 @@ import { goldenRouteFor } from './golden';
  *    version 10: `marketSold`·`tradeCounts`.
  * 그보다 오래된 형식은 규칙이 달라 초기화한다(화면에서 '이어하기'가 사라진다).
  */
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 
 export const SAVE_KEY = 'wd.game.v7';
 /** v6.x 시절 키 — 마이그레이션 뒤 지운다 */
@@ -71,6 +75,8 @@ function fillPlayer(p: Player): Player {
     // v8.0 — 이전 세이브는 발전마다 생산 +1을 받았으므로 Lv.3 이상은 성장형으로 본다
     branchChoice: p.branchChoice ?? (p.dev >= 3 ? 'growth' : undefined),
     tradeCounts: p.tradeCounts ?? {},
+    // v11.1 — 예전 세이브의 누적 교역 횟수를 단골 항로 표시용 초기값으로 복사한다
+    routeCounts: p.routeCounts ?? { ...(p.tradeCounts ?? {}) },
     alliedEver: p.alliedEver ?? [],
     alliancePaidPairs: p.alliancePaidPairs ?? [],
     retaliationPenalty: p.retaliationPenalty ?? null,

@@ -131,7 +131,7 @@ const m = await mk(360, 700);
 /* 1) 홈 — v11.0 표기 */
 {
   const txt = await m.locator('.home-foot span').first().innerText();
-  check('홈 버전 표기 v11.0', /v11\.0/.test(txt), txt);
+  check('홈 버전 표기 v11.1', /v11\.1/.test(txt), txt);
   await shot(m, '01-home-mobile');
 }
 
@@ -170,17 +170,53 @@ const m = await mk(360, 700);
   await loadState(m, 'state-living-warm');
   await tidy(m);
   const standing = await m.locator('.route.route-standing').count();
-  const ships = await m.locator('.ship.is-standing').count();
   check('단골 교역 항로 표시', standing >= 2, `${standing}개 선`);
-  check('상선 애니메이션', ships >= 2, `${ships}척`);
-  const gold = await m.locator('.line-pill.is-alliance.is-gold').count();
-  const silver = await m.locator('.line-pill.is-alliance.is-silver').count();
-  check('동맹 배지 금빛(3R+)', gold >= 1, `gold ${gold} · silver ${silver}`);
-  check('동맹 배지 은빛(신규)', silver >= 1, `silver ${silver}`);
+  // v11.1 — 무한 상선 애니메이션 제거(교역 순간 단발만), 동맹은 연결선 대신 팀 컬러
+  const ships = await m.locator('.ship.is-standing').count();
+  const indef = await m.evaluate(() => document.querySelectorAll('animateMotion[repeatCount="indefinite"]').length);
+  check('상선 무한 애니메이션 제거', ships === 0 && indef === 0, `ships ${ships} · indefinite ${indef}`);
+  const teamCards = await m.locator('.mnode.is-team').count();
+  const longRings = await m.locator('path.territory-ally-ring.is-long').count();
+  check('동맹 팀 컬러·3R+ 금빛 링', teamCards >= 2 && longRings >= 1, `team ${teamCards} · gold-ring ${longRings}`);
   const hatch = await m.locator('path.territory-hatch').count();
   check('배신 영토 빗금', hatch >= 1, `${hatch}개 영토`);
   const spec = await m.locator('.mn-allyspec .mas-item').count();
   check('내 핀 옆 동맹 특화 표식', spec >= 1, `${spec}개`);
+  // v11.1 최종 — 카드 부제 통일(모든 나라 Lv.N · N위) · 카드 안 동맹국 미니 국기 · 배신 아이콘 칩
+  const living = await m.evaluate(() =>
+    [...document.querySelectorAll('.mnode')].map((n) => ({
+      name: n.querySelector('.mn-top b')?.textContent ?? '',
+      sub: n.querySelector('.mn-sub')?.textContent ?? '',
+      flagCount: n.querySelectorAll('.al-flag').length,
+      flagSvgs: n.querySelectorAll('.al-flag svg.cflag').length,
+      specInRow: n.querySelectorAll('.mn-al .mn-allyspec .mas-item').length,
+      betray: n.querySelector('.al-betray')?.innerText.replace(/\s+/g, ' ').trim() ?? null,
+      betrayIcon: n.querySelectorAll('.al-betray svg path').length,
+      text: n.querySelector('.mn-card')?.innerText.replace(/\s+/g, ' ').trim() ?? '',
+    })),
+  );
+  const byName = Object.fromEntries(living.map((c) => [c.name, c]));
+  check(
+    '카드 부제 통일 — 모든 나라 `Lv.N · N위`(동맹·배신·차례 글자 없음)',
+    living.length === 4 && living.every((c) => /^Lv\.\d+ · \d+위$/.test(c.sub) && !/동맹|배신|차례/.test(c.sub)) && living.every((c) => !/동맹|배신/.test(c.text)),
+    living.map((c) => `${c.name}[${c.sub}]`).join(' '),
+  );
+  check(
+    '동맹국 카드 미니 국기 — 국가별 수(KR 2·DE 1·CN 1·SA 2) · 내 카드는 특화 칩과 같은 줄',
+    byName['한국']?.flagCount === 2 &&
+      byName['독일']?.flagCount === 1 &&
+      byName['중국']?.flagCount === 1 &&
+      byName['사우디']?.flagCount === 2 &&
+      living.every((c) => c.flagCount === c.flagSvgs) &&
+      byName['한국']?.specInRow === 2,
+    living.map((c) => `${c.name}:국기${c.flagCount}/svg${c.flagSvgs}/칩${c.specInRow}`).join(' '),
+  );
+  const betrayCards = living.filter((c) => c.betray);
+  check(
+    '배신 아이콘 칩 — 글자 배신 없이 깨진 하트 SVG + 해제 라운드',
+    betrayCards.length >= 1 && betrayCards.every((c) => /^R\d+$/.test(c.betray) && c.betrayIcon === 2 && !/배신/.test(c.text)),
+    betrayCards.map((c) => `${c.name}[${c.betray}/${c.betrayIcon}조각]`).join(' ') || '칩 없음',
+  );
   const warm = await m.evaluate(() => getComputedStyle(document.querySelector('.worldmap-stage')).getPropertyValue('--sea0').trim());
   check('바다 색온도(호황=따뜻함)', warm.toLowerCase() === '#8ad9cf', warm);
   await shot(m, '03-living-warm-mobile');
@@ -289,6 +325,16 @@ const pc = await mk(1920, 945);
   await tidy(pc);
   const standing = await pc.locator('.route.route-standing').count();
   check('PC — 단골 항로 표시', standing >= 2, `${standing}개`);
+  const pcMap = await pc.evaluate(() => ({
+    subs: [...document.querySelectorAll('.mnode .mn-sub')].map((e) => e.textContent ?? ''),
+    flags: document.querySelectorAll('.mnode .al-flag .cflag').length,
+    betray: document.querySelectorAll('.mnode .al-betray svg').length,
+  }));
+  check(
+    'PC — 카드 부제 Lv.N · N위 통일 · 미니 국기 6개 · 배신 아이콘 칩',
+    pcMap.subs.length === 4 && pcMap.subs.every((t) => /^Lv\.\d+ · \d+위$/.test(t)) && pcMap.flags === 6 && pcMap.betray >= 1,
+    JSON.stringify(pcMap),
+  );
   const ov = await overflow(pc);
   check('PC — 넘침 없음', ov.x <= 1 && ov.y <= 2, JSON.stringify(ov));
   await shot(pc, '09-living-pc');

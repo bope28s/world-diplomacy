@@ -67,6 +67,7 @@ import { CHAPTERS, chapterLabel, chapterOf } from '../src/data/chapters';
 import { previewRows, previewText } from '../src/lib/preview';
 import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/ResourceIcon';
 import GameScreen from '../src/components/GameScreen';
+import WorldMap from '../src/components/WorldMap';
 import RichText, { splitRich } from '../src/components/RichText';
 import { AidSheet, AllianceSheet, DealSheet, PersonaLine, TradeSheet } from '../src/components/ActionSheets';
 import { createElement } from 'react';
@@ -84,13 +85,16 @@ import { SAVE_VERSION, migrateSave } from '../src/engine/migrate';
 import {
   MEMORY_ROUNDS,
   MEMORY_THRESHOLD_CAP,
+  MEMORY_TOTAL_CAP,
   eventWeights,
   finalizeTrade,
   flowTrend,
   flowWindow,
   memoryEffect,
   memoriesAbout,
+  recordMemoryUse,
   remember,
+  valueOfRes,
 } from '../src/engine/game';
 import { LOOKAHEAD_TOP, LOOKAHEAD_W, estTradeAccept, lookaheadStats } from '../src/engine/ai';
 import { intentHint } from '../src/lib/intent';
@@ -156,7 +160,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 15, '버전 15 (v11)');
+  eq(g.version, 16, '버전 16 (v11.1)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -708,7 +712,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 15, '세이브 버전 15');
+  eq(g.version, 16, '세이브 버전 16');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -1797,10 +1801,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 {
   const g = base(475);
   const r3 = startRound(clone(g), 3);
+  // v11.1 — 입찰 공고 팝업 이벤트는 라운드 시작에 쌓지 않는다(플레이어 차례에 화면이 1회 띄운다)
   const open = (r3.events ?? []).find((e) => e.kind === 'bidOpen');
-  ok(!!open, 'R3 입찰 공고 이벤트');
-  eq(open?.data?.minBid, r3.contract.minBid, '공고 최소 수량');
-  ok([3, 6, 9].includes(open?.round ?? 0), '입찰 라운드 3·6·9');
+  ok(!open, 'R3 라운드 시작에는 입찰 공고 팝업 이벤트를 만들지 않는다');
+  ok(bidOpen(r3), 'R3 입찰은 열려 있다(계약 라운드 3·6·9)');
+  ok([3, 6, 9].includes(r3.contract.round), '입찰 라운드 3·6·9');
+  ok(r3.news.some((n) => n.text.includes('입찰') && n.text.includes('최소')), 'R3 속보 1줄에 입찰 안내 유지');
   const c = r3.contract;
   r3.players.forEach((p) => {
     p.res[c.resource] = Math.max(p.res[c.resource], c.minBid + 2);
@@ -2224,7 +2230,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 15, '세이브 버전 15');
+  eq(SAVE_VERSION, 16, '세이브 버전 16');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2232,7 +2238,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 15, '마이그레이션 후 버전 15');
+  eq(m?.version, 16, '마이그레이션 후 버전 16');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');
@@ -3151,7 +3157,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete v12.history;
   const m = migrateSave(v12);
   ok(!!m, 'v9.1 v12 세이브 이어하기');
-  eq(m?.version, 15, 'v11 v15로 올린다');
+  eq(m?.version, 16, 'v11.1 v16으로 올린다');
   ok(Array.isArray(m?.starHistory) && Array.isArray(m?.history), 'v9.1 새 필드 기본값(빈 배열)');
   eq(m?.players[0].res.food, g.players[0].res.food, 'v9.1 이어하기 — 자원 보존');
   const withHist = base(941);
@@ -3512,7 +3518,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v11\.0 ·/.test(home), 'v11 타이틀 — 버전 표기');
+  ok(/v11\.1 ·/.test(home), 'v11 타이틀 — 버전 표기');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -3971,8 +3977,17 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/zoom = true/.test(mapSrc) && /zoom\?: boolean/.test(mapSrc), 'v10 지도 — 확대 기본 켬(홈 배경은 끔)');
   ok(/zoom=\{false\}/.test(home), 'v10 지도 — 홈 배경은 전체 세계');
   ok(/route-golden/.test(mapSrc) && /황금 항로 · 제안/.test(mapSrc), 'v10 지도 — 황금 항로 금빛 점선 + 핀');
-  ok(/route-alliance/.test(mapSrc) && /route-trade/.test(mapSrc) && /route-betray/.test(mapSrc), 'v10 지도 — 동맹·교역·배신 선');
-  ok(/\.route-alliance \{[^}]*stroke: #1fb864/.test(css), 'v10 지도 — 동맹 초록 실선');
+  // v11.1 — 역할 분리: 외교=색상(영토 외곽선·카드 테두리), 무역=선(점선/금빛 실선), 배신=단발 선
+  ok(/territory-ally/.test(mapSrc) && /route-trade/.test(mapSrc) && /route-betray/.test(mapSrc), 'v11.1 지도 — 동맹 영토 외곽선·무역선·배신 단발선');
+  ok(/TEAM_MINE = '#2563eb'/.test(mapSrc) && /TEAM_AI = \[/.test(mapSrc), 'v11.1 지도 — 내 동맹과 AI 동맹 팀 컬러 분리');
+  ok(/\.mnode\.is-team \.mn-card \{[^}]*var\(--team/.test(css) && /\.mnode\.is-team\.is-team-long \.mn-card \{[^}]*team-gold/.test(css), 'v11.1 지도 — 카드 테두리 팀 컬러·3R+ 금빛 링');
+  // v11.1 피드백 — AI 동맹 점선 제거 → 실선, 대비 강화: 한색 틸 → 푸시아(#c026d3), 카드·영토 틴트 농도 상향
+  ok(/TEAM_AI = \['#c026d3'/.test(mapSrc) && !/is-team-ai[^{]*\{[^}]*dashed/.test(css), 'v11.1 동맹 — AI 동맹 점선 제거·푸시아(#c026d3) 실선 컬러');
+  ok(/\.mnode\.is-team \.mn-card \{[^}]*team-rgb/.test(css) && /--team-rgb/.test(mapSrc) && /fill=\{team \? team\.color : def\.color\}/.test(mapSrc), 'v11.1 동맹 — 카드·영토 같은 팀 컬러 반투명 틴트');
+  ok(/rgba\(var\(--team-rgb[^)]*\), 0\.24\) 0%, rgba\(var\(--team-rgb[^)]*\), 0\.30\) 100%/.test(css), 'v11.1 동맹 — 카드 틴트 농도 0.24~0.30 상향');
+  ok(/fillOpacity=\{team \? \(sel \? 0\.46 : 0\.32\)/.test(mapSrc), 'v11.1 동맹 — 영토 채우기 0.32 상향(선택 0.46)');
+  ok(/\.mnode\.is-team \.mn-star \{[^}]*#6b3b00/.test(css) && /\.mnode\.is-team \.mn-sub \{[^}]*#2d4760/.test(css), 'v11.1 동맹 — 틴트 위 별·숫자·부제 대비 유지');
+  ok(/\.v10-legend \.blg\.lg-ally \{[^}]*#c026d3/.test(css), 'v11.1 범례 — 동맹 로열블루·푸시아 팀 컬러 스와치');
   ok(/\.route-trade \{[^}]*stroke: #f4a51c/.test(css), 'v10 지도 — 교역 노랑 선');
   ok(/\.route-golden \{[^}]*stroke: #ffd23e/.test(css), 'v10 지도 — 황금 항로 금빛 선');
 
@@ -4780,8 +4795,11 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const ai = playerOf(g, 'ai-1');
   g.round = 5;
   linkAlly(g, 'me', ai.id, 3);
+  // v11.1 — 누적 교역(tradeCounts: 비밀임무)과 지도 항로(routeCounts)를 분리해 둔 상태
   me.tradeCounts = { [ai.id]: 5 };
   ai.tradeCounts = { [me.id]: 5 };
+  me.routeCounts = { [ai.id]: 5 };
+  ai.routeCounts = { [me.id]: 5 };
   ai.memory = [];
   active(g, 'me');
   const r = run(g, { type: 'betray', target: ai.id });
@@ -4789,8 +4807,11 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const victim = playerOf(r.state, ai.id);
   ok(memoriesAbout(r.state, victim, me.id).some((m) => m.kind === 'betrayal'), 'v11.0 배신 기억 — 피해국이 배신국을 5R 기억');
   ok(memoryEffect(r.state, victim, me.id).threshold > 0, 'v11.0 배신 기억 — 수락 기준 강화(+)');
-  eq(victim.tradeCounts?.[me.id] ?? 0, 0, 'v11.0 배신 — 단골 항로 초기화(누적 교역 0)');
-  eq(playerOf(r.state, me.id).tradeCounts?.[ai.id] ?? 0, 0, 'v11.0 배신 — 배신국 쪽 누적도 초기화');
+  // v11.1 — 배신은 지도 단골 항로(routeCounts)만 지우고, 비밀임무용 tradeCounts는 보존한다
+  eq(victim.routeCounts?.[me.id] ?? 0, 0, 'v11.1 배신 — 단골 항로(routeCounts) 초기화');
+  eq(playerOf(r.state, me.id).routeCounts?.[ai.id] ?? 0, 0, 'v11.1 배신 — 배신국 쪽 항로도 초기화');
+  eq(victim.tradeCounts?.[me.id] ?? 0, 5, 'v11.1 배신 — 다자 협력국 누적(tradeCounts)은 보존');
+  eq(playerOf(r.state, me.id).tradeCounts?.[ai.id] ?? 0, 5, 'v11.1 배신 — 배신국 쪽 tradeCounts도 보존');
 }
 
 /* (e) 지속적 상호 이익 거래 → 교역 대상 우선순위 */
@@ -5022,12 +5043,20 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 {
   const map = readFileSync('src/components/WorldMap.tsx', 'utf8');
   ok(/standingPairs/.test(map) && /route-standing/.test(map), 'v11.0 지도 — 단골 교역 항로');
-  ok(/animateMotion dur="7s" repeatCount="indefinite"/.test(map), 'v11.0 지도 — 상선 왕복 애니메이션');
+  // v11.1 — 무한 애니메이션·상선 왕복 제거: 교역 순간에만 단발 🚢 (fill="freeze")
+  ok(!/repeatCount="indefinite"/.test(map) && !/<animateMotion dur="7s"/.test(map), 'v11.1 지도 — 무한 상선·도트 애니메이션 제거');
+  ok(/animateMotion dur="0\.85s" fill="freeze"/.test(map) && /trade-arrive/.test(map), 'v11.1 지도 — 교역 순간 단발 🚢 + 도착 나라 반짝임');
   ok(/territory-hatch/.test(map) && /wd-hatch/.test(map), 'v11.0 지도 — 배신 영토 빗금');
-  ok(/is-gold/.test(map) && /allyRounds/.test(map), 'v11.0 지도 — 동맹 배지 은빛→금빛');
+  ok(/is-team-long/.test(map) && /allyRounds/.test(map) && /TEAM_GOLD/.test(map), 'v11.1 지도 — 동맹 3R+ 금빛 링');
   ok(/mn-allyspec/.test(map), 'v11.0 지도 — 내 핀 옆 동맹 특화 자원 표식');
   ok(/sea-stop-0/.test(map) && /--sea0/.test(map), 'v11.0 지도 — 정세별 바다 색온도');
-  ok(/STANDING_TRADE_MIN = 3/.test(map), 'v11.0 지도 — 단골 항로 기준 누적 3회');
+  ok(/STANDING_TRADE_MIN = 3/.test(map), 'v11.1 지도 — 단골 항로 기준 누적 3회');
+  // v11.1 — 🤝 악수 배지·동맹 연결선·상시 배신 점선 제거, 무역선은 routeCounts 기준
+  ok(!/🤝/.test(map) && !/route-alliance/.test(map) && !/hostilePairs/.test(map), 'v11.1 지도 — 🤝 배지·동맹선·상시 배신선 제거');
+  ok(/routeCounts\?\.\[b\.id\]/.test(map), 'v11.1 지도 — 단골 항로는 routeCounts(배신해도 tradeCounts 보존)');
+  ok(/focusCls/.test(map) && /is-dim/.test(map) && /is-focus/.test(map), 'v11.1 지도 — 나라 클릭 시 연결 무역선만 강조');
+  ok(/mnode-badge|is-bid/.test(map) && /is-warn/.test(map), 'v11.1 지도 — 🔒·! 배지 유지');
+  ok(/bld-branch/.test(map) && /'경제' : '외교'/.test(map), 'v11.1 지도 — 💰 경제·⭐ 외교 배지 유지');
 
   const gs = readFileSync('src/components/GameScreen.tsx', 'utf8');
   ok(/endgameBrief\(game, me\)/.test(gs) && /v11-endgame/.test(gs), 'v11.0 화면 — 막판 브리핑 1줄');
@@ -5045,9 +5074,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/decisiveMoments\(game, rows\)/.test(res) && /결정적 순간/.test(res), 'v11.0 결과 — 결정적 순간 타임라인');
 
   const css = readFileSync('src/index.css', 'utf8');
-  for (const sel of ['.route-standing', '.territory-hatch', '.line-pill.is-alliance.is-gold', '.mn-allyspec', '.v11-endgame', '.v11-intent', '.decisive .dc-row']) {
-    ok(css.includes(sel), `v11.0 CSS — ${sel}`);
+  for (const sel of ['.route-standing', '.route-standing-glow', '.territory-hatch', '.mnode.is-team .mn-card', '.trade-arrive', '.mn-allyspec', '.v11-endgame', '.v11-intent', '.v101-bid.is-open.is-poor', '.decisive .dc-row']) {
+    ok(css.includes(sel), `v11.1 CSS — ${sel}`);
   }
+  // v11.1 — 성능: SVG 선·배·배신선 필터/무한 대시, 덱 무한 box-shadow 제거
+  ok(!/standingFlow|betrayDash|goldenFlow|deckPulse|hatchPulse|nodeTurn|bidBannerPulse/.test(css), 'v11.1 성능 — 무한 선 대시·덱/카드/배너 무한 애니메이션 제거');
+  ok(!/\.v10-map \.route-golden \{[^}]*filter/.test(css) && !/\.v10-map \.route-standing \{[^}]*filter/.test(css) && !/\.route-betray \{[^}]*filter/.test(css), 'v11.1 성능 — SVG 선·배신선 filter: drop-shadow 제거');
 }
 
 /* (n) 문구 정리 — 8개국 부정적 표현 제거 · 버전 표기 */
@@ -5061,7 +5093,258 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(country('SA').abilityDetail.includes('풍부한 에너지 생산으로'), 'v11.0 문구 — 사우디 능력 설명');
   ok(country('BR').abilityDetail.includes('세계 교역의 중심이 됩니다'), 'v11.0 문구 — 브라질 능력 설명');
   const home = readFileSync('src/components/Home.tsx', 'utf8');
-  ok(/v11\.0 ·/.test(home), 'v11.0 홈 — 버전 표기');
+  ok(/v11\.1 ·/.test(home), 'v11.1 홈 — 버전 표기');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v11.1 — 지도 정리 · 성능 최적화 · 규칙 버그 수정
+   ═══════════════════════════════════════════════════════════ */
+
+/* (a) routeCounts ↔ tradeCounts 분리 — 실질 교역은 둘 다 +1, 배신은 routeCounts만 */
+{
+  const g = base(11101);
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  me.res = { money: 20, food: 20, energy: 20, tech: 20 };
+  ai.res = { money: 20, food: 20, energy: 20, tech: 20 };
+  finalizeTrade(g, me, ai, { food: 2 }, { energy: 2 }, me.id);
+  eq(me.routeCounts?.[ai.id] ?? 0, 1, 'v11.1 분리 — 실질 교역 시 routeCounts +1');
+  eq(me.tradeCounts?.[ai.id] ?? 0, 1, 'v11.1 분리 — 실질 교역 시 tradeCounts +1');
+  eq(ai.routeCounts?.[me.id] ?? 0, 1, 'v11.1 분리 — 상대 routeCounts도 +1');
+  eq(ai.tradeCounts?.[me.id] ?? 0, 1, 'v11.1 분리 — 상대 tradeCounts도 +1');
+  // 같은 구성 맞바꿈은 어느 쪽에도 쌓지 않는다
+  finalizeTrade(g, me, ai, { food: 1 }, { food: 1 }, me.id);
+  eq(me.routeCounts?.[ai.id] ?? 0, 1, 'v11.1 분리 — 비실질 교환은 routeCounts 미집계');
+  eq(me.tradeCounts?.[ai.id] ?? 0, 1, 'v11.1 분리 — 비실질 교환은 tradeCounts 미집계');
+
+  // 마이그레이션: 예전 세이브(tradeCounts만 있음)는 routeCounts 초기값으로 복사
+  const old = base(11102);
+  const om = playerOf(old, 'me');
+  const oa = playerOf(old, 'ai-1');
+  old.version = 15;
+  om.tradeCounts = { [oa.id]: 4 };
+  delete om.routeCounts;
+  const mig = migrateSave(old);
+  ok(!!mig, 'v11.1 마이그레이션 — v15 세이브 이어하기');
+  eq(mig?.players[0].routeCounts?.[oa.id] ?? 0, 4, 'v11.1 마이그레이션 — 기존 tradeCounts를 routeCounts 초기값으로 복사');
+  eq(mig?.version, 16, 'v11.1 마이그레이션 — 버전 16');
+}
+
+/* (b) 정세 교역 집계 — 실질 교역 1건당 flow.trades +1, 특화국 칸은 양국 각각 */
+{
+  const g = base(11103);
+  g.flow = undefined;
+  g.flowBase = undefined;
+  const me = playerOf(g, 'me'); // KR → 특화 tech
+  const za = playerOf(g, 'ai-2'); // ZA → 특화 energy
+  const de = playerOf(g, 'ai-1'); // DE → 특화 tech
+  eq(country(me.country).specialty, 'tech', 'v11.1 정세 — KR 특화 tech');
+  eq(country(za.country).specialty, 'energy', 'v11.1 정세 — ZA 특화 energy');
+  me.res = { money: 20, food: 20, energy: 20, tech: 20 };
+  za.res = { money: 20, food: 20, energy: 20, tech: 20 };
+  de.res = { money: 20, food: 20, energy: 20, tech: 20 };
+  finalizeTrade(g, me, za, { tech: 2 }, { energy: 2 }, me.id);
+  eq(g.flow?.trades ?? 0, 1, 'v11.1 정세 — 실질 교역 1건당 flow.trades 정확히 +1(양국 호출로 2가 되지 않음)');
+  eq(g.flow?.spec.tech.trade ?? 0, 1, 'v11.1 정세 — 특화국(KR) 활동 반영');
+  eq(g.flow?.spec.energy.trade ?? 0, 1, 'v11.1 정세 — 특화국(ZA) 활동 반영');
+  eq(g.flow?.spec.money.trade ?? 0, 0, 'v11.1 정세 — 관계없는 특화 칸은 그대로');
+  finalizeTrade(g, me, de, { food: 2 }, { energy: 2 }, me.id);
+  eq(g.flow?.trades ?? 0, 2, 'v11.1 정세 — 두 번째 교역도 1건당 +1');
+  eq(g.flow?.spec.tech.trade ?? 0, 3, 'v11.1 정세 — 기술국 두 나라(KR·DE) 각각 특화 칸 +1');
+  // 같은 구성 맞바꿈은 정세 집계에도 넣지 않는다
+  const before = g.flow?.trades ?? 0;
+  finalizeTrade(g, me, za, { food: 1 }, { food: 1 }, me.id);
+  eq(g.flow?.trades ?? 0, before, 'v11.1 정세 — 비실질 교환은 flow.trades 미증가');
+}
+
+/* (c) 외교 기억 총보정 상한 — base 기준 ±0.3, 대사 근거는 결과를 뒤집었을 때만 */
+{
+  const setup = (seed: number) => {
+    const g = base(seed);
+    const ai = playerOf(g, 'ai-1');
+    const me = playerOf(g, 'me');
+    ai.style = 'rival';
+    ai.memory = [];
+    ai.partners = [me.id]; // 신규 교역 −0.1 제거
+    ai.res = { money: 50, food: 20, energy: 10, tech: 10 };
+    me.res = { money: 50, food: 20, energy: 10, tech: 10 };
+    ai.stars = 5;
+    me.stars = 1;
+    g.round = 2;
+    // 적대 관계 +0.22 — relations 키는 id 사전순 `a|b`
+    g.relations[[ai.id, me.id].sort().join('|')] = { score: -2, noAllyUntil: 0 };
+    return { g, ai, me };
+  };
+  const setScore = (g: GameState, a: string, b: string, score: number) => {
+    g.relations[[a, b].sort().join('|')] = { score, noAllyUntil: 0 };
+  };
+  ok(MEMORY_TOTAL_CAP === 0.3, 'v11.1 기억 — 총보정 상한 ±0.3');
+  // 적대(+0.22)+배신(+0.15)=+0.37 → base 기준 상한으로 +0.30 (rival base 1.22 → 1.52)
+  // 비율 1.55(💰31 ↔ 💰20): 상한 적용 시 수락, 예전(관계 보정 뒤 +0.3 → 1.59)이면 거절
+  const a = setup(11104);
+  remember(a.ai, 'betrayal', a.me.id, a.g.round);
+  const v = aiTradeVerdict(a.g, a.ai, a.me, { money: 31 }, { money: 20 });
+  eq(v.verdict, 'accept', 'v11.1 기억 — 총보정 상한을 base 기준으로 적용(관계+기억 0.37→0.30)');
+  eq(a.g.memoryUse ?? null, null, 'v11.1 기억 — 기억이 결과를 뒤집지 않으면 대사 근거를 남기지 않는다');
+  // 비율 1.48(💰37 ↔ 💰25): 기억 없으면 수락, 배신 기억으로 거절로 뒤집힘 → 기록
+  const b = setup(11105);
+  remember(b.ai, 'betrayal', b.me.id, b.g.round);
+  const v2 = aiTradeVerdict(b.g, b.ai, b.me, { money: 37 }, { money: 25 });
+  eq(v2.verdict, 'counter', 'v11.1 기억 — 배신 기억이 수락을 역제안으로 뒤집는다');
+  eq(b.g.memoryUse?.kind ?? null, 'betrayal', 'v11.1 기억 — 결과를 뒤집었을 때만 recordMemoryUse 기록');
+  // 완화 기억 — 적대 없음(base 1.22), tradeCrisis −0.05 → 1.17. 비율 1.20(💰24 ↔ 💰20): 없으면 역제안, 있으면 수락
+  const c = setup(11106);
+  setScore(c.g, c.ai.id, c.me.id, 0);
+  remember(c.ai, 'tradeCrisis', c.me.id, c.g.round);
+  const v3 = aiTradeVerdict(c.g, c.ai, c.me, { money: 24 }, { money: 20 });
+  eq(v3.verdict, 'accept', 'v11.1 기억 — 완화 기억으로 역제안→수락 뒤집힘(1.20 vs 1.17)');
+  eq(c.g.memoryUse?.kind ?? null, 'tradeCrisis', 'v11.1 기억 — 완화 기억이 결과를 뒤집으면 기록');
+  // 기억이 없는 같은 조건은 역제안(기준 1.22) — 위 완화가 기억 때문임을 확인
+  const d = setup(11108);
+  setScore(d.g, d.ai.id, d.me.id, 0);
+  eq(aiTradeVerdict(d.g, d.ai, d.me, { money: 24 }, { money: 20 }).verdict, 'counter', 'v11.1 기억 — 같은 조건에서 기억이 없으면 역제안');
+}
+
+/* (d) 두 수 앞 판단 — 입찰 후 같은 계약 재입찰 금지 · 유지비 부족 과대평가 제거 */
+{
+  const aiSrc = readFileSync('src/engine/ai.ts', 'utf8');
+  ok(/bidSubmitted/.test(aiSrc) && /out\.bidSubmitted = true/.test(aiSrc) && /!after\.bidSubmitted/.test(aiSrc), 'v11.1 두 수 앞 — 입찰 후속 행동은 같은 계약을 다시 입찰로 세지 않는다');
+  ok(!/if \(gap\.any\) best = Math\.max\(best, 5\.6/.test(aiSrc) && /fixable/.test(aiSrc) && /moneyCost/.test(aiSrc), 'v11.1 두 수 앞 — 유지비 부족을 무조건 5.6점 후속 가치로 치지 않는다');
+}
+
+/* (e) 수 읽기 힌트 — 전략적으로 의미 있는 상대만 */
+{
+  const g = base(11107);
+  g.round = 2;
+  g.contract = { ...g.contract, resolved: true };
+  const me = playerOf(g, 'me');
+  const ai = playerOf(g, 'ai-1');
+  me.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  me.stars = 0;
+  ai.stars = 5;
+  ai.dev = 1;
+  const cost = devCost(g, ai);
+  ai.res = { money: Math.max(0, cost.money - 1), food: 10, energy: cost.energy + 2, tech: cost.tech + 2 };
+  for (const p of g.players) if (p.isAI && p.id !== ai.id) p.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  ok(intentHint(g, me) === null, 'v11.1 수 읽기 — 줄 자원도 없고 순위 경쟁도 아니면 발전 힌트를 띄우지 않는다');
+  me.res.money = 1;
+  const h1 = intentHint(g, me);
+  ok(!!h1 && h1.kind === 'dev', 'v11.1 수 읽기 — 내가 부족 자원을 줄 수 있으면 힌트', JSON.stringify(h1));
+  me.res.money = 0;
+  ai.stars = 1; // 나와 별 차 1 — 순위 경쟁
+  const h2 = intentHint(g, me);
+  ok(!!h2 && h2.kind === 'dev', 'v11.1 수 읽기 — 순위 경쟁 중인 상대면 힌트', JSON.stringify(h2));
+}
+
+/* (f) 입찰 팝업·배너 — 내 차례 1회, 자원 부족 시 비활성 */
+{
+  eq(bidButtonLabel(true, 3, true, 4), '자원 부족 · 4 필요', 'v11.1 입찰 버튼 — 자원 부족 문구');
+  eq(bidButtonLabel(true, 3, false, 4), '3개 비공개 입찰 (턴 소모)', 'v11.1 입찰 버튼 — 기존 문구 유지');
+  const gs = readFileSync('src/components/GameScreen.tsx', 'utf8');
+  const sheets = readFileSync('src/components/ActionSheets.tsx', 'utf8');
+  const css = readFileSync('src/index.css', 'utf8');
+  ok(/bidNoticeRound/.test(gs) && /if \(!bidOpen\(game\)\) return/.test(gs) && /myTurnNow/.test(gs), 'v11.1 입찰 팝업 — 내 차례에만 1회');
+  ok(/if \(bidNoticeRound\.current === game\.round\) return/.test(gs), 'v11.1 입찰 팝업 — 라운드당 1회');
+  ok(!/boot-bid/.test(gs), 'v11.1 입찰 팝업 — 라운드 시작·이어하기 첫 프레임에 띄우지 않는다');
+  ok(/disabled=\{poor\}/.test(gs) && /입찰하기/.test(gs) && /자원 부족 · \$\{evMin\} 필요/.test(gs), 'v11.1 입찰 팝업 — 자원 부족 시 [입찰하기] 비활성 + 이유');
+  ok(/is-poor/.test(gs) && /\.v101-bid\.is-open\.is-poor \{/.test(css), 'v11.1 상단 배너 — 자원 부족 시 비활성 톤(노란 강조 제거)');
+  ok(/const poor = stock < c\.minBid/.test(sheets) && /bidButtonLabel\(myTurn, qty, poor, c\.minBid\)/.test(sheets), 'v11.1 입찰 시트 — 자원 부족 시 버튼 비활성');
+}
+
+/* (g) 하단 띠 우선순위 · 막판 브리핑 지도 바깥 */
+{
+  const gs = readFileSync('src/components/GameScreen.tsx', 'utf8');
+  ok(/!earlyAdvice && !earlyIntent/.test(gs), 'v11.1 하단 띠 — 참모·수 읽기 힌트가 있으면 TIP 숨김');
+  const stageIdx = gs.indexOf('v51-stage v10-stage');
+  const endIdx = gs.indexOf('v11-endgame');
+  const mapIdx = gs.indexOf('v51-map-wrap');
+  const endCount = gs.split('v11-endgame').length - 1;
+  ok(stageIdx >= 0 && endIdx > stageIdx && endIdx < mapIdx && endCount === 1, 'v11.1 막판 브리핑 — 지도 바깥(지도 위 띠)에 한 번만 배치');
+}
+
+/* (h) v11.1 최종 — 1안(카드 안 동맹국 미니 국기) · 부제 통일(동맹·배신·차례 글자 제거) · 배신 아이콘 칩 */
+{
+  const map = readFileSync('src/components/WorldMap.tsx', 'utf8');
+  const css = readFileSync('src/index.css', 'utf8');
+  ok(/import CountryFlag from '\.\/CountryFlag'/.test(map), 'v11.1 최종 — WorldMap이 인라인 SVG CountryFlag를 쓴다');
+  ok(/export const ALLY_FLAG_MAX = 2/.test(map) && /out\.length >= ALLY_FLAG_MAX/.test(map), 'v11.1 최종 — 카드 안 동맹국 미니 국기는 최대 2개(ALLY_FLAG_MAX)');
+  ok(/const nodeSub = \(p: Player\): string => `Lv\.\$\{p\.dev\} · \$\{rankIdx\(p\.id\)\}위`/.test(map), 'v11.1 최종 — nodeSub는 모든 나라를 `Lv.N · N위`로 통일');
+  ok(!/meShort/.test(map) && !/· \$\{meShort\} 동맹/.test(map) && !/배신 R\$\{banUntil/.test(map) && !/· 차례/.test(map), 'v11.1 최종 — 부제에서 동맹·배신·차례 글자 제거');
+  ok(/function BetrayBreakIcon/.test(map) && /#e5392e/.test(map) && /#ef4a3e/.test(map) && /#7f1a14/.test(map) && /<BetrayBreakIcon \/>/.test(map), 'v11.1 최종 — 배신 고립 아이콘(깨진 하트 두 조각 SVG, 빨간 fill·진한 stroke)');
+  ok(/const betrayBanOf = \(p: Player\): number =>[\s\S]{0,260}banUntil >= state\.round \? banUntil : 0/.test(map), 'v11.1 최종 — 배신 고립 판정은 기존 banUntil 기준(라운드 지나면 해제)');
+  ok(/className="al-betray"[\s\S]{0,400}<BetrayBreakIcon \/>[\s\S]{0,80}<b>R\{ban \+ 1\}<\/b>/.test(map), 'v11.1 최종 — 배신 칩은 아이콘 + 해제 라운드 R…만("배신" 글자 없음)');
+  ok(/className="mn-al"[\s\S]{0,1400}className="mn-allyspec"/.test(map), 'v11.1 최종 — 내 카드 미니 국기와 특화 칩이 같은 줄(.mn-al)');
+  ok(/\.mnode \.mn-al \.al-flag \{[^}]*background: #fff/.test(css) && /\.mnode \.mn-al \.al-flag \.cflag \{[^}]*width: 14\.5px[^}]*height: 9\.7px/.test(css), 'v11.1 최종 CSS — 미니 국기 흰 테두리 칩(14.5×9.7px)');
+  ok(/\.mnode \.mn-al \.al-betray \{[^}]*background: #fff1f0[^}]*border: 1px solid #d9483b[^}]*color: #a61b12/.test(css), 'v11.1 최종 CSS — 배신 아이콘 칩 빨간 톤(#fff1f0·#d9483b·#a61b12)');
+  ok(/\.mn-allyspec \{[^}]*margin-top: 0/.test(css), 'v11.1 최종 CSS — 특화 칩은 국기와 같은 줄에 정렬');
+  ok(/\.mnode \.mn-al \{[^}]*flex-wrap: wrap[^}]*max-width: 88px/.test(css) && /\.mnode \.mn-al \.al-flags \{/.test(css), 'v11.1 최종 CSS — 동맹 2개인 내 카드는 국기·특화 칩을 두 줄로 접어 카드가 넓어지지 않는다');
+  ok(/Math\.max\(84, 128 \/ s0\)/.test(map), 'v11.1 최종 — 카드 세 줄 높이에 맞춘 앙커 최소 간격(128px)');
+
+  // SSR로 실제 카드 마크업·부제·미니 국기·배신 아이콘 칩을 확인한다(2동맹 체인 상태)
+  const g = createGame({ simulation: true, countries: ['KR', 'DE', 'CN', 'SA'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed: 20261218 });
+  const me = g.players.find((p) => p.country === 'KR')!;
+  const de = g.players.find((p) => p.country === 'DE')!;
+  const cn = g.players.find((p) => p.country === 'CN')!;
+  const sa = g.players.find((p) => p.country === 'SA')!;
+  me.isAI = false;
+  me.name = '나';
+  g.myId = me.id;
+  g.phase = 'play';
+  g.round = 9;
+  me.allyIds = [de.id];
+  de.allyIds = [me.id, cn.id];
+  cn.allyIds = [de.id];
+  sa.allyIds = [];
+  me.allySince = { [de.id]: 4 };
+  de.allySince = { [me.id]: 4, [cn.id]: 8 };
+  cn.allySince = { [de.id]: 8 };
+  me.stars = 15;
+  de.stars = 18;
+  cn.stars = 13;
+  sa.stars = 11;
+  me.dev = 4;
+  de.dev = 5;
+  cn.dev = 4;
+  sa.dev = 3;
+  g.lastBetrayal = { byId: sa.id, toId: me.id, round: 8, serial: 77, resource: 'energy', amount: 3 };
+  g.relations[[me.id, sa.id].sort().join('|')] = { score: -3, noAllyUntil: 10 };
+  // WorldMap은 useLayoutEffect를 써서 SSR마다 경고를 찍는다 — 점검 출력만 깔끔하게 경고를 잠시 묶는다
+  const ssrMap = (state: GameState) => {
+    const orig = console.error;
+    console.error = () => {};
+    try {
+      return renderToStaticMarkup(createElement(WorldMap, { state }));
+    } finally {
+      console.error = orig;
+    }
+  };
+  const html = ssrMap(g);
+  const nodes = html.split('<button').slice(1);
+  const nodeOf = (short: string) => nodes.find((n) => n.includes(`<b>${short}</b>`)) ?? '';
+  const subOf = (short: string) => (nodeOf(short).match(/class="mn-sub">([^<]*)</) ?? [])[1] ?? '';
+  const flagIds = (short: string) => [...nodeOf(short).matchAll(/class="al-flag" data-country="([A-Z]{2})"/g)].map((m) => m[1]);
+  const visibleOf = (short: string) => nodeOf(short).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  eq([subOf('한국'), subOf('독일'), subOf('중국'), subOf('사우디')], ['Lv.4 · 2위', 'Lv.5 · 1위', 'Lv.4 · 3위', 'Lv.3 · 4위'], 'v11.1 최종 SSR — 카드 부제는 모두 Lv.N · N위');
+  ok(['한국', '독일', '중국', '사우디'].every((s) => !/동맹|배신|차례/.test(subOf(s))), 'v11.1 최종 SSR — 부제에 동맹·배신·차례 글자 없음');
+  eq(flagIds('독일'), ['KR', 'CN'], 'v11.1 최종 SSR — 독일 카드에 미니 국기 2개(한국·중국, allyIds 순서)');
+  eq([flagIds('한국'), flagIds('중국'), flagIds('사우디')], [['DE'], ['DE'], []], 'v11.1 최종 SSR — 한국·중국 국기 1개씩 · 비동맹 사우디 국기 없음');
+  ok(/class="mn-al"><span class="al-flags"><span class="al-flag" data-country="DE">[\s\S]*?class="mn-allyspec"/.test(nodeOf('한국')), 'v11.1 최종 SSR — 내 카드 미니 국기와 특화 칩이 같은 줄(.mn-al)');
+  const saNode = nodeOf('사우디');
+  ok(/class="al-betray"[^>]*>[\s\S]*?<b>R11<\/b>/.test(saNode) && /aria-label="배신 고립 — R11 해제"/.test(saNode), 'v11.1 최종 SSR — 배신 고립 사우디 카드에 아이콘 칩 + R11');
+  ok(/<svg class="betray-break-ic"[^>]*>[\s\S]*?<path[\s\S]*?<path/.test(saNode), 'v11.1 최종 SSR — 배신 칩에 깨진 하트 SVG 두 조각');
+  ok(!/배신/.test(visibleOf('사우디')) && !/동맹|배신/.test([visibleOf('한국'), visibleOf('독일'), visibleOf('중국')].join(' ')), 'v11.1 최종 SSR — 카드에 보이는 글자에 배신·동맹 없음');
+  // AI 차례여야 부제는 그대로 순위, 차례는 mn-turn 배지로 드러난다
+  g.activeId = de.id;
+  const htmlTurn = ssrMap(g);
+  const deTurn = htmlTurn.split('<button').slice(1).find((n) => n.includes('<b>독일</b>')) ?? '';
+  ok(/class="mn-sub">Lv\.5 · 1위</.test(deTurn) && /class="mn-turn">차례</.test(deTurn), 'v11.1 최종 SSR — AI 차례 카드도 부제는 순위 유지, 차례는 mn-turn 배지');
+  // 동맹이 3개로 늘어도 미니 국기는 최대 2개까지
+  de.allyIds = [me.id, cn.id, sa.id];
+  sa.allyIds = [de.id];
+  g.activeId = me.id;
+  const htmlCap = ssrMap(g);
+  const deCap = htmlCap.split('<button').slice(1).find((n) => n.includes('<b>독일</b>')) ?? '';
+  eq([...deCap.matchAll(/class="al-flag" data-country="([A-Z]{2})"/g)].map((m) => m[1]), ['KR', 'CN'], 'v11.1 최종 SSR — 동맹이 3개여도 미니 국기는 최대 2개');
 }
 
 /* 결과 */

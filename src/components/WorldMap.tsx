@@ -2,9 +2,11 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import type { GameState, Player } from '../types';
 import { country } from '../data/countries';
 import ResourceIcon, { UIIcon } from './ResourceIcon';
+import CountryFlag from './CountryFlag';
 import RichText from './RichText';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
 import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
+import { RULES } from '../data/rules';
 import { buildingAsset } from '../lib/buildings';
 
 export { BUILDING_H, buildingStage, buildingAsset } from '../lib/buildings';
@@ -19,6 +21,26 @@ const K = MAP_VB_H / 389;
 
 /** v10.0 — 지도 위 건물 확대(기존 25~38px → 40~62px). 값은 CSS `--bh`로도 넘긴다 */
 export const MAP_BUILDING_H = [46, 52, 58, 64, 70];
+
+/**
+ * v11.1 — 지도 역할 분리: 발전 = 건물, 무역 = 선, 외교 = 색상.
+ *  · 단골 항로 기준 누적 3회(1~2회는 얇은 점선, 3회+는 굵은 금빛 실선)
+ *  · 동맹 팀 컬러: 내가 낀 동맹은 로열블루, AI끼리 동맹은 푸시아/에메랄드 계열(실선 · 같은 팀 틴트)
+ *    v11.1 대비 강화 — AI 1번 색은 한색(틸) 대신 로열블루와 확연히 갈리는 푸시아(#c026d3)로
+ */
+export const STANDING_TRADE_MIN = 3;
+/** v11.1 — 카드 안에 표시하는 동맹국 미니 국기 최대 개수(동맹은 최대 2개) */
+export const ALLY_FLAG_MAX = 2;
+const TEAM_MINE = '#2563eb';
+const TEAM_AI = ['#c026d3', '#059669', '#64748b'];
+const TEAM_GOLD = '#ffc72c';
+
+/** '#2563eb' → '37, 99, 235' — CSS rgba(var(--team-rgb), α) 틴트용 */
+const hexRgb = (hex: string): string => {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+};
 
 export function projectOnMap(lon: number, lat: number): [number, number] {
   const [x, y] = projectLonLat(lon, lat);
@@ -115,8 +137,17 @@ interface View {
   hStage: number;
 }
 
-/** 픽셀 여백 — 건물(위)·이름 카드(아래)·양옆 카드가 경계와 하단 정보 띠에 가리지 않게 */
-const PAD = { x: 56, top: 100, bottom: 112 };
+/**
+ * 픽셀 여백 — 건물(위)·이름 카드(아래)·양옆 카드가 경계와 하단 정보 띠에 가리지 않게.
+ * v11.1 — 하단 띠(참모·수 읽기·속보)가 나라 카드 아래쪽을 가리지 않도록 아래 여백을 늘렸다.
+ * v11.1 피드백 — 오른쪽 끝 나라(한국·호주 등)의 카드 테두리와 건물 배지(경제/외교)가 지도 프레임에
+ *   잘리지 않도록 x는 카드 반폭(+3R+ 금빛 링·그림자) 기준으로 잡고, 건물 반폭·배지 돌출은 나라별로 더한다.
+ */
+const PAD = { x: 66, top: 100, bottom: 120 };
+/** 건물 이미지 최대 가로 비율(au-5 283×200 → 폭/높이≈1.42)의 절반 */
+const BUILDING_HALF_RATIO = 0.72;
+/** 건물 오른쪽으로 돌출되는 경제/외교 배지(16px) + 테두리·그림자 여유 */
+const BRANCH_BADGE_OVERHANG = 22;
 
 /**
  * v10.0 — 동적 확대 계산.
@@ -155,7 +186,9 @@ function computeView(raw: Marker[], w: number, availH: number, zoom: boolean): {
     0.15,
     Math.min((w - PAD.x * 2) / rawBb.bw, (availH - padTop - padBottom) / rawBb.bh, w / 300),
   );
-  const minSep = Math.min(300, Math.max(74, 112 / s0));
+  // v11.1 최종 — 카드 세 번째 줄(미니 국기·배신 칩)로 카드가 높아진 만큼 앙커 최소 간격을 넓혀
+  //   모바일에서 이웃 카드(중국–사우디 등)가 서로 가리지 않게 한다.
+  const minSep = Math.min(300, Math.max(84, 128 / s0));
   // 2차 — 국가 앵커가 서로 겹치지 않게 밀어 낸다(지도 안으로 제한)
   const pts = raw.map((m) => ({ id: m.player.id, x: m.x, y: m.y }));
   for (let iter = 0; iter < 14; iter += 1) {
@@ -183,11 +216,21 @@ function computeView(raw: Marker[], w: number, availH: number, zoom: boolean): {
     }
   }
   const bb = bboxOf(pts);
+  // v11.1 피드백 — 가장 왼쪽·오른쪽에 놓인 나라 기준으로 건물 반폭과 오른쪽 경제/외교 배지 돌출을 여백에 반영
+  const buildingScale = w >= 900 ? 1.25 : 1;
+  const buildingHalfPx = (dev: number) =>
+    MAP_BUILDING_H[Math.min(5, Math.max(1, Math.round(dev))) - 1] * BUILDING_HALF_RATIO * buildingScale;
+  const leftPt = pts.reduce((a, b) => (b.x < a.x ? b : a));
+  const rightPt = pts.reduce((a, b) => (b.x > a.x ? b : a));
+  const leftP = raw.find((m) => m.player.id === leftPt.id)?.player;
+  const rightP = raw.find((m) => m.player.id === rightPt.id)?.player;
+  const padLeft = Math.max(PAD.x, leftP ? buildingHalfPx(leftP.dev) + 4 : 0);
+  const padRight = Math.max(PAD.x, rightP ? buildingHalfPx(rightP.dev) + (rightP.branchChoice ? BRANCH_BADGE_OVERHANG : 4) : 0);
   const cx = (bb.minX + bb.maxX) / 2;
   const cy = (bb.minY + bb.maxY) / 2;
   // 최대 확대 — viewBox 폭이 300 지도단위보다 좁아지지 않게(래스터 해상도·과대 확대 방지)
   const sMax = w / 300;
-  let s = Math.min((w - PAD.x * 2) / bb.bw, Math.max(120, availH - padTop - padBottom) / bb.bh, sMax);
+  let s = Math.min((w - padLeft - padRight) / bb.bw, Math.max(120, availH - padTop - padBottom) / bb.bh, sMax);
   s = Math.max(0.2, s);
   const contentH = bb.bh * s + padTop + padBottom;
   // 위아래로 약간의 지도 문맥(최대 약 48px 안팎)만 남기고 바다는 잘라 낸다
@@ -197,14 +240,41 @@ function computeView(raw: Marker[], w: number, availH: number, zoom: boolean): {
   const hStage = Math.max(170, Math.min(availH, want));
   const vw = w / s;
   const vh = hStage / s;
-  let vx = cx - vw / 2;
+  // 좌우 여백이 다르므로 패딩까지 포함한 범위의 중심을 맞춘다
+  const pcx = cx + (padRight - padLeft) / (2 * s);
+  let vx = pcx - vw / 2;
   // v10.1 — 상단 여백을 정확히 padTop으로 고정해 하단은 오버레이 띠(참모·팁·속보) 위에 노드 카드가 머물게 한다
   let vy = contentH <= availH + 1 ? bb.minY - padTop / s : cy - vh / 2;
   if (vw <= MAP_W) vx = Math.max(0, Math.min(MAP_W - vw, vx));
   if (vh <= MAP_H) vy = Math.max(0, Math.min(MAP_H - vh, vy));
   // 가로도 지도 밖으로 못 나가게(세로는 바다 색과 이어지므로 바운딩을 부드럽게)
-  if (vw >= MAP_W) vx = cx - vw / 2;
+  if (vw >= MAP_W) vx = pcx - vw / 2;
   return { view: { vx, vy, vw, vh, s, hStage }, placed: pts };
+}
+
+/**
+ * v11.1 최종 — 카드 배신 고립 칩 아이콘: 가운데가 금이 간 붉은 하트(깨진 고리·균열 형태).
+ * 작은 크기(13px)에서도 읽히게 두 조각을 뚜렷한 지그재그 틈으로 나눠 stroke/fill을 선명하게 둔다.
+ */
+function BetrayBreakIcon({ size = 13 }: { size?: number }) {
+  return (
+    <svg className="betray-break-ic" width={size} height={size} viewBox="0 0 24 24" aria-hidden focusable="false">
+      <path
+        d="M10.7 6 8.8 8.8 11.4 11.4 8.4 14.2 11 17 10.7 20.4C5 15.8 1.9 12.1 1.9 8.1 1.9 5.2 3.9 3 6.7 3 8.6 3 10 4.2 10.7 6Z"
+        fill="#e5392e"
+        stroke="#7f1a14"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M13.3 6 11.4 8.8 14 11.4 11 14.2 13.6 17 13.3 20.4C19 15.8 22.1 12.1 22.1 8.1 22.1 5.2 20.1 3 17.3 3 15.4 3 14 4.2 13.3 6Z"
+        fill="#ef4a3e"
+        stroke="#7f1a14"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 function Building({ stage, countryId }: { stage: number; countryId: Player['country'] }) {
@@ -291,70 +361,145 @@ export default function WorldMap({
   const pctX = (x: number) => `${((x - vx) / vw) * 100}%`;
   const pctY = (y: number) => `${((y - vy) / vh) * 100}%`;
   const at = (id?: string | null) => (id ? placed.find((m) => m.id === id) : undefined);
+  /** 화면 픽셀 1px에 해당하는 지도 단위 */
+  const pxPerMap = size.w ? size.w / vw : 1;
+  /** 선은 흔히 휘는 앵커(겹침 방지로 밀어낸 실제 카드 위치)를 쓴다 */
+  const pa = (m: Marker): { x: number; y: number } => {
+    const p = placed.find((x) => x.id === m.player.id);
+    return p ? { x: p.x, y: p.y } : { x: m.x, y: m.y };
+  };
 
-  const alliancePairs = useMemo(() => {
-    const out: { key: string; a: Marker; b: Marker }[] = [];
+  /** v11.1 — AI끼리 동맹 쌍마다 다른 모던 팀 컬러(푸시아 → 에메랄드 → 슬레이트, 내 동맹과 섞이지 않게) */
+  const aiPairColors = useMemo(() => {
+    const pairs: string[] = [];
     for (let i = 0; i < markers.length; i += 1) {
       for (let j = i + 1; j < markers.length; j += 1) {
-        if (isAllied(state, markers[i].player.id, markers[j].player.id)) out.push({ key: `al-${markers[i].player.id}-${markers[j].player.id}`, a: markers[i], b: markers[j] });
+        const a = markers[i].player.id;
+        const b = markers[j].player.id;
+        if (a === state.myId || b === state.myId) continue;
+        if (isAllied(state, a, b)) pairs.push(a < b ? `${a}|${b}` : `${b}|${a}`);
       }
     }
-    return out;
+    const map = new Map<string, string>();
+    [...new Set(pairs)].sort().forEach((k, i) => map.set(k, TEAM_AI[i % TEAM_AI.length]));
+    return map;
   }, [markers, state]);
 
-  /**
-   * v11.0 — 단골 교역 항로: 두 나라 사이 누적 실질 교역이 3회 이상이면 상시 항로로 유지한다.
-   * 배신이 일어나면 엔진이 그 두 나라의 tradeCounts를 지우므로 항로도 즉시 사라진다(다시 쌓아야 복구).
-   */
-  const STANDING_TRADE_MIN = 3;
-  const standingPairs = useMemo(() => {
-    const out: { key: string; a: Marker; b: Marker }[] = [];
-    for (let i = 0; i < markers.length; i += 1) {
-      for (let j = i + 1; j < markers.length; j += 1) {
-        const a = markers[i].player;
-        const b = markers[j].player;
-        const n = Math.min(a.tradeCounts?.[b.id] ?? 0, b.tradeCounts?.[a.id] ?? 0);
-        if (n >= STANDING_TRADE_MIN) out.push({ key: `st-${a.id}-${b.id}`, a: markers[i], b: markers[j] });
-      }
-    }
-    return out;
-  }, [markers]);
-
-  /** 동맹 지속 라운드 — 3라운드 이상이면 은빛 → 금빛 */
+  /** 동맹 지속 라운드 — 3라운드 이상이면 금빛 링으로 깊어진다 */
   const allyRounds = (a: Player, b: Player) => {
     const since = Math.max(a.allySince?.[b.id] ?? state.round, b.allySince?.[a.id] ?? state.round);
     return Math.max(1, state.round - since + 1);
   };
 
-  const tradePairs = useMemo(() => {
-    const out: { key: string; a: Marker; b: Marker }[] = [];
+  /**
+   * v11.1 — 나라별 동맹 팀 정보(연결선 대신 색상).
+   *  · kind 'mine' — 내가 낀 동맹(나 + 내 동맹국 모두 같은 팀 컬러)
+   *  · kind 'ai'   — AI끼리 동맹(쌍마다 다른 색)
+   *  · long        — 3라운드 이상 지속된 동맹이 하나라도 있으면 금빛 링 포인트
+   */
+  const teamOf = (id: string): { kind: 'mine' | 'ai'; color: string; long: boolean } | null => {
+    const p = markers.find((m) => m.player.id === id)?.player;
+    if (!p) return null;
+    const allies = (p.allyIds ?? []).filter((aid) => state.players.some((x) => x.id === aid));
+    if (!allies.length) return null;
+    const mine = id === state.myId || allies.includes(state.myId);
+    let color = TEAM_MINE;
+    if (!mine) {
+      for (const aid of allies) {
+        const key = id < aid ? `${id}|${aid}` : `${aid}|${id}`;
+        const c = aiPairColors.get(key);
+        if (c) {
+          color = c;
+          break;
+        }
+      }
+    }
+    const long = allies.some((aid) => {
+      const other = markers.find((m) => m.player.id === aid)?.player;
+      return !!other && allyRounds(p, other) >= 3;
+    });
+    return { kind: mine ? 'mine' : 'ai', color, long };
+  };
+
+  /**
+   * v11.1 — 누적 교역 항로(routeCounts 기준).
+   *  · 1~2회: 얇은 점선 · 3회 이상: 굵고 선명한 금빛 실선(단골 항로)
+   *  · 배신하면 엔진이 routeCounts만 지우므로 항로만 사라지고 tradeCounts(비밀임무)는 남는다.
+   */
+  const routePairs = useMemo(() => {
+    const out: { key: string; a: Marker; b: Marker; n: number }[] = [];
     for (let i = 0; i < markers.length; i += 1) {
       for (let j = i + 1; j < markers.length; j += 1) {
-        const a = markers[i];
-        const b = markers[j];
-        if ((a.player.tradedThisRound ?? []).includes(b.player.id) || (b.player.tradedThisRound ?? []).includes(a.player.id)) {
-          out.push({ key: `tr-${a.player.id}-${b.player.id}`, a, b });
-        }
+        const a = markers[i].player;
+        const b = markers[j].player;
+        const n = Math.min(a.routeCounts?.[b.id] ?? 0, b.routeCounts?.[a.id] ?? 0);
+        if (n >= 1) out.push({ key: `rt-${a.id}-${b.id}`, a: markers[i], b: markers[j], n });
       }
     }
     return out;
   }, [markers]);
+  const standingPairs = useMemo(() => routePairs.filter((p) => p.n >= STANDING_TRADE_MIN), [routePairs]);
+  const lightPairs = useMemo(() => routePairs.filter((p) => p.n < STANDING_TRADE_MIN), [routePairs]);
 
-  const hostilePairs = useMemo(() => {
-    const out: { key: string; a: Marker; b: Marker; betray: boolean }[] = [];
-    for (let i = 0; i < markers.length; i += 1) {
-      for (let j = i + 1; j < markers.length; j += 1) {
-        const a = markers[i];
-        const b = markers[j];
-        if (isAllied(state, a.player.id, b.player.id)) continue;
-        const rel = relationOf(state, a.player.id, b.player.id);
-        if (rel.noAllyUntil >= state.round || rel.score <= -2) {
-          out.push({ key: `ho-${a.player.id}-${b.player.id}`, a, b, betray: rel.noAllyUntil >= state.round });
+  /** 나라를 선택하면 그 나라와 이어진 무역선만 또렸하게, 나머지는 흐리게 */
+  const focusCls = (aId: string, bId: string) =>
+    !selectedId ? '' : aId === selectedId || bId === selectedId ? ' is-focus' : ' is-dim';
+
+  /**
+   * v11.1 — 무역선이 나라 카드에 가리지 않도록 휘는 정도를 고른다.
+   * 카드가 크고 가까운 두 나라는 곡선이 카드를 피해 크게 휘어야 하므로, 휨을 픽셀 기준(0~124px)으로 시험한다.
+   * base의 부호는 어느 쪽(위/아래)을 먼저 시도할지에만 쓴다.
+   */
+  const routeCurve = (a: Marker, b: Marker, base: number): string => {
+    const A = pa(a);
+    const B = pa(b);
+    const dx = B.x - A.x;
+    const dy = B.y - A.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const mx = (A.x + B.x) / 2;
+    const my = (A.y + B.y) / 2;
+    const rx = 68 / pxPerMap;
+    const ry = 56 / pxPerMap;
+    const cy0 = 14 / pxPerMap;
+    const sgn0 = base >= 0 ? 1 : -1;
+    const evalOff = (offPx: number) => {
+      const off = offPx / pxPerMap;
+      const cx = mx + nx * off;
+      const cy = my + ny * off;
+      let cost = Math.abs(offPx) * 0.014;
+      for (const m of placed) {
+        for (let t = 0.14; t <= 0.9; t += 0.08) {
+          const u = 1 - t;
+          const sx = u * u * A.x + 2 * u * t * cx + t * t * B.x;
+          const sy = u * u * A.y + 2 * u * t * cy + t * t * B.y;
+          const e = Math.hypot((sx - m.x) / rx, (sy - (m.y + cy0)) / ry);
+          if (e < 1) cost += 1 - e;
         }
       }
+      return {
+        cost,
+        d: `M${A.x.toFixed(1)} ${A.y.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${B.x.toFixed(1)} ${B.y.toFixed(1)}`,
+      };
+    };
+    let best = evalOff(0);
+    for (const px of [18, 40, 66, 94, 124]) {
+      for (const offPx of [sgn0 * px, -sgn0 * px]) {
+        const r = evalOff(offPx);
+        if (r.cost < best.cost) best = r;
+      }
     }
-    return out;
-  }, [markers, state]);
+    return best.d;
+  };
+
+  /** 배신 영토 빗금 — 외교 고립(배신 직후·보복 응징) 상태 */
+  const hatchOf = (p: Player) =>
+    p.noAllyUntil >= state.round ||
+    (!!state.lastBetrayal &&
+      state.lastBetrayal.byId === p.id &&
+      state.lastBetrayal.round <= state.round &&
+      state.round <= state.lastBetrayal.round + RULES.alliance.noAllyRounds);
 
   const golden = useMemo(() => {
     const g = state.goldenRoute;
@@ -364,6 +509,8 @@ export default function WorldMap({
     if (!a || !b) return null;
     return { a, b };
   }, [markers, state.goldenRoute]);
+  const goldenA = golden ? pa(golden.a) : null;
+  const goldenB = golden ? pa(golden.b) : null;
 
   const bidding = bidOpen(state);
 
@@ -414,57 +561,47 @@ export default function WorldMap({
     const sorted = [...state.players].sort((a, b) => b.stars - a.stars || a.id.localeCompare(b.id));
     return sorted.findIndex((p) => p.id === id) + 1;
   };
-  const meP = state.players.find((p) => p.id === state.myId);
-  const meShort = meP ? country(meP.country).short : '';
+  /**
+   * v11.1 최종 — 동맹·배신 여부는 카드·영토 색과 미니 국기·배신 아이콘 칩으로 드러나고,
+   * 차례는 `.mn-turn` 배지가 보여 주므로 부제('.mn-sub')는 모든 나라가 같은 형식으로 통일한다.
+   * (나·동맹·배신·AI 차례 불문) 항상 `Lv.4 · 2위` — 레벨과 순위만 보여 준다.
+   */
+  const nodeSub = (p: Player): string => `Lv.${p.dev} · ${rankIdx(p.id)}위`;
 
-  const nodeSub = (p: Player): string => {
-    const lv = `Lv.${p.dev}`;
-    if (p.id === state.myId) return `${lv} · ${rankIdx(p.id)}위`;
-    if (isAllied(state, state.myId, p.id)) return `${lv} · ${meShort} 동맹`;
-    const rel = relationOf(state, state.myId, p.id);
-    if (rel.noAllyUntil >= state.round) return `${lv} · 배신 R${rel.noAllyUntil + 1}`;
-    if (p.id === state.activeId) return `${lv} · 차례`;
-    return `${lv} · ${rankIdx(p.id)}위`;
+  /**
+   * v11.1 최종 — 배신 고립 중인 나라의 해제 라운드(noAllyUntil+1). 고립이 아니면 0.
+   * 배신 직후 표식은 나와의 관계뿐 아니라 외교 고립(제3자 배신 포함)까지 카드에 남긴다.
+   */
+  const betrayBanOf = (p: Player): number => {
+    const rel = p.id === state.myId ? { score: 0, noAllyUntil: 0 } : relationOf(state, state.myId, p.id);
+    const banUntil = Math.max(rel.noAllyUntil ?? 0, p.noAllyUntil ?? 0);
+    return banUntil >= state.round ? banUntil : 0;
   };
 
-  const lineLabels: { key: string; x: number; y: number; cls: string; text: string }[] = [];
-  const placedPx: [number, number][] = [];
-  const pxPerMap = size.w ? size.w / vw : 1;
-  // 화면 픽셀 기준 최소 간격 — 선 이름표가 서로·나라 노드에 겹치지 않게 곡선 위 자리를 골라 옮긴다
-  const tooClose = (p: [number, number], minPx: number, others: [number, number][]) =>
-    others.some((q) => Math.hypot((p[0] - q[0]) * pxPerMap, (p[1] - q[1]) * pxPerMap) < minPx);
-  const nodePts: [number, number][] = placed.map((m) => [m.x, m.y]);
-  const TRIES = [0.5, 0.4, 0.6, 0.32, 0.68, 0.24, 0.76, 0.16, 0.84];
-  const pickOnCurve = (
-    a: Marker,
-    b: Marker,
-    bend: number,
-    minPillPx: number,
-    avoidPx: number,
-    fallback = false,
-  ): [number, number] | null => {
-    for (const t of TRIES) {
-      const p = curvePoint([a.x, a.y], [b.x, b.y], bend, t);
-      if (!tooClose(p, minPillPx, placedPx) && !tooClose(p, avoidPx, nodePts)) {
-        placedPx.push(p);
-        return p;
-      }
+  /**
+   * v11.1 최종(1안) — 카드 안 동맹국 미니 국기. 현재 동맹을 맺고 있는 상대국(참전 중인 나라만)을 최대 2개 돌려준다.
+   * allyIds 순서를 따르고, 같은 나라는 한 번만 넣는다.
+   */
+  const alliedPlayersOf = (p: Player): Player[] => {
+    const out: Player[] = [];
+    for (const aid of p.allyIds ?? []) {
+      if (aid === p.id) continue;
+      const other = state.players.find((x) => x.id === aid);
+      if (!other || out.some((x) => x.id === other.id)) continue;
+      out.push(other);
+      if (out.length >= ALLY_FLAG_MAX) break;
     }
-    if (fallback) {
-      const p = curvePoint([a.x, a.y], [b.x, b.y], bend, 0.5);
-      placedPx.push(p);
-      return p;
-    }
-    return null;
+    return out;
   };
+
   // 황금 항로 핀은 가장 중요한 이름표 — 곡선 위 자리를 골라 잡되, 나라 이름 카드·건물과 겹치면 선 옆으로 띄운다
   const goldenMid = (() => {
-    if (!golden) return null;
+    if (!golden || !goldenA || !goldenB) return null;
     const stageW = size.w;
     const stageH = zoom ? hStage : size.h;
     if (!stageW || !stageH) return null;
-    const dx = golden.b.x - golden.a.x;
-    const dy = golden.b.y - golden.a.y;
+    const dx = goldenB.x - goldenA.x;
+    const dy = goldenB.y - goldenA.y;
     const len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len;
     const ny = dx / len;
@@ -500,7 +637,7 @@ export default function WorldMap({
       }, 0);
     let best: { p: [number, number]; cost: number } | null = null;
     for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
-      const base = curvePoint([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3, t);
+      const base = curvePoint([goldenA.x, goldenA.y], [goldenB.x, goldenB.y], -0.3, t);
       for (const offPx of [0, 40, -40, 64, -64, 88, -88, 112, -112, 138, -138, 166, -166, 194, -194]) {
         const off = offPx / pxPerMap;
         const p: [number, number] = [base[0] + nx * off, base[1] + ny * off];
@@ -508,97 +645,17 @@ export default function WorldMap({
         const cy = ((p[1] - vy) / vh) * stageH;
         if (!inStage(cx, cy)) continue;
         if (clearOfNodes(cx, cy)) {
-          placedPx.push(p);
           return p;
         }
         const cost = overlapArea(cx, cy);
         if (!best || cost < best.cost) best = { p, cost };
       }
     }
-    if (best && best.cost < overlapArea(((golden.a.x + golden.b.x) / 2 - vx) / vw * stageW, ((golden.a.y + golden.b.y) / 2 - vy) / vh * stageH)) {
-      placedPx.push(best.p);
+    if (best && best.cost < overlapArea(((goldenA.x + goldenB.x) / 2 - vx) / vw * stageW, ((goldenA.y + goldenB.y) / 2 - vy) / vh * stageH)) {
       return best.p;
     }
-    const fb = curvePoint([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3, 0.5);
-    placedPx.push(fb);
-    return fb;
+    return curvePoint([goldenA.x, goldenA.y], [goldenB.x, goldenB.y], -0.3, 0.5);
   })();
-  /**
-   * v11.0 — 동맹 결속 배지 자리 고르기.
-   * 곡선 위 자리가 나라 카드에 가리면 선에서 수직으로 띄워 본다(모바일 360px에서도 겹치지 않게).
-   * 그래도 없으면 선 가운데에 얹는다 — 배지는 동맹을 알아보는 표식이라 생략하지 않는다.
-   */
-  const pickBadge = (a: Marker, b: Marker, bend: number): [number, number] => {
-    const stageW = size.w;
-    const stageH = zoom ? hStage : size.h;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len;
-    const ny = dx / len;
-    // 나라 카드·건물 영역은 화면 픽셀로 계산해 배지가 그 위에 얹히지 않게 한다
-    const boxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
-    const bScale = stageW >= 900 ? 1.25 : 1;
-    for (const m of placed) {
-      const pl = markers.find((x) => x.player.id === m.id)?.player;
-      const lv = Math.min(5, Math.max(1, pl?.dev ?? 1));
-      const bh = MAP_BUILDING_H[lv - 1] * bScale;
-      const ax = ((m.x - vx) / vw) * stageW;
-      const ay = ((m.y - vy) / vh) * stageH;
-      const halfB = bh * 0.62 + 6;
-      boxes.push({ x1: ax - halfB, y1: ay - 9 - bh - 4, x2: ax + halfB, y2: ay + 2 });
-      boxes.push({ x1: ax - 64, y1: ay, x2: ax + 64, y2: ay + 56 });
-    }
-    if (ovBand.top > 0) boxes.push({ x1: -9999, y1: -9999, x2: 9999, y2: ovBand.top });
-    if (ovBand.bottom > 0) boxes.push({ x1: -9999, y1: stageH - ovBand.bottom, x2: 9999, y2: 9999 });
-    const halfW = 16;
-    const halfH = 16;
-    const clearOf = (cx: number, cy: number) =>
-      cx >= halfW + 2 &&
-      cx <= stageW - halfW - 2 &&
-      cy >= halfH + 2 &&
-      cy <= stageH - halfH - 2 &&
-      boxes.every((r) => cx + halfW <= r.x1 || cx - halfW >= r.x2 || cy + halfH <= r.y1 || cy - halfH >= r.y2);
-    if (stageW && stageH) {
-      for (const t of TRIES) {
-        const base = curvePoint([a.x, a.y], [b.x, b.y], bend, t);
-        for (const offPx of [0, 20, -20, 38, -38, 56, -56, 76, -76]) {
-          const off = offPx / pxPerMap;
-          const p: [number, number] = [base[0] + nx * off, base[1] + ny * off];
-          const cx = ((p[0] - vx) / vw) * stageW;
-          const cy = ((p[1] - vy) / vh) * stageH;
-          if (clearOf(cx, cy)) {
-            placedPx.push(p);
-            return p;
-          }
-        }
-      }
-    }
-    const fb = curvePoint([a.x, a.y], [b.x, b.y], bend, 0.5);
-    placedPx.push(fb);
-    return fb;
-  };
-  for (const pair of alliancePairs) {
-    const p = pickBadge(pair.a, pair.b, 0.14);
-    // v11.0 — 동맹 결속 배지: 3라운드 이상 지속하면 은빛 → 금빛
-    const long = allyRounds(pair.a.player, pair.b.player) >= 3;
-    lineLabels.push({
-      key: `lb-${pair.key}`,
-      x: p[0],
-      y: p[1],
-      cls: `is-alliance is-badge ${long ? 'is-gold' : 'is-silver'}`,
-      text: '🤝',
-    });
-  }
-  for (const pair of tradePairs) {
-    const p = pickOnCurve(pair.a, pair.b, -0.13, 72, 60);
-    if (p) lineLabels.push({ key: `lb-${pair.key}`, x: p[0], y: p[1], cls: 'is-trade', text: '교역' });
-  }
-  for (const pair of hostilePairs) {
-    if (!pair.betray) continue;
-    const p = pickOnCurve(pair.a, pair.b, 0.22, 72, 60);
-    if (p) lineLabels.push({ key: `lb-${pair.key}`, x: p[0], y: p[1], cls: 'is-hostile', text: '배신' });
-  }
 
   return (
     <div ref={boxRef} className={`worldmap ${zoom ? 'is-zoom' : 'is-full'} ${detailed ? 'is-detailed' : ''} ${className ?? ''}`}>
@@ -623,15 +680,8 @@ export default function WorldMap({
             </linearGradient>
             {/* v11.0 — 배신 금지 기간의 영토 빗금 패턴 */}
             <pattern id="wd-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <line x1="0" y1="0" x2="0" y2="7" stroke="#ff5a4d" strokeWidth="2.2" strokeOpacity="0.5" />
+              <line x1="0" y1="0" x2="0" y2="7" stroke="#ff3b2b" strokeWidth="2.6" strokeOpacity="0.72" />
             </pattern>
-            <filter id="wd-glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="1.4" result="b" />
-              <feMerge>
-                <feMergeNode in="b" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
           </defs>
           <rect x={vx - 50} y={vy - 50} width={vw + 100} height={vh + 100} fill="url(#wd-ocean)" />
           {/* 배경 지도(래스터)는 지도 좌표(0..1000 × 0..417) 그대로 — viewBox 확대에 맞춰 함께 잘린다 */}
@@ -641,110 +691,61 @@ export default function WorldMap({
               const d = COUNTRY_PATHS[p.country];
               if (!d) return null;
               const def = country(p.country);
+              const team = teamOf(p.id);
+              const sel = selectedId === p.id;
               return (
-                <path
-                  key={p.id}
-                  d={d}
-                  fill={def.color}
-                  fillOpacity={selectedId === p.id ? 0.55 : 0.34}
-                  stroke={def.color}
-                  strokeWidth={selectedId === p.id ? 2.4 : 1.3}
-                  strokeOpacity={0.8}
-                  vectorEffect="non-scaling-stroke"
-                />
+                <g key={p.id}>
+                  {/* v11.1 — 동맹은 선 대신 영토 안쪽 팀 컬러 반투명 틴트 + 실선 외곽선 + 카드 테두리(3R+는 금빛 바깥 링) */}
+                  {team && (
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={team.long ? TEAM_GOLD : team.color}
+                      strokeWidth={team.long ? 7 : 4.6}
+                      strokeOpacity={team.long ? 0.95 : 0.55}
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                      className={`territory-ally-ring is-${team.kind} ${team.long ? 'is-long' : ''}`}
+                    />
+                  )}
+                  <path
+                    d={d}
+                    fill={team ? team.color : def.color}
+                    fillOpacity={team ? (sel ? 0.46 : 0.32) : sel ? 0.55 : 0.34}
+                    stroke={team ? team.color : def.color}
+                    strokeWidth={team ? (team.long ? 3.2 : 2.6) : sel ? 2.4 : 1.3}
+                    strokeOpacity={team ? 1 : 0.8}
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                    className={team ? `territory-ally is-${team.kind}` : undefined}
+                  />
+                </g>
               );
             })}
           </g>
 
-          {/* v11.0 — 배신 금지 기간: 해당 영토에 은은한 붉은 사선(빗금) */}
+          {/* v11.0 — 배신 금지 기간: 해당 영토에 은은한 붉은 사선(빗금) — 정적, 애니메이션 없음 */}
           <g transform={`translate(${FIT.ox} ${FIT.oy * K}) scale(${FIT.sx} ${FIT.sy * K})`} className="hatch-layer" aria-hidden>
             {state.players.map((p) => {
               const d = COUNTRY_PATHS[p.country];
               if (!d) return null;
-              if (p.noAllyUntil < state.round) return null;
+              if (!hatchOf(p)) return null;
               return <path key={`h-${p.id}`} d={d} fill="url(#wd-hatch)" stroke="none" className="territory-hatch" />;
             })}
           </g>
-
-          {/* 황금 항로 — 금빛 점선(가장 먼저 그려 다른 선 아래에 깔리게) */}
-          {golden && at(golden.a.player.id) && at(golden.b.player.id) && (
-            <g className="route-golden-wrap">
-              <path
-                d={curve([golden.a.x, golden.a.y], [golden.b.x, golden.b.y], -0.3)}
-                className="route route-golden"
-                style={{ strokeWidth: 3.4 * u, strokeDasharray: `${7.5 * u} ${5.5 * u}` }}
-              />
-            </g>
-          )}
-
-          {hostilePairs.map((pair) => (
-            <path
-              key={pair.key}
-              d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.22)}
-              className={`route ${pair.betray ? 'route-betray' : 'route-hostile'}`}
-              style={{ strokeWidth: 2.6 * u, strokeDasharray: `${4.5 * u} ${4.5 * u}` }}
-            />
-          ))}
-
-          {tradePairs.map((pair) => (
-            <path
-              key={pair.key}
-              d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], -0.13)}
-              className="route route-trade"
-              style={{ strokeWidth: 2.8 * u, strokeDasharray: `${6 * u} ${5 * u}` }}
-            />
-          ))}
-
-          {/* v11.0 — 단골 교역 항로(누적 3회 이상): 상시 항로 + 오가는 상선 애니메이션 */}
-          {standingPairs.map((pair) => {
-            if (!at(pair.a.player.id) || !at(pair.b.player.id)) return null;
-            const d = curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], -0.09);
-            return (
-              <g key={pair.key} className="standing-route">
-                <path d={d} className="route route-standing" style={{ strokeWidth: 2.2 * u, strokeDasharray: `${2 * u} ${6 * u}` }} />
-                <text className="ship is-standing" textAnchor="middle" dy="4" style={{ fontSize: `${13 * u}px` }}>
-                  🚢
-                  <animateMotion dur="7s" repeatCount="indefinite" path={d} />
-                </text>
-                <circle r={2.4 * u} className="standing-dot">
-                  <animateMotion dur="7s" begin="3.5s" repeatCount="indefinite" path={d} />
-                </circle>
-              </g>
-            );
-          })}
-
-          {alliancePairs.map((pair) => {
-            const fresh =
-              !!allyFx &&
-              ((allyFx.a === pair.a.player.id && allyFx.b === pair.b.player.id) ||
-                (allyFx.a === pair.b.player.id && allyFx.b === pair.a.player.id));
-            return (
-              <g key={pair.key}>
-                <path
-                  d={curve([pair.a.x, pair.a.y], [pair.b.x, pair.b.y], 0.14)}
-                  pathLength={1}
-                  className={`route route-alliance ${fresh ? 'is-new' : ''}`}
-                  style={{ strokeWidth: 3.6 * u }}
-                />
-                {fresh && (
-                  <text x={(pair.a.x + pair.b.x) / 2} y={(pair.a.y + pair.b.y) / 2 - 8} textAnchor="middle" className="ally-pop" style={{ fontSize: `${15 * u}px` }}>
-                    🤝
-                  </text>
-                )}
-              </g>
-            );
-          })}
 
           {tradeFx &&
             (() => {
               const a = at(tradeFx.a);
               const b = at(tradeFx.b);
-              if (!a || !b) return null;
+              const ma = markers.find((m) => m.player.id === tradeFx.a);
+              const mb = markers.find((m) => m.player.id === tradeFx.b);
+              if (!a || !b || !ma || !mb) return null;
               return (
                 <g key={tradeFx.key}>
                   <text className="ship" textAnchor="middle" dy="4" style={{ fontSize: `${15 * u}px` }}>
                     🚢
-                    <animateMotion dur="0.85s" fill="freeze" path={curve([a.x, a.y], [b.x, b.y], -0.13)} />
+                    <animateMotion dur="0.85s" fill="freeze" path={routeCurve(ma, mb, 0.14)} />
                   </text>
                 </g>
               );
@@ -757,7 +758,7 @@ export default function WorldMap({
               if (!a || !b) return null;
               const path = curve([a.x, a.y], [b.x, b.y], 0.22);
               const mid = curvePoint([a.x, a.y], [b.x, b.y], 0.22, 0.5);
-              // v11.0 — 배신 순간: 동맹선·단골 항로가 가운데서 끊어지며 사라진다(양끝 → 가운데로 말려 들어감)
+              // v11.0 — 배신 순간에만: 빨간 선이 가운데서 끊어지며 번쩍 사라진다(상시 배신 선은 없다)
               const halfA = `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${(a.x + mid[0]) / 2} ${(a.y + mid[1]) / 2} ${mid[0].toFixed(1)} ${mid[1].toFixed(1)}`;
               const halfB = `M${b.x.toFixed(1)} ${b.y.toFixed(1)}Q${(b.x + mid[0]) / 2} ${(b.y + mid[1]) / 2} ${mid[0].toFixed(1)} ${mid[1].toFixed(1)}`;
               return (
@@ -800,15 +801,6 @@ export default function WorldMap({
             })}
         </svg>
 
-        {/* 선 이름표(동맹·교역·배신·황금 항로) — 화면 픽셀 크기 고정 */}
-        <div className="worldmap-labels" aria-hidden>
-          {lineLabels.map((l) => (
-            <span key={l.key} className={`line-pill ${l.cls}`} style={{ left: pctX(l.x), top: pctY(l.y) }}>
-              {l.text}
-            </span>
-          ))}
-        </div>
-
         {/* 나라 노드 — 건물 + 이름 카드가 한 버튼 */}
         <div className="worldmap-markers">
           {placed.map((m) => {
@@ -841,6 +833,47 @@ export default function WorldMap({
             );
           })}
 
+          {/* v11.1 — 무역선 레이어: 건물 위·카드 아래(z-index 1). 앵커(실제 카드 위치)끼리 잇고 다른 카드를 피해 휜다 */}
+          <svg
+            className="worldmap-routes"
+            viewBox={`${vx.toFixed(2)} ${vy.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`}
+            preserveAspectRatio="none"
+            aria-hidden
+          >
+            {/* 황금 항로 — 금빛 점선(정적) */}
+            {golden && goldenA && goldenB && (() => {
+              const gd = curve([goldenA.x, goldenA.y], [goldenB.x, goldenB.y], -0.3);
+              return (
+                <g className={`route-golden-wrap${focusCls(golden.a.player.id, golden.b.player.id)}`}>
+                  <path d={gd} className="route route-golden-glow" style={{ strokeWidth: 8 * u }} />
+                  <path d={gd} className="route route-golden" style={{ strokeWidth: 3.2 * u, strokeDasharray: `${7.5 * u} ${5.5 * u}` }} />
+                </g>
+              );
+            })()}
+
+            {/* 누적 1~2회 교역: 얇은 점선(정적). 나라 선택 시 그 나라 선만 또렸하게 */}
+            {lightPairs.map((pair) => (
+              <path
+                key={pair.key}
+                d={routeCurve(pair.a, pair.b, 0.14)}
+                className={`route route-trade${focusCls(pair.a.player.id, pair.b.player.id)}`}
+                style={{ strokeWidth: 1.6 * u, strokeDasharray: `${2.4 * u} ${4.8 * u}` }}
+              />
+            ))}
+
+            {/* 단골 교역 항로(누적 3회+): 굵고 선명한 금빛 실선(정적, 무한 애니메이션·필터 없음) */}
+            {standingPairs.map((pair) => {
+              if (!at(pair.a.player.id) || !at(pair.b.player.id)) return null;
+              const d = routeCurve(pair.a, pair.b, 0.12);
+              return (
+                <g key={pair.key} className={`standing-route${focusCls(pair.a.player.id, pair.b.player.id)}`}>
+                  <path d={d} className="route route-standing-glow" style={{ strokeWidth: 8 * u }} />
+                  <path d={d} className="route route-standing" style={{ strokeWidth: 4 * u }} />
+                </g>
+              );
+            })}
+          </svg>
+
           {placed.map((m) => {
             const player = markers.find((x) => x.player.id === m.id)!.player;
             const def = country(player.country);
@@ -848,14 +881,23 @@ export default function WorldMap({
             const isBid = bidding && state.contract.submitted.includes(player.id);
             const short = upkeepGap(state, player).any;
             const isTurn = player.id === state.activeId && state.phase === 'play';
+            const team = teamOf(player.id);
+            const freshAlly = !!allyFx && (allyFx.a === player.id || allyFx.b === player.id);
             return (
               <button
                 key={player.id}
                 type="button"
                 className={`mnode ${isMe ? 'is-me' : ''} ${selectedId === player.id ? 'is-selected' : ''} ${isTurn ? 'is-turn' : ''} ${
                   player.branchChoice ? `is-branch-${player.branchChoice}` : ''
-                } ${pulse?.[player.id] ? `is-fx-${pulse[player.id]}` : ''}`}
-                style={{ left: pctX(m.x), top: pctY(m.y), ['--mc' as string]: def.color }}
+                } ${pulse?.[player.id] ? `is-fx-${pulse[player.id]}` : ''} ${
+                  team ? `is-team is-team-${team.kind} ${team.long ? 'is-team-long' : ''}` : ''
+                } ${freshAlly ? 'is-team-new' : ''}`}
+                style={{
+                  left: pctX(m.x),
+                  top: pctY(m.y),
+                  ['--mc' as string]: def.color,
+                  ...(team ? { ['--team' as string]: team.color, ['--team-rgb' as string]: hexRgb(team.color), ['--team-gold' as string]: TEAM_GOLD } : {}),
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelect?.(player.id);
@@ -873,22 +915,43 @@ export default function WorldMap({
                     </em>
                   </span>
                   <span className="mn-sub">{nodeSub(player)}</span>
-                  {isMe &&
-                    (() => {
-                      const specs = state.players
-                        .filter((x) => x.id !== player.id && isAllied(state, player.id, x.id))
-                        .map((x) => country(x.country).specialty);
-                      if (!specs.length) return null;
-                      return (
-                        <span className="mn-allyspec" aria-hidden>
-                          {specs.map((sp, i) => (
-                            <span key={`${sp}-${i}`} className="mas-item">
-                              <ResourceIcon k={sp} size={11} />+1
+                  {(() => {
+                    // v11.1 최종(1안) — 카드 세 번째 줄: 동맹국 미니 국기(최대 2개) + 배신 고립 아이콘 칩 + (내 카드) 특화 칩.
+                    const allies = alliedPlayersOf(player);
+                    const ban = betrayBanOf(player);
+                    if (!allies.length && !ban) return null;
+                    return (
+                      <span className="mn-al">
+                        {/* 국기·배신 칩 묶음과 특화 칩 묶음 — 동맹 1개면 한 줄, 내 카드에 동맹이 2개면 깔끔하게 두 줄로 접힌다 */}
+                        <span className="al-flags">
+                          {allies.map((a) => (
+                            <span key={`flag-${a.id}`} className="al-flag" data-country={a.country}>
+                              <CountryFlag id={a.country} title={`${country(a.country).short} 국기`} />
                             </span>
                           ))}
+                          {ban > 0 && (
+                            <span
+                              className="al-betray"
+                              title={`배신 고립 — R${ban + 1}부터 다시 동맹 가능`}
+                              aria-label={`배신 고립 — R${ban + 1} 해제`}
+                            >
+                              <BetrayBreakIcon />
+                              <b>R{ban + 1}</b>
+                            </span>
+                          )}
                         </span>
-                      );
-                    })()}
+                        {isMe && allies.length > 0 && (
+                          <span className="mn-allyspec" aria-hidden>
+                            {allies.map((a) => (
+                              <span key={`spec-${a.id}`} className="mas-item">
+                                <ResourceIcon k={country(a.country).specialty} size={11} />+1
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })()}
 
                   {isBid && <span className="mn-badge is-bid">🔒</span>}
                   {short && <span className="mn-badge is-warn">!</span>}
@@ -912,6 +975,13 @@ export default function WorldMap({
           })()}
 
         <div className="mapfx-layer" aria-hidden>
+          {/* v11.1 — 교역 성사 순간: 🚢가 도착한 나라가 반짝인다(단발) */}
+          {tradeFx &&
+            (() => {
+              const b = at(tradeFx.b);
+              if (!b) return null;
+              return <span key={`ta-${tradeFx.key}`} className="trade-arrive" style={{ left: pctX(b.x), top: pctY(b.y) }} />;
+            })()}
           {(fx ?? []).map((f) => {
             if (f.kind === 'aid' || f.kind === 'dev') return null;
             const m = at(f.a);

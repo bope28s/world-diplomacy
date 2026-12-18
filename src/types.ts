@@ -141,8 +141,13 @@ export interface Player {
   retaliationChoices: { betrayerId: string; round: number }[];
   /** 실질 교역한 상대 전부 — 무역왕 목표(모든 상대국과 교역) 판정용 */
   tradePartners: string[];
-  /** 상대별 교역 성사 횟수 — v7.1 2차 '다자 협력국(상대마다 2회)' 판정용 */
+  /** 상대별 실질 교역 누적 횟수 — 비밀임무 '다자 협력국' 판정 전용(v11.1: 배신해도 지우지 않는다) */
   tradeCounts?: Record<string, number>;
+  /**
+   * v11.1 — 지도 단골 항로 표시용 누적 교역 횟수.
+   * 실질 교역 성사 때마다 tradeCounts와 함께 +1, 배신 시에는 이 값만 지운다(단골 항로만 끊김).
+   */
+  routeCounts?: Record<string, number>;
   /** 한 번이라도 동맹한 나라 전부 — 외교왕 목표(서로 다른 3개국) 판정용 */
   alliedEver: string[];
   /** 체결 즉시 보상을 이미 받은 나라 쌍 — 배신 뒤 재체결로 중복 획득 금지 */

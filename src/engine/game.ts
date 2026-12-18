@@ -195,12 +195,15 @@ export function emptyFlow(): FlowStats {
   };
 }
 
-/** 특화 자국 행동을 집계에 더한다 */
+/**
+ * 특화 자국 행동을 집계에 더한다.
+ * v11.1 — `flow.trades`(실질 교역 1건당 1)는 여기서 세지 않는다. 교역은 양국 각각의
+ * 특화 칸(spec[spec].trade)에 반영하되 총계는 finalizeTrade에서 한 번만 올린다(예전에는 양국 호출로 2씩 쌓였다).
+ */
 export function bumpFlow(s: GameState, k: 'dev' | 'trade' | 'aid' | 'alliance', p: Player) {
   if (!s.flow) s.flow = emptyFlow();
   const spec = country(p.country).specialty;
   s.flow.spec[spec][k] += 1;
-  if (k === 'trade') s.flow.trades += 1;
 }
 
 /** 이벤트 추첨 창(지난 이벤트 이후 지금까지)의 집계 — 추첨에 쓰고 화면 기류 문구도 여기서 나온다 */
@@ -771,6 +774,7 @@ export function createPlayer(
     retaliationChoices: [],
     tradePartners: [],
     tradeCounts: {},
+    routeCounts: {},
     alliedEver: [],
     alliancePaidPairs: [],
     retaliationPenalty: null,
@@ -1140,14 +1144,9 @@ export function startRound(state: GameState, round: number): GameState {
     news(next, '✨', `황금 항로 ${country(ga.country).short}↔${country(gb.country).short} · 제안 시 💰+${GOLDEN_ROUTE_BONUS}`, 'good', undefined, 1);
   }
   if (isBidRound(round)) {
+    // v11.1 — 입찰 공고 팝업은 라운드 시작(AI 차례)에 띄우지 않는다.
+    //         화면이 플레이어의 차례가 왔을 때 그 라운드 1회만 띄운다(상단 배너·속보는 그대로).
     news(next, '🏆', `R${round} ${next.contract.title} 입찰 · 최소 ${next.contract.minBid}개`, 'plain');
-    pushEvent(next, 'bidOpen', 'all', `R${round} ${next.contract.title} 입찰 공고`, {
-      title: next.contract.title,
-      icon: next.contract.icon,
-      resource: next.contract.resource,
-      minBid: next.contract.minBid,
-      reward: next.contract.reward,
-    });
   } else if (bidRound) {
     news(next, '📜', `다음 계약 R${bidRound} · ${next.contract.title}`, 'plain');
   }
@@ -1867,10 +1866,12 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       /* v11.0 — 배신의 기억·지도 변화
        *  · 피해국은 배신국에 5라운드간 수락 기준 강화(+15%)
        *  · 두 나라 사이 단골 항로(누적 교역 3회)는 즉시 사라진다 — 다시 교역을 쌓아야 복구
+       * v11.1 — 지도 항로(routeCounts)만 지우고 비밀임무용 누적 교역(tradeCounts)은 보존한다.
+       *         배신해도 '다자 협력국'(상대마다 3회 교역) 진행이 되돌아가지 않게.
        */
       remember(target, 'betrayal', actor.id, s.round);
-      if (actor.tradeCounts) delete actor.tradeCounts[target.id];
-      if (target.tradeCounts) delete target.tradeCounts[actor.id];
+      if (actor.routeCounts) delete actor.routeCounts[target.id];
+      if (target.routeCounts) delete target.routeCounts[actor.id];
       if (!s.flow) s.flow = emptyFlow();
       s.flow.betrayals += 1;
 
@@ -2311,13 +2312,16 @@ export function finalizeTrade(
   gain(from, want);
   pay(to, want);
   gain(to, give);
-  // v11.0 — 정세 연동: 누가 했든 실질 교역은 판 전체 흐름에 반영
-  bumpFlow(s, 'trade', from);
-  if (to.id !== from.id) bumpFlow(s, 'trade', to);
   // v8.1 — 교역 성사 집계·보너스 기준 통일: 모든 보상은 '실질 교환'(양쪽 1개 이상 · 같은 맞바꿈 아님)만 인정
   // v8.2 — 세계 호황 돈 보너스·외교 관계 상승도 같은 기준 안으로 (1↔1 맞교환으로 자금·관계를 긁지 못하게)
   const substant = substantiveTrade(give, want);
   if (substant) {
+    // v11.1 — 정세 연동: 실질 교역만 판 전체 흐름에 반영한다.
+    //  · 총계(flow.trades)는 1건당 1만 올리고, 특화 칸(spec[spec].trade)은 양국 각각에 더한다
+    bumpFlow(s, 'trade', from);
+    if (to.id !== from.id) bumpFlow(s, 'trade', to);
+    if (!s.flow) s.flow = emptyFlow();
+    s.flow.trades += 1;
     from.stats.trades += 1;
     to.stats.trades += 1;
     const rel = relationOf(s, from.id, to.id);
@@ -2377,6 +2381,11 @@ export function finalizeTrade(
     to.tradeCounts = to.tradeCounts ?? {};
     from.tradeCounts[to.id] = (from.tradeCounts[to.id] ?? 0) + 1;
     to.tradeCounts[from.id] = (to.tradeCounts[from.id] ?? 0) + 1;
+    // v11.1 — 지도 단골 항로 표시용 누적 교역(배신 시에만 따로 지운다)
+    from.routeCounts = from.routeCounts ?? {};
+    to.routeCounts = to.routeCounts ?? {};
+    from.routeCounts[to.id] = (from.routeCounts[to.id] ?? 0) + 1;
+    to.routeCounts[from.id] = (to.routeCounts[from.id] ?? 0) + 1;
   }
 
   /* v11.0 — 외교 기억 쓰기. 실제로 일어난 교환만 적는다 */

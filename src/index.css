@@ -1113,7 +1113,6 @@ button {
   stroke-width: 1.9;
   stroke-dasharray: 6 7;
   opacity: 0.95;
-  animation: flow 2.4s linear infinite;
 }
 .route-alliance {
   stroke: var(--dk-alliance);
@@ -2587,7 +2586,7 @@ button {
   background: linear-gradient(180deg, #fff1ec, #ffe2d8);
   border: 1.5px solid #f3bda9;
   color: #9c3a1e;
-  animation: warnPulse 2.4s ease-in-out infinite;
+  animation: none;
 }
 .gx-upkeep.is-bad b {
   font-weight: 900;
@@ -5192,23 +5191,17 @@ button {
   stroke-dasharray: 2 6;
 }
 
+/* v11.1 — 배신 선은 배신 순간의 단발 연출(is-cut)에만 쓴다. 상시 점선·무한 대시·필터 없음 */
 .route-betray {
   fill: none;
   stroke: #ff3b2b;
   stroke-width: 2.6;
   stroke-dasharray: 9 7;
-  filter: drop-shadow(0 0 4px rgba(255, 70, 50, 0.85));
-  animation: betrayDash 0.9s linear infinite;
-}
-@keyframes betrayDash {
-  to {
-    stroke-dashoffset: -32;
-  }
 }
 .betray-line .betray-x {
   font-size: 22px;
   fill: #ff3b2b;
-  filter: drop-shadow(0 0 4px rgba(255, 60, 40, 0.9));
+  font-weight: 900;
 }
 
 .rec-list {
@@ -6095,18 +6088,10 @@ button {
 }
 
 /* 내 차례 동안 조작 덱에 은은한 골드 펄스 */
+/* v11.1 — 내 차례 하단 덱: 무한 box-shadow 애니메이션 제거, 정적인 금빛 테두리만 */
 .bd.v51.is-my-turn .v51-deck {
   border-radius: 14px;
-  animation: deckPulse 2.2s ease-in-out infinite;
-}
-@keyframes deckPulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px rgba(255, 215, 122, 0), 0 0 12px rgba(255, 215, 122, 0);
-  }
-  50% {
-    box-shadow: 0 0 0 1.5px rgba(255, 215, 122, 0.5), 0 0 18px rgba(255, 215, 122, 0.26);
-  }
+  box-shadow: 0 0 0 1.5px rgba(255, 215, 122, 0.45), 0 0 14px rgba(255, 215, 122, 0.16);
 }
 @media (prefers-reduced-motion: reduce) {
   .turn-flash,
@@ -11177,10 +11162,11 @@ button {
 .v10-map .route-alliance.is-new {
   animation: routePop 0.8s ease-out both;
 }
+/* v11.1 — 무역(선): 1~2회는 얇은 회선, 3회+는 굵은 금빛 실선 — 정적(무한 대시·필터 제거) */
 .v10-map .route-trade {
   stroke: #f4a51c;
   animation: none;
-  opacity: 1;
+  opacity: 0.62;
 }
 .v10-map .route-hostile,
 .v10-map .route-betray {
@@ -11190,13 +11176,23 @@ button {
 .v10-map .route-golden {
   stroke: #ffd23e;
   opacity: 1;
-  filter: drop-shadow(0 0 3px rgba(255, 205, 60, 0.9));
-  animation: goldenFlow 1.8s linear infinite;
 }
-@keyframes goldenFlow {
-  to {
-    stroke-dashoffset: -52;
-  }
+.v10-map .route-golden-glow {
+  stroke: #ffb82e;
+  opacity: 0.26;
+}
+/* 나라 클릭 집중 — 선택한 나라와 이어진 무역선만 또렸하게, 나머지는 흐리게 */
+.v10-map .route.is-dim {
+  opacity: 0.12;
+}
+.v10-map .standing-route.is-dim {
+  opacity: 0.14;
+}
+.v10-map .route-golden-wrap.is-dim {
+  opacity: 0.16;
+}
+.v10-map .route.is-focus {
+  opacity: 1;
 }
 
 /* 선 이름표(동맹·교역·배신·황금 항로) — 화면 픽셀 크기 고정 */
@@ -11249,6 +11245,16 @@ button {
   inset: 0;
   pointer-events: none;
   z-index: 3;
+}
+/* v11.1 — 무역선 레이어: 건물 위(z0)·카드 아래(z3) */
+.v10-map .worldmap-routes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  overflow: visible;
 }
 /* v10.1 — 건물을 눌러도 나라 선택 팝업이 열린다 */
 .v10-map .building {
@@ -11380,17 +11386,9 @@ button {
   border-color: #f0a020;
   box-shadow: 0 0 0 2.6px rgba(255, 187, 64, 0.85), 0 6px 14px rgba(8, 22, 38, 0.4);
 }
+/* v11.1 — 차례 나라 카드: 무한 box-shadow 애니메이션 제거, 정적인 금빛 테두리만 */
 .mnode.is-turn .mn-card {
-  animation: nodeTurn 1.6s ease-in-out infinite;
-}
-@keyframes nodeTurn {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1.5px rgba(255, 215, 122, 0.55), 0 4px 10px rgba(8, 22, 38, 0.32);
-  }
-  50% {
-    box-shadow: 0 0 0 3px rgba(255, 215, 122, 0.95), 0 6px 14px rgba(8, 22, 38, 0.38);
-  }
+  box-shadow: 0 0 0 2.5px rgba(255, 215, 122, 0.95), 0 6px 14px rgba(8, 22, 38, 0.42);
 }
 .mnode.is-fx-trade .mn-card,
 .mnode.is-fx-dev .mn-card,
@@ -11704,19 +11702,30 @@ button {
   height: 0;
   margin-right: 2px;
 }
+/* v11.1 — 범례: 동맹=팀 컬러 실선 카드(로열블루·푸시아)+틴트, 교역=얇은 점선, 단골=굵은 금빛 실선, 배신=빗금/단발 선 */
 .v10-legend .blg.lg-ally {
-  border-top: 3px solid #1fb864;
-  border-radius: 2px;
+  width: 15px;
+  height: 11px;
+  border: 2px solid transparent;
+  border-radius: 3px;
+  background:
+    linear-gradient(90deg, rgba(37, 99, 235, 0.28) 0 50%, rgba(192, 38, 211, 0.28) 50% 100%) padding-box,
+    linear-gradient(90deg, #2563eb 0 50%, #c026d3 50% 100%) border-box;
+  box-sizing: border-box;
 }
 .v10-legend .blg.lg-trade {
-  border-top: 3px solid #f4a51c;
+  border-top: 2.5px dotted #f4a51c;
+  border-radius: 2px;
+}
+.v10-legend .blg.lg-stand {
+  border-top: 3.5px solid #ffd24a;
   border-radius: 2px;
 }
 .v10-legend .blg.lg-betray {
-  border-top: 3px dashed #e5484d;
+  border-top: 2.5px dashed #e5484d;
 }
 .v10-legend .blg.lg-golden {
-  border-top: 3px dotted #ffd23e;
+  border-top: 3px dashed #ffd23e;
 }
 .bd.v51 .v10-legend .lg-awards {
   display: inline-flex;
@@ -12375,7 +12384,20 @@ button {
   background: linear-gradient(180deg, #ffe990, #f2c64e);
   border-color: #b5861f;
   color: #4a3400;
-  animation: bidBannerPulse 1.8s ease-in-out infinite;
+  box-shadow: 0 3px 10px rgba(160, 105, 10, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+/* v11.1 — 자원 부족으로 입찰할 수 없을 때: 노란 강조 대신 무채색 비활성 톤(현황 보기는 가능) */
+.v101-bid.is-open.is-poor {
+  background: linear-gradient(180deg, rgba(160, 178, 196, 0.26), rgba(160, 178, 196, 0.1));
+  border-color: rgba(190, 204, 218, 0.35);
+  color: #cdd9e6;
+}
+.v101-bid.is-open.is-poor .v101-bid-tag {
+  background: rgba(255, 255, 255, 0.1);
+}
+.v101-bid.is-open.is-poor .v101-bid-go {
+  background: rgba(255, 255, 255, 0.12);
+  color: #d5e0ec;
 }
 .v101-bid.is-open.is-done {
   background: linear-gradient(180deg, rgba(143, 224, 184, 0.28), rgba(143, 224, 184, 0.1));
@@ -12460,15 +12482,6 @@ button {
 }
 .v101-bid:active {
   transform: scale(0.99);
-}
-@keyframes bidBannerPulse {
-  0%,
-  100% {
-    box-shadow: 0 3px 10px rgba(160, 105, 10, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  }
-  50% {
-    box-shadow: 0 5px 16px rgba(255, 196, 60, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .v101-bid.is-open {
@@ -12836,26 +12849,14 @@ button {
   transition: background 0.6s ease;
 }
 
-/* ── 단골 교역 항로 ── */
+/* ── 단골 교역 항로(3회+) — 굵고 선명한 금빛 실선, 정적(무한 애니메이션·필터 없음) ── */
 .v10-map .route-standing {
-  stroke: #ffcf7a;
-  opacity: 0.9;
-  filter: drop-shadow(0 0 2px rgba(255, 200, 120, 0.65));
-  animation: standingFlow 3.4s linear infinite;
+  stroke: #ffd24a;
+  opacity: 1;
 }
-@keyframes standingFlow {
-  to {
-    stroke-dashoffset: -32;
-  }
-}
-.v10-map .ship.is-standing {
-  opacity: 0.95;
-  filter: drop-shadow(0 1px 2px rgba(10, 30, 45, 0.5));
-}
-.v10-map .standing-dot {
-  fill: #fff6d8;
-  opacity: 0.9;
-  filter: drop-shadow(0 0 3px rgba(255, 230, 160, 0.9));
+.v10-map .route-standing-glow {
+  stroke: #ffb020;
+  opacity: 0.28;
 }
 
 /* ── 배신 순간: 선이 가운데서 끊기며 사라진다 ── */
@@ -12877,58 +12878,157 @@ button {
   }
 }
 
-/* ── 배신 영토 빗금 ── */
+/* ── 배신 영토 빗금 — 정적(무한 애니메이션 제거) ── */
 .v10-map .territory-hatch {
-  opacity: 0.55;
-  animation: hatchPulse 2.6s ease-in-out infinite;
+  opacity: 0.72;
   pointer-events: none;
 }
-@keyframes hatchPulse {
-  0%,
-  100% {
-    opacity: 0.4;
+
+/* ── v11.1 동맹(색상): 연결선 대신 카드 테두리 + 영토 외곽선·안쪽 틴트를 같은 팀 컬러로 통일(실선 · 3R+는 금빛 링) ── */
+.mnode.is-team .mn-card {
+  border: 2.2px solid var(--team, #2563eb);
+  background-color: #fff;
+  background-image: linear-gradient(180deg, rgba(var(--team-rgb, 37, 99, 235), 0.24) 0%, rgba(var(--team-rgb, 37, 99, 235), 0.30) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7), 0 4px 10px rgba(8, 22, 38, 0.34);
+}
+.mnode.is-team .mn-top b {
+  color: #0f2740;
+}
+.mnode.is-team .mn-sub {
+  color: #2d4760;
+}
+/* 틴트가 진해진 만큼 노란 별·숫자는 한 단계 더 진한 금갈색으로(대비 5.8~6.2:1) */
+.mnode.is-team .mn-star {
+  color: #6b3b00;
+}
+.mnode.is-team .mn-star path[stroke] {
+  stroke: #6b3b00;
+}
+.mnode.is-team.is-team-long .mn-card {
+  border-width: 3px;
+  box-shadow: 0 0 0 2px var(--team-gold, #ffc72c), 0 0 0 4px var(--team, #2563eb), 0 6px 14px rgba(8, 22, 38, 0.42);
+}
+.mnode.is-team.is-selected .mn-card {
+  outline: 2.5px solid #ffb740;
+  outline-offset: 2px;
+}
+.mnode.is-team-new .mn-card {
+  animation: teamFlash 0.9s ease-out 1;
+}
+@keyframes teamFlash {
+  0% {
+    transform: translateX(-50%) scale(1);
   }
-  50% {
-    opacity: 0.66;
+  35% {
+    transform: translateX(-50%) scale(1.12);
+  }
+  100% {
+    transform: translateX(-50%) scale(1);
+  }
+}
+/* v11.1 — 교역 성사 순간 도착 나라 반짝임(단발) */
+.trade-arrive {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  border: 3px solid #ffe08a;
+  box-shadow: 0 0 0 2px rgba(255, 210, 90, 0.35) inset;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+  animation: tradeArrive 0.8s ease-out 0.7s both;
+}
+@keyframes tradeArrive {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
   }
 }
 
-/* ── 동맹 결속 배지: 은빛 → 금빛 ── */
-.line-pill.is-alliance.is-badge {
+/* ── v11.1 최종(1안) — 카드 안 동맹국 미니 국기 행(최대 2개) + 내 카드는 특화 칩과 같은 줄 ──
+ *   동맹이 하나면 국기와 특화 칩이 한 줄에 나란히 선다.
+ *   내 카드에 동맹이 2개면(국기 2 + 특화 칩 2) max-width에서 특화 칩 묶음이 아래 줄로 접혀
+ *   카드가 가로로 넓어져 이웃 카드나 지도 프레임 끝을 가리지 않는다. */
+.mnode .mn-al {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 2px 3px;
+  max-width: 88px;
+  margin-top: 2px;
+  line-height: 1;
+}
+.mnode .mn-al .al-flags {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 1;
+}
+.mnode .mn-al .al-flag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  font-size: 13px;
+  padding: 1px;
+  background: #fff;
+  border: 1px solid rgba(15, 39, 64, 0.34);
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(8, 22, 38, 0.28);
+  line-height: 0;
+}
+.mnode .mn-al .al-flag .cflag {
+  display: block;
+  width: 14.5px;
+  height: 9.7px;
+  border-radius: 1.5px;
+  box-shadow: none;
+  vertical-align: 0;
+}
+/* v11.1 최종 — 배신 고립 아이콘 칩(깨진 하트 + 해제 라운드 R…, '배신' 글자 없음) */
+.mnode .mn-al .al-betray {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0 4px 0 3px;
+  border-radius: 999px;
+  background: #fff1f0;
+  border: 1px solid #d9483b;
+  color: #a61b12;
+  font-size: 11px;
+  font-weight: 900;
   line-height: 1;
-  border-radius: 50%;
+  letter-spacing: 0.01em;
+  box-shadow: 0 1px 2px rgba(8, 22, 38, 0.22);
 }
-.line-pill.is-alliance.is-silver {
-  background: linear-gradient(180deg, #f7fbff, #dfe8f1);
-  color: #3c566d;
-  border: 1.5px solid #9fb4c6;
-  box-shadow: 0 2px 8px rgba(60, 86, 109, 0.28);
+.mnode .mn-al .al-betray svg {
+  display: block;
+  flex: none;
 }
-.line-pill.is-alliance.is-gold {
-  background: linear-gradient(180deg, #fff0b8, #f3cd63);
-  color: #6a4a00;
-  border: 1.5px solid #b98c1a;
-  box-shadow: 0 3px 10px rgba(170, 125, 20, 0.45);
+.mnode .mn-al .al-betray b {
+  font-weight: 900;
 }
-
-/* ── 내 나라 핀 옆 동맹 특화 자원 표식 ── */
+/* ── 내 나라 핀 옆 동맹 특화 자원 표식(미니 국기와 같은 줄) ── */
 .mn-allyspec {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-top: 2px;
+  margin-top: 0;
 }
 .mn-allyspec .mas-item {
   display: inline-flex;
   align-items: center;
   gap: 1px;
+  height: 14px;
   padding: 0 4px;
   border-radius: 999px;
   background: #eafff4;
@@ -12936,32 +13036,32 @@ button {
   color: #0d7a43;
   font-size: 11px;
   font-weight: 900;
-  line-height: 1.35;
+  line-height: 1;
 }
 
-/* ── R9~10 막판 브리핑 (지도 위 1줄) ── */
+/* ── R9~10 막판 브리핑 — 지도 바깥, 지도 위 띠(건물을 가리지 않는다) ── */
 .v10-map-top {
   flex-wrap: wrap;
 }
 .v11-endgame {
-  order: 3;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  align-self: center;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-top: 4px;
+  margin-top: 0;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 2px 9px;
+  padding: 3px 11px;
   border-radius: 999px;
-  background: rgba(16, 26, 40, 0.58);
+  background: rgba(16, 26, 40, 0.78);
   border: 1px solid rgba(255, 210, 110, 0.55);
   color: #ffe6a8;
   font-weight: 800;
   letter-spacing: -0.01em;
-  backdrop-filter: blur(3px);
 }
 .v11-endgame.is-lead {
   border-color: rgba(120, 240, 180, 0.6);

@@ -51,6 +51,8 @@ export function intentHint(state: GameState, me: Player): IntentHint | null {
   }
 
   // ② 발전 준비 — 부족이 1~2개로 좁혀진 AI. 선두에 가까운 나라를 먼저 보여 준다
+  // v11.1 — 모든 준비 중 AI를 다 띄우지 않는다. 플레이어가 그 부족 자원을 줄 수 있거나(무역·원조로 활용),
+  //         나와 별 차 2 이내로 순위 경쟁 중인 상대일 때만 전략적으로 의미가 있다.
   const rows = ais
     .filter((p) => p.dev < RULES.dev.max)
     .map((p) => {
@@ -59,6 +61,7 @@ export function intentHint(state: GameState, me: Player): IntentHint | null {
       return { p, short, total };
     })
     .filter((r) => r.total > 0 && r.total <= 2)
+    .filter((r) => r.short.some((x) => me.res[x.key] > 0) || Math.abs(r.p.stars - me.stars) <= 2)
     .sort((a, b) => a.total - b.total || b.p.stars - a.p.stars || a.p.id.localeCompare(b.p.id));
   const top = rows[0];
   if (top) {

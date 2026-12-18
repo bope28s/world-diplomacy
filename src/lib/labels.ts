@@ -34,7 +34,11 @@ export function canOfferAlly(opts: {
   return opts.myTurn && !opts.mine && opts.blockedUntil < opts.round && !opts.taken && !opts.slotsFull;
 }
 
-/** 비공개 입찰 버튼 — 자기 차례가 아니면 문구도 '내 차례에 입찰 가능'으로 바뀐다 */
-export function bidButtonLabel(myTurn: boolean, qty: number): string {
+/**
+ * 비공개 입찰 버튼 — 자기 차례가 아니면 문구도 '내 차례에 입찰 가능'으로 바뀐다.
+ * v11.1 — 최소 입찰 수량에도 못 미치면 왜 못 누르는지 버튼 안에 숫자로 보여 준다.
+ */
+export function bidButtonLabel(myTurn: boolean, qty: number, poor = false, need?: number): string {
+  if (poor) return `자원 부족 · ${need ?? 0} 필요`;
   return myTurn ? `${qty}개 비공개 입찰 (턴 소모)` : '내 차례에 입찰 가능';
 }

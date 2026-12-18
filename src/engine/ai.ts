@@ -553,10 +553,17 @@ interface LiteAfter {
   res: Resources;
   dev: number;
   partners: string[];
+  /** v11.1 — 이 행동 뒤(후속 행동 시점) 이미 입찰을 마쳤는가 — 같은 계약을 또 입찰할 수는 없다 */
+  bidSubmitted: boolean;
 }
 
-function liteOf(p: Player): LiteAfter {
-  return { res: { ...p.res }, dev: p.dev, partners: [...p.partners] };
+function liteOf(state: GameState, p: Player): LiteAfter {
+  return {
+    res: { ...p.res },
+    dev: p.dev,
+    partners: [...p.partners],
+    bidSubmitted: state.contract.submitted.includes(p.id),
+  };
 }
 
 function addRes(res: Resources, delta: Partial<Resources>) {
@@ -565,7 +572,7 @@ function addRes(res: Resources, delta: Partial<Resources>) {
 
 /** 행동 하나가 남기는 자원·발전 단계(성사된 경우) — 구조 복제 없이 계산 */
 function liteAfter(state: GameState, ai: Player, action: Action): LiteAfter {
-  const out = liteOf(ai);
+  const out = liteOf(state, ai);
   switch (action.type) {
     case 'dev': {
       if (ai.dev >= RULES.dev.max) break;
@@ -577,6 +584,7 @@ function liteAfter(state: GameState, ai: Player, action: Action): LiteAfter {
     case 'bid': {
       const k = state.contract.resource;
       out.res[k] = Math.max(0, out.res[k] - Math.floor(action.qty));
+      out.bidSubmitted = true;
       break;
     }
     case 'market': {
@@ -648,7 +656,8 @@ function followUpValue(state: GameState, ai: Player, after: LiteAfter): number {
       best = Math.max(best, v);
     }
   }
-  if (bidOpen(state) && !state.contract.submitted.includes(ai.id)) {
+  // v11.1 — 이번 후보 행동이 입찰이면 후속 시점에는 이미 입찰을 마친 상태다
+  if (bidOpen(state) && !after.bidSubmitted) {
     const c = state.contract;
     if (after.res[c.resource] >= c.minBid) {
       const v = (4.9 + c.reward * 0.25) * style.contract * phaseMul(state.round, 'contract') * goalMul(ai, 'contract');
@@ -656,7 +665,32 @@ function followUpValue(state: GameState, ai: Player, after: LiteAfter): number {
     }
   }
   const gap = upkeepGap(state, fake);
-  if (gap.any) best = Math.max(best, 5.6 * style.market * phaseMul(state.round, 'market'));
+  if (gap.any) {
+    /* v11.1 — 유지비 부족은 '다음 턴에 메워야 할 빚'이다.
+     * 예전에는 부족한 자원이 하나라도 생기면 무조건 5.6점의 후속 가치(시장에서 메우기)를 쳤다.
+     * 그래서 자원을 써서 오히려 유지비가 모자라게 만든 행동이 높은 후속 이득으로 보였다.
+     * 지금은 시장에서 실제로 메울 수 있는 부족일 때만, 수복 비용을 감안한 낮은 가치만 센다. */
+    let moneyCost = 0;
+    let fixable = true;
+    for (const k of RES_ORDER) {
+      const shortage = gap[k];
+      if (shortage <= 0) continue;
+      // 자금은 시장에서 살 수 없다 — 잉여 자원을 팔거나 무역해야 하므로 수복 가치로 치지 않는다
+      if (k === 'money') {
+        fixable = false;
+        break;
+      }
+      const canBuy = Math.max(0, marketLimitFor(k) - (ai.marketBought?.[k] ?? 0));
+      if (shortage > canBuy) {
+        fixable = false;
+        break;
+      }
+      moneyCost += marketBuyPrice(state, fake, k) * shortage;
+    }
+    if (fixable && moneyCost > 0 && after.res.money >= moneyCost) {
+      best = Math.max(best, 1.5 * style.market * phaseMul(state.round, 'market'));
+    }
+  }
   const freshLeft = state.players.some((p) => p.id !== ai.id && !after.partners.includes(p.id));
   if (freshLeft && after.partners.length < RULES.stars.maxPartners) {
     best = Math.max(best, 3.0 * style.trade * phaseMul(state.round, 'trade') * goalMul(ai, 'trade'));
@@ -689,7 +723,7 @@ export function estTradeAccept(
 
 /** 한 계획의 기대 가치 — 첫 행동 점수 + 0.6 × 후속 행동 가치 */
 function planValue(state: GameState, ai: Player, action: Action, base: number): number {
-  const own = liteOf(ai);
+  const own = liteOf(state, ai);
   const beforeFu = followUpValue(state, ai, own);
   const needsConsent =
     action.type === 'tradeOffer' || action.type === 'aidOffer' || action.type === 'aidRequest' || action.type === 'allianceOffer';
@@ -1189,7 +1223,8 @@ export function aiTradeVerdict(
     diplomacy: 0.88,
     balance: 1.06,
   };
-  let threshold = thresholdByStyle[ai.style] ?? 1;
+  const base = thresholdByStyle[ai.style] ?? 1;
+  let threshold = base;
   if (rel.score <= -2) threshold += 0.22;
   if (rel.score >= 2) threshold -= 0.06;
   if (ai.style === 'rival' && proposer.id === leader?.id) threshold += 0.05;
@@ -1199,13 +1234,15 @@ export function aiTradeVerdict(
   if (fresh && ai.partners.length < RULES.stars.maxPartners) threshold -= 0.1;
   /* v11.0 — 외교 기억. 실제로 일어난 사건만 반영하고, 합산 상한을 둔다.
    *  · 유지비 위기를 해결해 준 무역 −5% · 위기에서 받은 원조 −10% · 배신 +15%
-   *  · relation.score 보정과 합쳐도 최종 총보정은 ±0.3을 넘지 않는다 */
+   *  · relation.score 보정과 합쳐도 최종 총보정은 ±0.3을 넘지 않는다
+   * v11.1 — 상한을 '관계 보정이 더해진 threshold'가 아니라 '성향 기본값(base)' 기준으로 잰다.
+   *         (예전에는 적대 +0.22 뒤 배신 +0.15가 또 ±0.3 안에서 더해져 총 +0.37까지 열렸다) */
+  const relationThreshold = threshold;
   const mem = memoryEffect(state, ai, proposer.id);
-  if (mem.threshold !== 0) {
-    const before = threshold;
-    threshold = Math.max(before - MEMORY_TOTAL_CAP, Math.min(before + MEMORY_TOTAL_CAP, threshold + mem.threshold));
-    if (Math.abs(threshold - before) > 1e-6) recordMemoryUse(state, ai, proposer.id, mem.strongest);
-  }
+  const memoryThreshold = mem.threshold
+    ? base + Math.max(-MEMORY_TOTAL_CAP, Math.min(MEMORY_TOTAL_CAP, relationThreshold - base + mem.threshold))
+    : relationThreshold;
+  threshold = memoryThreshold;
 
   if (!canPay(ai, want)) {
     const out: Partial<Resources> = {};
@@ -1231,9 +1268,17 @@ export function aiTradeVerdict(
   const outValue = valueOfRes(state, ai, want);
   if (outValue <= 0) return { verdict: 'reject', reason: '받을 자원이 없습니다.' };
   const ratio = inValue / outValue;
-  if (ratio >= threshold) return { verdict: 'accept' };
+  /* v11.1 — 대사 근거(recordMemoryUse)는 기억 보정이 실제 판정 결과를 뒤집었을 때만 남긴다(원조 판정과 같은 기준).
+   * 기억이 있어도 결과가 그대로면 대사에서 기억을 말하지 않는다. */
+  const outcome = (th: number): 'accept' | 'counter' | 'reject' =>
+    ratio >= th ? 'accept' : ratio >= th * 0.68 ? 'counter' : 'reject';
+  const withMemory = outcome(threshold);
+  if (mem.threshold !== 0 && withMemory !== outcome(relationThreshold)) {
+    recordMemoryUse(state, ai, proposer.id, mem.strongest);
+  }
+  if (withMemory === 'accept') return { verdict: 'accept' };
 
-  if (ratio >= threshold * 0.68) {
+  if (withMemory === 'counter') {
     const extraKey = RES_ORDER.filter((k) => (give[k] ?? 0) > 0).sort(
       (a, b) => resourceValue(state, ai, b) - resourceValue(state, ai, a),
     )[0];

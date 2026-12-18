@@ -472,7 +472,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         const aId = next.data.aId;
         const bId = next.data.bId;
         setTradeFx({ key: Date.now(), a: aId, b: bId });
-        window.setTimeout(() => setTradeFx(null), 1000);
+        // v11.1 — 단발 🚢 이동(0.85초) 뒤 도착 나라 반짝임까지 보이도록 조금 길게 유지
+        window.setTimeout(() => setTradeFx(null), 1800);
         // 무역은 제안국만 stats가 올라간다 — 성사 시점에 양국 카드를 함께 강조한다
         addFx([
           { kind: 'trade', id: aId },
@@ -520,23 +521,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     booted.current = true;
     if (game.phase !== 'play') return;
     const boot: GameEvent[] = [];
-    if (bidOpen(game)) {
-      boot.push({
-        id: `boot-bid-${game.round}`,
-        seq: -1000,
-        round: game.round,
-        kind: 'bidOpen',
-        audience: 'all',
-        text: `R${game.round} ${game.contract.title} 입찰 공고`,
-        data: {
-          title: game.contract.title,
-          icon: game.contract.icon,
-          resource: game.contract.resource,
-          minBid: game.contract.minBid,
-          reward: game.contract.reward,
-        },
-      });
-    }
+    // v11.1 — 입찰 공고 팝업은 위의 '내 차례 1회' 효과가 맡는다(라운드 시작에 AI 차례면 띄우지 않는다)
     for (const c of me.retaliationChoices ?? []) {
       if (c.round !== game.round) continue;
       const last = game.lastBetrayal;
@@ -646,8 +631,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.turnSerial, game.round, game.phase, tip, tipsOff, sheet, activeEvent, game.pendingDeal, briefOpen]);
 
-  // v9.4 — 팁 띠는 다른 팝업·토스트가 없을 때만 화면에 보인다(레이아웃은 그대로)
-  const tipVisible = !!tip && !toast && !briefOpen && !sheet && !activeEvent && !game.pendingDeal;
+  /* v11.1 — 하단 띠 우선순위: 참모 조언·AI 수 읽기 힌트가 있으면 TIP 띠는 숨긴다.
+     (지도 하단에 띠가 여러 줄 겹쳐 나라 카드를 가리지 않게 — 한 번에 최대 두 줄 + 속보)
+     화면 아래에서 다시 쓰도록 여기서 한 번만 계산한다. */
+  const earlyAdvice = game.phase === 'play' && me.advisor ? advisorAdvice(game, me) : null;
+  const earlyIntent = game.phase === 'play' && !game.pendingDeal && myTurnNow ? intentHint(game, me) : null;
+  // v9.4 — 팁 띠는 다른 팝업·토스트가 없고, 참모·수 읽기 힌트와 겹치지 않을 때만 화면에 보인다
+  const tipVisible = !!tip && !toast && !briefOpen && !sheet && !activeEvent && !game.pendingDeal && !earlyAdvice && !earlyIntent;
 
   /**
    * v9.4 — 팁 띠가 실제로 보이는 동안에만 20초를 센다.
@@ -658,6 +648,32 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     const t = window.setTimeout(() => setTip(null), 20000);
     return () => window.clearTimeout(t);
   }, [tipVisible, tip]);
+
+  /* v11.1 — 입찰 공고 팝업은 라운드 시작(AI 차례)에 뜨지 않는다.
+     내 차례(isMyTurn)가 왔을 때 그 라운드 1회만 띄운다 — 이미 입찰했으면 띄우지 않는다. */
+  const bidNoticeRound = useRef<number>(-1);
+  useEffect(() => {
+    if (game.phase !== 'play' || !myTurnNow) return;
+    if (!bidOpen(game)) return;
+    if (bidNoticeRound.current === game.round) return;
+    if (game.contract.submitted.includes(game.myId)) {
+      bidNoticeRound.current = game.round;
+      return;
+    }
+    // 다른 팝업·시트·브리핑·협상 창이 떠 있으면 닫힌 뒤에 띄운다
+    if (activeEvent || queue.length || briefOpen || sheet || game.pendingDeal) return;
+    bidNoticeRound.current = game.round;
+    const c = game.contract;
+    setActiveEvent({
+      id: `bid-myturn-${game.round}`,
+      seq: -2000,
+      round: game.round,
+      kind: 'bidOpen',
+      audience: game.myId,
+      text: `R${game.round} ${c.title} 입찰 공고`,
+      data: { title: c.title, icon: c.icon, resource: c.resource, minBid: c.minBid, reward: c.reward },
+    });
+  }, [game, myTurnNow, activeEvent, queue.length, briefOpen, sheet]);
 
   /* ── v8.4: 저장이 실패해 서버 상태로 되돌렸을 때, 이미 띄운 행동 토스트도 거둔다 ──
      ("차례를 넘겼습니다"가 남아 있으면 화면(내 차례)과 모순된다) */
@@ -734,6 +750,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const openBid = bidOpen(game);
   const c = game.contract;
   const iBid = c.submitted.includes(game.myId);
+  /** v11.1 — 최소 입찰 수량보다 자원이 적다: 상단 배너·공고 팝업 모두 비활성 톤으로 */
+  const bidPoor = openBid && !iBid && me.res[c.resource] < c.minBid;
+  const bidShort = Math.max(0, c.minBid - me.res[c.resource]);
   // v10.1 — 자원바: 다음 라운드 생산 예정(발전·동맹 보너스 포함, 마지막 라운드는 0) · 이번 라운드 유지비 · 예상 잔여
   const lastRound = game.round >= game.maxRounds;
   const nextProdRaw = nextProductionOf(game, me);
@@ -765,10 +784,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   }
   const allyFx = [...fxList].reverse().find((f) => f.kind === 'alliance') ?? null;
   const myFx = fxOf(game.myId);
-  // v9.4 — 참모 한 줄: 구체적 수치·대상 + 바로 열 버튼
-  const advice = game.phase === 'play' && me.advisor ? advisorAdvice(game, me) : null;
+  // v9.4 — 참모 한 줄: 구체적 수치·대상 + 바로 열 버튼 (v11.1: 위에서 계산한 값 재사용)
+  const advice = earlyAdvice;
   /* v11.0 — AI 수 읽기 힌트(1줄) · R9~10 막판 브리핑(1줄) — 텍스트 축소 원칙: 각각 한 줄만 */
-  const intent = game.phase === 'play' && !game.pendingDeal && myTurn ? intentHint(game, me) : null;
+  const intent = earlyIntent;
   const endgame = game.phase === 'play' ? endgameBrief(game, me) : null;
   const openAdvice = () => {
     if (!advice?.sheet) return;
@@ -1050,12 +1069,18 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         {openBid ? (
           <button
             type="button"
-            className={`v101-bid is-open ${iBid ? 'is-done' : ''}`}
+            className={`v101-bid is-open ${iBid ? 'is-done' : bidPoor ? 'is-poor' : ''}`}
             onClick={() => setSheet('bid')}
-            aria-label={`특별 계약 입찰 중 — ${c.title} · 입찰 창 열기`}
+            aria-label={
+              iBid
+                ? `특별 계약 입찰 완료 — ${c.title} · 현황 보기`
+                : bidPoor
+                  ? `특별 계약 입찰 중 — ${c.title} · 자원 부족 ${bidShort}개, 현황 보기`
+                  : `특별 계약 입찰 중 — ${c.title} · 입찰 창 열기`
+            }
           >
             <span className="v101-bid-tag">
-              <UIIcon k="trophy" size={15} /> {iBid ? '입찰 완료' : '입찰 중'}
+              <UIIcon k="trophy" size={15} /> {iBid ? '입찰 완료' : bidPoor ? '자원 부족' : '입찰 중'}
             </span>
             <b>
               <RichText text={`${c.icon} ${c.title}`} size={15} />
@@ -1063,7 +1088,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <span className="v101-bid-info">
               <ResourceIcon k={c.resource} size={14} /> {c.minBid}+ · <ResourceIcon k="star" size={14} />+{c.reward}
             </span>
-            <em className="v101-bid-go">{iBid ? '완료 ›' : '입찰 ›'}</em>
+            <em className="v101-bid-go">{iBid ? '완료 ›' : bidPoor ? `${bidShort} 부족 · 보기 ›` : '입찰 ›'}</em>
           </button>
         ) : event ? (
           <button
@@ -1103,6 +1128,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       </div>
 
       <div className="v51-stage v10-stage">
+        {/* v11.1 — 막판 브리핑은 지도 바깥(지도 위 띠)에 둔다 — 지도 안 건물을 가리지 않게 */}
+        {endgame && (
+          <div className={`v11-endgame ${endgame.leading ? 'is-lead' : ''}`} role="status" aria-live="polite">
+            <RichText text={endgame.text} size={13} />
+          </div>
+        )}
         {online?.offline && (
           <div className="net-alert is-offline" role="status">
             ⚠️ 연결이 끊겼습니다 · 입력 잠김
@@ -1156,11 +1187,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                       )}
                       {online?.busy && <span className="bt-sending">⏳</span>}
                     </div>
-                    {endgame && (
-                      <div className={`v11-endgame ${endgame.leading ? 'is-lead' : ''}`} role="status" aria-live="polite">
-                        <RichText text={endgame.text} size={13} />
-                      </div>
-                    )}
                   </div>
                   <div className="v10-map-bottom">
                     {advice && (
@@ -1256,10 +1282,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               <i className="blg lg-trade" /> 교역
             </span>
             <span>
+              <i className="blg lg-stand" /> 단골
+            </span>
+            <span>
               <i className="blg lg-betray" /> 배신
             </span>
             <span>
-              <i className="blg lg-golden" /> 황금 항로
+              <i className="blg lg-golden" /> 황금
             </span>
             <button type="button" className="lg-awards" onClick={() => setSheet('awards')} aria-label="공개상 실시간 현황">
               <UIIcon k="medal" size={17} /> 공개상
@@ -1877,21 +1906,30 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </div>
           </div>
           <p className="tiny-note">비공개 입찰 · 라운드 끝 공개 · 1턴</p>
-          <div className="sheet-cta is-row">
-            <button type="button" className="btn btn-ghost" onClick={closeEvent}>
-              닫기
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                closeEvent();
-                setSheet('bid');
-              }}
-            >
-              입찰
-            </button>
-          </div>
+          {(() => {
+            // v11.1 — 최소 입찰 수량보다 자원이 적으면 [입찰하기]를 비활성으로 두고 이유를 보여 준다(닫기 가능)
+            const evRes = activeEvent.data?.resource ?? c?.resource ?? 'food';
+            const evMin = activeEvent.data?.minBid ?? c?.minBid ?? 0;
+            const poor = me.res[evRes] < evMin;
+            return (
+              <div className="sheet-cta is-row">
+                <button type="button" className="btn btn-ghost" onClick={closeEvent}>
+                  닫기
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={poor}
+                  onClick={() => {
+                    closeEvent();
+                    setSheet('bid');
+                  }}
+                >
+                  {poor ? `자원 부족 · ${evMin} 필요` : '입찰하기'}
+                </button>
+              </div>
+            );
+          })()}
         </Modal>
       )}
 
