@@ -82,7 +82,7 @@ import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/Resou
 import GameScreen from '../src/components/GameScreen';
 import WorldMap from '../src/components/WorldMap';
 import RichText, { splitRich } from '../src/components/RichText';
-import { AidSheet, AllianceSheet, DealSheet, PersonaLine, TradeSheet } from '../src/components/ActionSheets';
+import { AidSheet, AllianceSheet, BidSheet, DealSheet, PersonaLine, TradeSheet } from '../src/components/ActionSheets';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { keyBeats, starSeries } from '../src/lib/history';
@@ -2158,9 +2158,9 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 59. 배너 템포 · 사건 대기열 · 밀린 연출 묶음 */
 {
-  eq(BANNER_MS.tradeDone, 700, '무역 성사 배너 0.7초');
-  eq(BANNER_MS.aidDone, 700, '원조 성사 배너 0.7초');
-  eq(BANNER_MS.allianceOther, 800, '타국 동맹 배너 0.8초');
+  eq(BANNER_MS.tradeDone, 2500, 'v11.5 무역 성사 배너 2.5초');
+  eq(BANNER_MS.aidDone, 2500, 'v11.5 원조 성사 배너 2.5초');
+  eq(BANNER_MS.allianceOther, 2500, 'v11.5 타국 동맹 배너 2.5초');
   eq(LEADER_FLASH_MS, 800, '선두 변경 0.8초');
   eq(RES_FLASH_MS, 1000, '내 자원 변화 1.0초');
 
@@ -2176,7 +2176,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const c1 = collectEvents(list, 1, 'me');
   eq(c1.fresh.map((e) => e.seq), [3, 4], '커서 뒤 내 사건만, seq 순서대로');
   eq(collectEvents(list, 4, 'me').fresh.length, 0, '같은 커서로 다시 수집해도 중복 없음');
-  eq(bannerMs(list[0]), 700, 'bannerMs 무역 700');
+  eq(bannerMs(list[0]), 2500, 'v11.5 bannerMs 무역 2500');
   // 대기열이 밀리면 배너 종류를 한 줄로 묶는다 — 중요 팝업은 그대로
   const many = [ev(1, 'tradeDone'), ev(2, 'tradeDone'), ev(3, 'aidDone'), ev(4, 'allianceOther'), ev(5, 'bidResult')];
   const merged = mergeBacklog(many, 4);
@@ -3532,7 +3532,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v11\.4 ·/.test(home), 'v11 타이틀 — 버전 표기(v11.4)');
+  ok(/v11\.5 ·/.test(home), 'v11 홈 — 버전 표기(v11.5)');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -5102,7 +5102,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(country('SA').abilityDetail.includes('풍부한 에너지 생산으로'), 'v11.0 문구 — 사우디 능력 설명');
   ok(country('BR').abilityDetail.includes('세계 교역의 중심이 됩니다'), 'v11.0 문구 — 브라질 능력 설명');
   const home = readFileSync('src/components/Home.tsx', 'utf8');
-  ok(/v11\.4 ·/.test(home), 'v11.4 홈 — 버전 표기');
+  ok(/v11\.5 ·/.test(home), 'v11.5 홈 — 버전 표기');
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -6319,7 +6319,7 @@ const v113quiet = <T,>(fn: () => T): T => {
     'v11.3 화면 — 통합 알림은 지도 바깥(WorldMap·bd-map 뒤, 범례 앞)',
     beforeNote.slice(-60),
   );
-  ok(/\.v113-note-slot \{[^}]*position: absolute/.test(v113css) && /\.v113-note-slot \{[^}]*height: 24px/.test(v113css) && /\.v113-note-slot \{[^}]*pointer-events: none/.test(v113css), 'v11.3 CSS — 통합 알림 슬롯은 흐름 밖 absolute 24px·입력 비방해(지도 크기 불변)');
+  ok(/\.v113-note-slot \{[^}]*position: absolute/.test(v113css) && /\.v113-note-slot \{[^}]*height: 32px/.test(v113css) && /\.v113-note-slot \{[^}]*pointer-events: none/.test(v113css), 'v11.5 CSS — 통합 알림 슬롯은 흐름 밖 absolute 32px·입력 비방해(지도 크기 불변)');
   ok(/\.v113-note \{[^}]*white-space: nowrap[^}]*overflow: hidden[^}]*text-overflow: ellipsis/.test(v113css), 'v11.3 CSS — 통합 알림 한 줄 고정(넘치면 줄임표)');
   ok(/\.v113-note\.is-trade \{/.test(v113css) && /\.v113-note\.is-aid \{/.test(v113css) && /\.v113-note\.is-alliance \{/.test(v113css) && /\.v113-note\.is-info \{/.test(v113css) && /\.v113-note\.is-bad \{/.test(v113css), 'v11.3 CSS — 알림 톤 5종');
   // SSR — 실제 렌더에도 제거 배너·토스트가 없고 통합 알림 슬롯이 있다
@@ -6354,6 +6354,108 @@ const v113quiet = <T,>(fn: () => T): T => {
   const lastNews = rl.state.news[rl.state.news.length - 1];
   ok(!!lastNews && (lastNews.priority ?? 0) >= 2 && /선두/.test(lastNews.text) && lastNews.round === rl.state.round, 'v11.3 속보 바 — 선두 변경이 즉시 우선순위 2 속보로', JSON.stringify(lastNews));
   ok(/importantNews/.test(gsCodeE) && /latestNews = importantNews \?\? game\.news\[game\.news\.length - 1\]/.test(gsCodeE), 'v11.3 속보 바 — 최신 중요 속보를 지도 아래 속보 바에 표시');
+}
+
+/* (f) v11.5 — 기류 예고 직전 정세 제외 · 사전 예고 입찰 준비(빈 목록 숨김·예상 수량) · 2.5초 결과 알림 */
+{
+  const zeroFlowV115 = () => ({
+    trades: 0,
+    upkeepFails: 0,
+    betrayals: 0,
+    spec: {
+      money: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      food: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      energy: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      tech: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+    },
+  });
+  // ① flowTrend — 직전 정세(lastEventId)와 같은 신호는 제외하고 다음으로 강한 기류를 고른다
+  {
+    const g = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 11501 });
+    g.phase = 'play';
+    g.round = 4;
+    g.flow = zeroFlowV115();
+    g.flowBase = zeroFlowV115();
+    g.flow.trades = 12; // '세계 호황' 신호 최상위
+    g.flow.spec.tech = { dev: 3, trade: 4, aid: 0, alliance: 1 }; // '기술 혁명' 신호
+    const before = flowTrend(g);
+    eq(before?.id, 'boom', 'v11.5 기류 — 직전 정세 없을 때는 가장 강한 신호(세계 호황)');
+    g.lastEventId = 'boom';
+    const after = flowTrend(g);
+    ok(!!after && after.id !== 'boom' && after.id === 'tech-rev', 'v11.5 기류 — 직전 정세(lastEventId) 제외 후 다음 기류(기술 혁명)', JSON.stringify(after));
+    // 유일한 신호가 직전 정세면 기류 예고는 없다
+    const only = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 11502 });
+    only.phase = 'play';
+    only.round = 4;
+    only.flow = zeroFlowV115();
+    only.flowBase = zeroFlowV115();
+    only.flow.trades = 12;
+    only.lastEventId = 'boom';
+    eq(flowTrend(only), null, 'v11.5 기류 — 남은 신호가 직전 정세뿐이면 기류 예고 없음');
+  }
+  // ② 사전 예고(!open) 입찰 준비 창 — 빈 4개국 입찰 현황 숨김 + 다음 라운드 예상 수량(실제 정산 흐름과 동일)
+  {
+    const bg = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 11503 });
+    bg.phase = 'play';
+    bg.round = 2;
+    bg.pendingDeal = null;
+    bg.proposals = [];
+    bg.contract = contractForRound(bg.seed, 3);
+    const c = bg.contract;
+    const meB = playerOf(bg, bg.myId);
+    meB.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    meB.res[c.resource] = 3; // 보유 3 — 유지비를 빼고 생산을 더하면 늘거나 줄 수 있다
+    const need = upkeepFor(bg, meB)[c.resource];
+    const prod = nextProductionOf(bg, meB)[c.resource];
+    const expected = Math.max(0, 3 - need) + prod;
+    const actual = playerOf(settleRound(clone(bg)), bg.myId).res[c.resource];
+    eq(expected, actual, 'v11.5 입찰 준비 — 예상 수식 = settleRound(Math.max(0,보유−유지비))+startRound 생산 결과');
+    const html = v113quiet(() =>
+      renderToStaticMarkup(createElement(BidSheet, { game: bg, me: meB, myTurn: true, onAction: () => {}, onClose: () => {} })),
+    );
+    ok(!/bid-list/.test(html) && !/bid-row/.test(html), 'v11.5 입찰 준비 — 사전 예고(!open)에서는 빈 4개국 입찰 현황(.bid-list) 숨김');
+    ok(/bid-prep/.test(html) && /다음 라운드 예상/.test(html) && new RegExp(`bp-expected">(\\d+)</b> / 최소 ${c.minBid}개`).test(html) && html.includes(`bp-expected">${expected}</b> / 최소 ${c.minBid}개`), 'v11.5 입찰 준비 — 다음 라운드 예상 {expected} / 최소 {minBid}개 표시', `expected=${expected}`);
+    ok(new RegExp(`보유 <b>3</b> − 유지비 <b>${need}</b> \\+ 생산 <b>${prod}</b>`).test(html), 'v11.5 입찰 준비 — 보유 − 유지비 + 생산 세부 내역 표시', `need=${need} prod=${prod}`);
+    ok(expected < c.minBid ? /bid-prep is-short/.test(html) && /개 더 필요/.test(html) : /bid-prep is-ok/.test(html) && /최소 수량 충족/.test(html), expected < c.minBid ? 'v11.5 입찰 준비 — 예상 부족이면 is-short·N개 더 필요' : 'v11.5 입찰 준비 — 예상 충족이면 is-ok·최소 수량 충족');
+    const meOk = playerOf(bg, bg.myId);
+    meOk.res[c.resource] = 20;
+    const expOk = Math.max(0, 20 - need) + prod;
+    ok(expOk >= c.minBid, 'v11.5 입찰 준비 — 보유 20이면 예상 충족', String(expOk));
+    const htmlOk = v113quiet(() =>
+      renderToStaticMarkup(createElement(BidSheet, { game: bg, me: playerOf(bg, bg.myId), myTurn: true, onAction: () => {}, onClose: () => {} })),
+    );
+    ok(new RegExp(`bp-expected">${expOk}</b> / 최소 ${c.minBid}개`).test(htmlOk) && /bid-prep is-ok/.test(htmlOk) && /최소 수량 충족/.test(htmlOk) && !/bid-list/.test(htmlOk), 'v11.5 입찰 준비 — 예상 충족 상태 표기·목록 숨김');
+  }
+  // ③ 입찰 당일(open)에는 4개국 입찰 현황을 그대로 보여 준다
+  {
+    const og = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 11504 });
+    og.phase = 'play';
+    og.round = 3;
+    og.pendingDeal = null;
+    og.proposals = [];
+    og.contract = contractForRound(og.seed, 3);
+    const meO = playerOf(og, og.myId);
+    meO.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    const htmlOpen = v113quiet(() =>
+      renderToStaticMarkup(createElement(BidSheet, { game: og, me: meO, myTurn: true, onAction: () => {}, onClose: () => {} })),
+    );
+    ok(/bid-list/.test(htmlOpen) && (htmlOpen.match(/bid-row/g) ?? []).length === 4, 'v11.5 입찰 당일(open) — 4개국 입찰 현황(.bid-list) 유지');
+    ok(!/bid-prep/.test(htmlOpen) && !/다음 라운드 예상/.test(htmlOpen), 'v11.5 입찰 당일(open) — 준비 예고 없음');
+  }
+  // ④ 2.5초 결과 알림 + 글자 확대·톤별 강조
+  {
+    const ev = (kind: GameEvent['kind']): GameEvent => ({ id: `e-${kind}`, seq: 1, round: 1, kind, audience: 'all', text: 't' });
+    eq(bannerMs(ev('tradeDone')), 2500, 'v11.5 알림 — 무역 성사 2500ms');
+    eq(bannerMs(ev('aidDone')), 2500, 'v11.5 알림 — 원조 성사 2500ms');
+    eq(bannerMs(ev('allianceOther')), 2500, 'v11.5 알림 — 타국 동맹 2500ms');
+    eq(bannerMs(ev('bidResult')), 2500, 'v11.5 알림 — 기본(bannerMs 예외)도 2500ms');
+    ok(/export const MERGED_FLASH_MS = 2500/.test(v113src('../src/engine/events.ts')), 'v11.5 알림 — 밀린 묶음 알림도 2500ms');
+    const gsSrcF = v113src('../src/components/GameScreen.tsx');
+    ok(/<RichText text={note\.text} size=\{15\} \/>/.test(gsSrcF), 'v11.5 화면 — 결과 알림 글자 15px 렌더');
+    ok(/\.v113-note \{[^}]*padding: 4px 16px[^}]*font-size: 15px[^}]*font-weight: 900/.test(v113css), 'v11.5 CSS — .v113-note 15px 볼드·패딩 여유');
+    ok(/\.v113-note\.is-trade \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-aid \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-alliance \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-info \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-bad \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css), 'v11.5 CSS — 알림 톤 5종 선명한 배경·그림자');
+    ok(/@keyframes v113Note \{[\s\S]{0,220}transform: translateY\(8px\) scale\(0\.88\)[\s\S]{0,160}scale\(1\.06\)/.test(v113css), 'v11.5 CSS — 알림 등장 팝 애니메이션');
+  }
 }
 
 /* 결과 */

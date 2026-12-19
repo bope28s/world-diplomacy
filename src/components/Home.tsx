@@ -304,7 +304,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
       </section>
 
       <div className="home-foot">
-        <span>v11.4 · {RULES.maxRounds}라운드 · 1턴 1행동 · 최다 별</span>
+        <span>v11.5 · {RULES.maxRounds}라운드 · 1턴 1행동 · 최다 별</span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
             <UIIcon k={muted ? 'mute' : 'sound'} size={16} title={muted ? '소리 꺼짐' : '소리 켜짐'} />

@@ -2,21 +2,24 @@ import type { GameEvent, GameEventKind } from '../types';
 
 /**
  * v7.0 배너 템포 — 연출이 다음 행동을 가리지 않도록 짧게 끊는다.
- *  · 일반 무역 성사 0.7초 · 원조 성사 0.7초 · 타국 동맹 0.8초
- *  · 선두 변경 0.8초 · 내게 중요한 자원 변화 1.0초
+ * v11.5 — 성사·결과 알림은 읽고 파악할 수 있게 2.5초(2500ms)로 늘렸다(비차단 — 다음 입력은 즉시 동작).
+ *  · 무역 성사 2.5초 · 원조 성사 2.5초 · 타국 동맹 2.5초
  */
 export const BANNER_MS: Record<string, number> = {
-  tradeDone: 700,
-  aidDone: 700,
-  allianceOther: 800,
+  tradeDone: 2500,
+  aidDone: 2500,
+  allianceOther: 2500,
 };
+
+/** v11.5 — 성사·결과 알림 공통 표시 시간(2.5초) */
+export const RESULT_NOTE_MS = 2500;
 
 /** 선두 변경 짧은 알림 */
 export const LEADER_FLASH_MS = 800;
 /** 내 자원 변화(경제 가치 5 이상) 짧은 알림 */
 export const RES_FLASH_MS = 1000;
-/** 대기열이 밀렸을 때 묶음 배너 */
-export const MERGED_FLASH_MS = 1000;
+/** 대기열이 밀렸을 때 묶음 배너 — v11.5 결과 알림과 같은 2.5초 */
+export const MERGED_FLASH_MS = 2500;
 
 /** 자동으로 사라지는 배너 종류 — 나머지는 확인 팝업 */
 export const BANNER_KINDS: GameEventKind[] = ['tradeDone', 'allianceOther', 'aidDone'];
@@ -25,9 +28,9 @@ export function isBanner(ev: GameEvent | null | undefined): boolean {
   return !!ev && BANNER_KINDS.includes(ev.kind);
 }
 
-/** 사건 하나의 배너 표시 시간 */
+/** 사건 하나의 배너 표시 시간 — v11.5부터 결과 알림은 2.5초 */
 export function bannerMs(ev: GameEvent): number {
-  return BANNER_MS[ev.kind] ?? 1200;
+  return BANNER_MS[ev.kind] ?? RESULT_NOTE_MS;
 }
 
 /**

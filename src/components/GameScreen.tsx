@@ -1246,7 +1246,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 className={`v113-note is-${note.tone}`}
                 style={{ animationDuration: `${note.ms}ms` }}
               >
-                <RichText text={note.text} size={13} />
+                <RichText text={note.text} size={15} />
               </div>
             )}
           </div>

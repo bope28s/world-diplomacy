@@ -29,6 +29,7 @@ import {
   marketBuyPrice,
   marketSellPrice,
   negotiationOutlook,
+  nextProductionOf,
   playerOf,
   relationship,
   REL_ICON,
@@ -37,6 +38,7 @@ import {
   tradeRecommendations,
   upcomingBidRound,
   upkeepAfter,
+  upkeepFor,
   upkeepPreview,
   zaBonusPick,
 } from '../engine/game';
@@ -1225,6 +1227,12 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
   const [qty, setQty] = useState(Math.min(stock, Math.max(c.minBid, myBid || c.minBid)));
   const next = upcomingBidRound(game);
   const def = country(me.country);
+  /* v11.5 — 입찰 준비 창: 실제 게임 흐름과 같은 식으로 다음 라운드 예상 보유량을 계산한다
+   *  · settleRound: Math.max(0, 보유 − 이번 라운드 유지비) → startRound: 다음 라운드 생산(nextProductionOf)을 더한다 */
+  const need = upkeepFor(game, me)[c.resource];
+  const prod = nextProductionOf(game, me)[c.resource];
+  const expected = Math.max(0, stock - need) + prod;
+  const prepShort = expected < c.minBid;
 
   return (
     <Modal onClose={onClose} title={c.title} center={false}>
@@ -1265,23 +1273,26 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         <span>수량 → 별 적은 나라 → 턴 순서</span>
       </div>
 
-      <div className="bid-list">
-        {game.players.map((p) => {
-          const done = c.submitted.includes(p.id);
-          return (
-            <div key={p.id} className={`bid-row ${p.id === me.id ? 'is-me' : ''}`}>
-              <span>
-                <CountryFlag id={p.country} title={`${country(p.country).short} 국기`} />
-              </span>
-              <b>{country(p.country).short}</b>
-              <span className="bid-bar">
-                <i style={{ width: done ? '100%' : '0%' }} />
-              </span>
-              <em>{done ? '🔒 입찰 완료' : '—'}</em>
-            </div>
-          );
-        })}
-      </div>
+      {/* v11.5 — 사전 예고 중(!open)에는 아직 입찰이 없으니 빈 4개국 입찰 현황(— 목록)은 숨긴다 */}
+      {open && (
+        <div className="bid-list">
+          {game.players.map((p) => {
+            const done = c.submitted.includes(p.id);
+            return (
+              <div key={p.id} className={`bid-row ${p.id === me.id ? 'is-me' : ''}`}>
+                <span>
+                  <CountryFlag id={p.country} title={`${country(p.country).short} 국기`} />
+                </span>
+                <b>{country(p.country).short}</b>
+                <span className="bid-bar">
+                  <i style={{ width: done ? '100%' : '0%' }} />
+                </span>
+                <em>{done ? '🔒 입찰 완료' : '—'}</em>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {open && !submitted && (
         <>
@@ -1332,11 +1343,19 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         <>
           <p className="hint-line">{next ? `다음 계약 R${next}` : '모든 계약 종료'}</p>
           {next && (
-            <div className={`bid-prep ${poor ? 'is-short' : 'is-ok'}`} role="status">
-              <span>
-                <b>입찰 준비</b> — 보유 <ResourceIcon k={c.resource} size={16} /> {stock} / 최소 {c.minBid}개
-              </span>
-              <em>{poor ? `${c.minBid - stock}개 더 필요` : '최소 수량 충족'}</em>
+            <div className={`bid-prep ${prepShort ? 'is-short' : 'is-ok'}`} role="status">
+              <div className="bp-main">
+                <span>
+                  <b>입찰 준비</b> — 다음 라운드 예상 <ResourceIcon k={c.resource} size={16} />{' '}
+                  <b className="bp-expected">{expected}</b> / 최소 {c.minBid}개
+                </span>
+              </div>
+              <div className="bp-calc">
+                <span>
+                  보유 <b>{stock}</b> − 유지비 <b>{need}</b> + 생산 <b>{prod}</b> = 다음 라운드 <b>{expected}개</b>
+                </span>
+                <em>{prepShort ? `${c.minBid - expected}개 더 필요` : '최소 수량 충족'}</em>
+              </div>
             </div>
           )}
           <p className="tiny-note">

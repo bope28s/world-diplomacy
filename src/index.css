@@ -10882,6 +10882,8 @@ button {
   justify-content: center;
   gap: 3px;
   overflow: hidden;
+  /* v11.5 — 알림 바 슬롯(32px)이 지도 프레임을 덮지 않도록 아래 8px를 비워 둔다(범례 21px + 여유) */
+  padding-bottom: 8px;
 }
 .bd.v51 .v10-map-wrap::before {
   display: none;
@@ -13013,7 +13015,7 @@ button {
 
 /* ── 통합 결과 알림 1줄 — 지도 바깥(지도와 범례 사이) 1줄 슬롯, 지도·카드·건물 비가림.
       v11.3 — 흐름 높이 0(absolute)이라 지도 크기가 바뀌지 않는다. 범례 자리 위에 잠깐 내려앉는다.
-      슬롯 높이 24px = 범례 21px + 간격 3px → 지도 박스(.bd-map) 아래 끝과 정확히 맞닿는다. ── */
+      v11.5 — 글자 15px 볼드 · 패딩 여유 있게(높이 32px) · 톤별 선명한 배경/밝은 테두리/그림자 · 등장 팝 애니메이션 ── */
 .bd.v51 .v10-map-wrap {
   position: relative;
 }
@@ -13022,7 +13024,7 @@ button {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 24px;
+  height: 32px;
   z-index: 6;
   display: flex;
   align-items: center;
@@ -13033,57 +13035,70 @@ button {
 .v113-note {
   display: inline-block;
   max-width: 100%;
-  padding: 2px 12px;
+  padding: 4px 16px;
   border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 800;
-  line-height: 1.35;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.2;
   letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
   animation: v113Note ease-out both;
 }
+.v113-note .rt-i {
+  vertical-align: -0.18em;
+}
 .v113-note.is-trade {
-  background: linear-gradient(100deg, #b8f0d2, #e8fff3);
-  color: #14503a;
-  border: 1px solid rgba(20, 80, 58, 0.25);
+  background: linear-gradient(180deg, #d6ffe9, #83eebb);
+  color: #0a3b27;
+  border: 2px solid #2fbf7a;
+  box-shadow: 0 3px 14px rgba(46, 204, 127, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.45) inset;
 }
 .v113-note.is-aid {
-  background: linear-gradient(100deg, #ffd5e6, #fff1f7);
-  color: #7a2447;
-  border: 1px solid rgba(122, 36, 71, 0.22);
+  background: linear-gradient(180deg, #ffe6f1, #ffaed0);
+  color: #5c1033;
+  border: 2px solid #e2609a;
+  box-shadow: 0 3px 14px rgba(226, 96, 154, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.45) inset;
 }
 .v113-note.is-alliance {
-  background: linear-gradient(100deg, #cfe4ff, #f0f7ff);
-  color: #1b3f6b;
-  border: 1px solid rgba(27, 63, 107, 0.25);
+  background: linear-gradient(180deg, #e2f0ff, #a4ceff);
+  color: #0f2e55;
+  border: 2px solid #3d8be0;
+  box-shadow: 0 3px 14px rgba(61, 139, 224, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.4) inset;
 }
 .v113-note.is-info {
-  background: rgba(12, 26, 42, 0.94);
-  color: #eaf3fc;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(180deg, #1f3a58, #0b1a2b);
+  color: #f4f9ff;
+  border: 2px solid rgba(140, 195, 255, 0.65);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
 }
 .v113-note.is-bad {
-  background: rgba(122, 26, 18, 0.95);
-  color: #ffe6e0;
-  border: 1px solid rgba(255, 120, 100, 0.55);
+  background: linear-gradient(180deg, #b02f20, #6c150c);
+  color: #fff2ee;
+  border: 2px solid #ff8f7c;
+  box-shadow: 0 3px 14px rgba(200, 45, 25, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
 }
 @keyframes v113Note {
   0% {
     opacity: 0;
-    transform: translateY(4px) scale(0.96);
+    transform: translateY(8px) scale(0.88);
   }
-  10% {
+  8% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06);
+  }
+  13% {
+    transform: none;
+  }
+  90% {
     opacity: 1;
     transform: none;
   }
-  82% {
-    opacity: 1;
-  }
   100% {
     opacity: 0;
+    transform: scale(0.98);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -13093,8 +13108,8 @@ button {
 }
 @media (min-width: 900px) {
   .v113-note {
-    font-size: 12.5px;
-    padding: 2px 14px;
+    font-size: 16px;
+    padding: 4px 18px;
   }
 }
 
@@ -13132,23 +13147,52 @@ button {
 /* ── 입찰 시트(입찰 전 라운드) — 다음 계약 입찰 준비 현황 ── */
 .bid-prep {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
   margin: 8px 0 4px;
-  padding: 8px 10px;
-  border-radius: 11px;
+  padding: 9px 12px;
+  border-radius: 12px;
   background: #eef6ff;
   border: 1px solid #cfe0f3;
   color: #1f3a55;
   font-weight: 800;
   font-size: 13px;
 }
-.bid-prep span {
+.bid-prep .bp-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+}
+.bid-prep .bp-main span {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  white-space: nowrap;
+}
+.bid-prep .bp-expected {
+  font-size: 16px;
+  font-weight: 900;
+  color: #0f5fa8;
+}
+.bid-prep .bp-calc {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
   flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3f5d7a;
+  opacity: 0.95;
+}
+.bid-prep .bp-calc > span {
+  white-space: nowrap;
+}
+.bid-prep .bp-calc b {
+  font-weight: 900;
+  color: #1f3a55;
 }
 .bid-prep em {
   font-style: normal;
@@ -13162,6 +13206,15 @@ button {
   background: #fdecea;
   border-color: #f3c1b8;
   color: #8d2b1c;
+}
+.bid-prep.is-short .bp-expected {
+  color: #b3261e;
+}
+.bid-prep.is-short .bp-calc {
+  color: #8d3a2c;
+}
+.bid-prep.is-short .bp-calc b {
+  color: #7a1f12;
 }
 .bid-prep.is-short em {
   color: #b3261e;

@@ -1119,7 +1119,9 @@ function pickEventFlow(s: GameState, round: number, previousId: string | null): 
  * 가장 강하게 밀어 올린 신호 하나만 고른다(확정 스포일러 아님 — 추첨 결과를 말하지 않는다).
  */
 export function flowTrend(s: GameState): { id: string; text: string; tone: 'good' | 'bad' | 'plain' } | null {
-  const list = [...flowSignals(s)].sort((a, b) => b.add - a.add);
+  // v11.5 — 직전 정세(lastEventId)는 다음 추첨에서 제외되므로 기류 예고에서도 뺀다
+  //         (R2에 뜬 정세가 R4 예고에 다시 나오고 정작 R5 추첨에서는 빠지는 모순 방지)
+  const list = [...flowSignals(s)].filter((x) => x.id !== s.lastEventId).sort((a, b) => b.add - a.add);
   const top = list[0];
   if (!top || top.add < 2) return null;
   const good = top.id === 'boom' || top.id === 'energy-rev' || top.id === 'tech-rev' || top.id === 'tourism';

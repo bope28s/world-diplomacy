@@ -239,7 +239,7 @@ const m = await mk(390, 844);
   );
   check(
     'M390 R1 — 기존 유지 항목(좌상단 차례 칩·하단 속보 바·통합 알림 슬롯) 그대로',
-    L.hasTurnChip && L.hasNews && !!L.noteSlot && L.noteSlotH === 24 && L.noteSlotPos === 'absolute',
+    L.hasTurnChip && L.hasNews && !!L.noteSlot && L.noteSlotH === 32 && L.noteSlotPos === 'absolute',
     JSON.stringify({ turn: L.hasTurnChip, news: L.hasNews, noteSlot: L.noteSlot, notePos: L.noteSlotPos }),
   );
   check(
