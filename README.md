@@ -42,8 +42,9 @@
 | `node scripts/v115-preview.mjs` (로컬) | **41/41** — 390×844 `01~07`(R2 회귀 · 입찰 준비 충족/부족 · R8 회귀 · 무역/원조/동맹 결과 알림) · 360×700 `08~09` · PC 1280×800 `10~13` · **2.5초 유지(1.65초 시점 표시 → 2.5초 뒤 소멸) · 알림 중 정보 버튼 즉시 클릭(48ms) · 지도·하단 버튼 비가림 · 한 줄 유지** · 콘솔 오류 0 |
 | `node scripts/v114-preview.mjs` (로컬 회귀) | **37/37** — v11.4 배너 배치·카드 여백 회귀 없음(알림 슬롯 높이 32px 반영) |
 | `npm run build` | 통과 — 로컬 `index-CJVePbMh.js` 789,648B(gzip 243,799B) · `index-CZrtEU3M.css` 187,647B(gzip 36,774B) |
-| 라이브 번들 | (배포 후 기록) |
-| Git | (배포 후 기록) |
+| `WD_URL=https://world-diplomacy.vercel.app/ node scripts/v115-preview.mjs` (라이브) | **41/41** — 라이브 번들 **`index-CJVePbMh.js`**(로컬 빌드와 SHA-256 일치 `33f007c7…` JS · `247cd959…` CSS) · `screens/v115-live/`(`01-r2-regress-mobile` · `02-bid-prep-ok-mobile` · `03-bid-prep-short-mobile` · `04-r8-regress-mobile` · `05-note-trade-mobile` · `06-note-aid-mobile` · `07-note-alliance-mobile` · `08-360-bid-prep-mobile` · `09-360-note-trade-mobile` · `10-pc-r2-regress` · `11-pc-bid-prep` · `12-pc-r8-regress` · `13-pc-note-trade`) · 홈 버전 표기 `v11.5` · 콘솔 오류 0 |
+| 라이브 번들 | `assets/index-CJVePbMh.js` 789,648B(gzip 243,799B) · `assets/index-CZrtEU3M.css` 187,647B(gzip 36,774B) |
+| Git | 커밋 `14352b5` — `bope28s/world-diplomacy` `main` 푸시 · Vercel 자동 배포(2026-12-19 15:00 KST 라이브 반영 확인) |
 
 ### 다시 돌리기
 - 검증 상태·화면: `npm run states:v115` → `npm run preview:v115` (로컬 `screens/v115-preview/` · 라이브 `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v115-live npm run preview:v115`)
