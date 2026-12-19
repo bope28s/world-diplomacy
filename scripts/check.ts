@@ -39,6 +39,8 @@ import {
   rankInfo,
   memoryNote,
   createPlayer,
+  canPay,
+  advisorTip,
 } from '../src/engine/game';
 import { EVENT_POOL } from '../src/data/events';
 import { CONTRACT_POOL } from '../src/data/contracts';
@@ -53,6 +55,7 @@ import {
   sellLeftFor,
   upkeepForRound,
   upkeepValue,
+  upkeepFailStar,
   DIFFICULTY_RULES,
   DIFFICULTY_LABEL,
   difficultyOf,
@@ -1089,7 +1092,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   }
 }
 
-/* 31. 유지비 — v6.4 점진적 4자원 표(라운드별 자금·식량·기술·에너지), 부족해도 ⭐−1 한 번 */
+/* 31. 유지비 — v6.4 점진적 4자원 표(라운드별 자금·식량·기술·에너지), v11.3 부족 1~2종 ⭐−1 · 3종 이상 ⭐−2 */
 {
   eq(
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => {
@@ -1127,19 +1130,19 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(playerOf(r2, 'me').res.food, 3, 'R6 식량 2 차감');
   eq(playerOf(r2, 'me').res.energy, 2, 'R6 에너지 1 차감');
 
-  // R6: 식량·자금·기술·에너지 모두 부족해도 ⭐−1 한 번
+  // R6: 식량·자금·기술·에너지 4종 모두 부족 → v11.3은 부족 3종 이상이므로 ⭐−2
   const g3 = base(58);
   g3.round = 6;
   g3.maxRounds = 6;
   setRes(g3, 'me', { food: 0, money: 0, energy: 0, tech: 0 });
   const b3 = playerOf(g3, 'me').stars;
   const r3 = settleRound(g3);
-  eq(playerOf(r3, 'me').stars, b3 - 1, '4자원 모두 부족해도 ⭐−1 한 번');
+  eq(playerOf(r3, 'me').stars, b3 - 2, 'v11.3 4자원 모두 부족해도 ⭐−2');
   eq(playerOf(r3, 'me').res.money, 0, '부족 자원은 0');
-  eq(playerOf(r3, 'me').starBreak.upkeep, -1, '유지 실패 별 내역 −1');
+  eq(playerOf(r3, 'me').starBreak.upkeep, -2, 'v11.3 유지 실패 별 내역 −2');
   ok(
-    (r3.events ?? []).some((e) => e.kind === 'upkeepShort' && e.audience === 'me'),
-    '유지비 부족 이벤트가 대기열에 남는다',
+    (r3.events ?? []).some((e) => e.kind === 'upkeepShort' && e.audience === 'me' && e.data?.star === -2),
+    'v11.3 유지비 부족 이벤트 — data.star −2',
   );
 
   // R10: 기술 부족 → ⭐−1, 기술 0 / 에너지 차감
@@ -3191,8 +3194,9 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/fx=\{mapFx\}/.test(gs), 'v9.1 지도 — 상태 연출을 지도에 전달');
   // v9.3 — 브리핑은 지도 위 겹침이 아니라 중앙 팝업 카드(Modal)로 바뀌었다
   ok(/worldBriefModel\(game\)/.test(gs) && /brief-card/.test(gs) && /<Modal/.test(gs), 'v9.1 시작 브리핑 카드(v9.3 팝업)');
-  ok(/chapterLabel\(game\.round\)/.test(gs) && /chapter-flash/.test(gs), 'v9.1 챕터 전환 배너');
-  ok(/personaAcceptedLine/.test(gs) && /PersonaLine/.test(gs), 'v9.1 협상 대사 배선');
+  // v11.3 — 챕터 전환 배너·수락 대사 플래시 제거(통합 결과 알림 1줄로 대체). PersonaLine은 협상·거절 팝업에 유지
+  ok(!/chapter-flash/.test(gs) && !/setChapterFlash/.test(gs), 'v11.3 챕터 전환 배너 제거');
+  ok(/PersonaLine/.test(gs) && !/personaAcceptedLine/.test(gs), 'v11.3 협상 대사 — 팝업 전용(PersonaLine)만 유지');
   const sheets = src('../src/components/ActionSheets.tsx');
   ok(/after-preview/.test(sheets) && /AfterPreview/.test(sheets), 'v9.1 행동 미리보기 배선');
   ok((sheets.match(/<AfterPreview/g) ?? []).length >= 4, 'v9.1 발전·무역·원조·입찰 미리보기', `${(sheets.match(/<AfterPreview/g) ?? []).length}곳`);
@@ -3389,7 +3393,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/persona-line/.test(aiLine), 'v9.3 AI 상대 — 대사 표시');
   ok(aiLine.includes(personaFor(aiTarget).label), 'v9.3 AI 상대 — style 라벨 표시');
   ok(/if \(!p\.isAI\) return null/.test(src('../src/components/ActionSheets.tsx')), 'v9.3 PersonaLine — 사람이면 null');
-  ok(/otherIsAI/.test(gs), 'v9.3 AI 상대 — 사람 상대 수락 대사 플래시도 막는다');
+  ok(!/persona-flash/.test(gs) && !/personaFlash/.test(gs), 'v11.3 수락 대사 플래시(persona-flash) 제거');
 
   /* (e) 칭호·서사 — 실제 데이터 근거만 */
   let fin = createGame({
@@ -3529,7 +3533,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v11\.2 ·/.test(home), 'v11 타이틀 — 버전 표기(v11.2)');
+  ok(/v11\.3 ·/.test(home), 'v11 타이틀 — 버전 표기(v11.3)');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -3740,7 +3744,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   eq(tipsEnabled(), true, 'v9.4 팁 — 저장소가 없어도 기본 켜짐');
   ok(/mini-tip/.test(gs4) && /다시 보지 않기/.test(gs4), 'v9.4 팁 — 1줄 팁 UI');
   ok(
-    /const tipVisible = .*!toast.*!briefOpen.*!sheet.*!activeEvent.*!game\.pendingDeal/.test(gs4),
+    /const tipVisible = .*!note.*!briefOpen.*!sheet.*!activeEvent.*!game\.pendingDeal/.test(gs4),
     'v9.4 팁 — 다른 팝업과 겹치지 않는다',
   );
   ok(/resetTips\(\)/.test(gs4) && /setTipsEnabled/.test(gs4), 'v9.4 팁 — 메뉴에서 끄기·초기화');
@@ -4095,7 +4099,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   /* (b) AI 대사 고정 — PersonaLine 메모이제이션 */
   ok(/useMemo\(\s*\(\) => personaLine\(game, me, targetId/.test(sheets), 'v10.1 대사 — PersonaLine 메모이제이션');
   ok(/\[game\.round, me\.id, targetId, kind, phase, reason, memory\]/.test(sheets), 'v11.0 대사 — 라운드·대상·단계·기억으로 고정');
-  ok(/skipPersonaIds/.test(gs) && /e\.seq > prevSeq/.test(gs), 'v10.1 무역 성사 — 제안 직후 중복 대사 플래시 생략');
+  ok(!/skipPersonaIds/.test(gs) && !/persona-flash/.test(gs), 'v11.3 무역 성사 — 수락 대사 플래시 제거(중복 생략 로직 불필요)');
 
   /* (c) 건물 클릭 → 나라 선택 팝업 */
   ok(/role="button"[\s\S]{0,260}className={`building/.test(mapSrc), 'v10.1 건물 — role=button');
@@ -4285,7 +4289,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/if \(briefOpen\) return;/.test(gs.slice(gs.indexOf('AI 3개국 턴'), gs.indexOf('v9.4 — 첫 플레이 미니 팁'))), 'v10.2 R1 브리핑 — 브리핑 중 AI 턴 정지');
   ok(/dealForMe && !briefOpen/.test(gs), 'v10.2 R1 브리핑 — 협상 모달은 브리핑 뒤');
   ok((gs.match(/!briefOpen && activeEvent\?\.kind === '/g) ?? []).length >= 5, 'v10.2 R1 브리핑 — 이벤트 팝업도 브리핑 뒤');
-  ok(/\[queue, activeEvent, game, me, game\.pendingDeal, briefOpen/.test(gs), 'v10.2 R1 브리핑 — 닫으면 대기 사건 재생');
+  ok(/\[queue, activeEvent, game, game\.pendingDeal, briefOpen/.test(gs), 'v10.2 R1 브리핑 — 닫으면 대기 사건 재생');
   ok(/const briefSeen = \(seed: number\)[\s\S]{0,220}wd\.brief\.\$\{seed\}/.test(onSrc), 'v10.2 R1 브리핑 — 온라인 briefSeen 확인');
   ok((onSrc.match(/g\.round <= 1 && !briefSeen\(g\.seed\)/g) ?? []).length >= 2, 'v10.2 R1 브리핑 — 온라인 AI 첫 턴도 [확인] 뒤(kickAI·kickStalledAI)');
 
@@ -4318,7 +4322,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
     aiP.res = { money: 9, food: 9, energy: 9, tech: 9 };
     const v = aiTradeVerdict(gg, aiP, playerOf(gg, gg.myId), { energy: 1 }, { money: 3 });
     ok(v.verdict === 'counter' && /1개 더 얹어 주시면 수락하겠습니다\./.test(v.note ?? ''), 'v10.2 존칭 — AI 역제안 실행 멘트가 존댓말', v.note ?? '');
-    ok(/^⚡ /.test(v.note ?? ''), 'v10.2 존칭 — 역제안 멘트의 자원 토큰 유지', v.note ?? '');
+    ok(/^🔬 /.test(v.note ?? '') && v.want?.tech === 1 && v.want?.energy === 1, 'v11.3 역제안 — 제안자 여유 자원(기술)으로 대체 + 자원 토큰 유지', v.note ?? '');
   }
 
   /* (c) 자원 아이콘 4종 — 문자열 속 💰🌾⚡🔬도 전부 ResourceIcon(SVG) */
@@ -4360,12 +4364,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(
     /<RichText text=\{advice\.text\}/.test(gs) &&
       /<RichText text=\{cleanFlags\(latestNews\.text\)\}/.test(gs) &&
-      /<RichText text=\{toast\}/.test(gs),
-    'v10.2 자원 아이콘 — 참모·속보·토스트',
+      /<RichText text=\{note\.text\}/.test(gs),
+    'v10.2 자원 아이콘 — 참모·속보·통합 알림',
   );
   ok(
-    /<RichText text=\{banner\.text\}/.test(gs) && /<RichText text=\{notice\.text\}/.test(gs) && /<RichText text=\{event\.detail\}/.test(gs),
-    'v10.2 자원 아이콘 — 배너·알림·세계 정세',
+    /<RichText text=\{note\.text\}/.test(gs) && /<RichText text=\{event\.detail\}/.test(gs),
+    'v10.2 자원 아이콘 — 통합 알림·세계 정세',
   );
   ok(/<RichText text=\{text\} size=\{14\} \/>/.test(sheets) && /<RichText text=\{pr\.text\}/.test(sheets), 'v10.2 자원 아이콘 — AI 대사·비밀임무');
   ok(/<RichText text=\{n\.icon\}/.test(gs) && /<RichText text=\{cleanFlags\(n\.text\)\}/.test(gs), 'v10.2 자원 아이콘 — 속보 목록');
@@ -5104,7 +5108,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(country('SA').abilityDetail.includes('풍부한 에너지 생산으로'), 'v11.0 문구 — 사우디 능력 설명');
   ok(country('BR').abilityDetail.includes('세계 교역의 중심이 됩니다'), 'v11.0 문구 — 브라질 능력 설명');
   const home = readFileSync('src/components/Home.tsx', 'utf8');
-  ok(/v11\.2 ·/.test(home), 'v11.2 홈 — 버전 표기');
+  ok(/v11\.3 ·/.test(home), 'v11.3 홈 — 버전 표기');
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -5859,6 +5863,456 @@ const v112css = v112src('../src/index.css');
   ok(/golden-banner/.test(shSrc2) && /✨ 황금 항로 · 내가 먼저 제안해 성사 시 💰\+1/.test(shSrc2), 'v11.2 무역 창 — 황금 항로 상대일 때 상단 금빛 배너');
   ok(/\.golden-banner \{[\s\S]{0,240}linear-gradient\(180deg, #ffe88f, #f6c542\)/.test(v112css), 'v11.2 CSS — 금빛 배너 스타일');
   ok(/\.worldmap-labels \.line-pill\.is-golden\.is-action \{[\s\S]{0,160}pointer-events: auto/.test(v112css), 'v11.2 CSS — 황금 항로 배지 버튼 클릭 가능');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v11.3 — −유지비 +생산 · 유지비 3종 이상 ⭐−2 · AI 역제안 보유량 · 다음 계약 사전 예고 · 배너 정리
+   ═══════════════════════════════════════════════════════════ */
+const v113src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+const v113css = v113src('../src/index.css');
+const stripV113 = (x: string) => x.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const v113quiet = <T,>(fn: () => T): T => {
+  const err = console.error;
+  const warn = console.warn;
+  console.error = () => {};
+  console.warn = () => {};
+  try {
+    return fn();
+  } finally {
+    console.error = err;
+    console.warn = warn;
+  }
+};
+
+/* (a) 상단 HUD 자원 칸 — −유지비 +생산 순서 */
+{
+  const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 11301 });
+  g.phase = 'play';
+  g.round = 4; // R4 유지비: 💰2 🌾2 → 네 칸 모두 −유지비·+생산이 함께 보인다
+  const me = playerOf(g, g.myId);
+  me.res = { money: 6, food: 5, energy: 3, tech: 3 };
+  const html = v113quiet(() =>
+    renderToStaticMarkup(createElement(GameScreen, { game: g, setGame: () => {}, onExit: () => {}, muted: true, onToggleMute: () => {} })),
+  );
+  const cells = html.match(/<button type="button" class="brs[^>]*>[\s\S]*?<\/button>/g) ?? [];
+  eq(cells.length, 4, 'v11.3 자원 칸 4개 렌더');
+  const flowOf = (c: string) => (c.match(/<span class="brs-flow">[\s\S]*?<\/span>/) ?? [''])[0];
+  ok(
+    cells.every((c) => {
+      const f = flowOf(c);
+      return f.includes('class="minus"') && f.includes('class="plus') && f.indexOf('class="minus"') < f.indexOf('class="plus');
+    }),
+    'v11.3 자원 칸 — −유지비가 +생산보다 먼저(−유지비 +생산)',
+  );
+  ok(cells.every((c) => /<i class="minus">−\d+<\/i>\s*<i class="plus[^"]*">\+\d+<\/i>/.test(flowOf(c))), 'v11.3 자원 칸 — 빨간 −유지비 · 초록 +생산 순서 유지');
+  const food = cells.find((c) => /aria-label="식량/.test(c)) ?? '';
+  ok(/유지비 −2 · 다음 생산 \+/.test(food), 'v11.3 자원 칸 aria-label — 유지비 → 생산 순서', food.slice(0, 140));
+  ok(/<i class="minus">−2<\/i>\s*<i class="plus[^"]*">\+/.test(flowOf(food)), 'v11.3 식량 칸 — −2(유지비) 다음 +생산', flowOf(food));
+  ok(/\.brs-flow \.plus \{[^}]*color: #7fe0a6/.test(v113css) && /\.brs-flow \.minus \{[^}]*color: #ffb09f/.test(v113css), 'v11.3 자원 칸 색상 — 생산 초록·유지비 빨강 유지');
+  const gsSrcA = v113src('../src/components/GameScreen.tsx');
+  ok(/<i className="minus">−\{need\}<\/i>\s*<i className=\{`plus \$\{gain <= 0 \? 'is-zero' : ''\}`\}>\+\{gain\}<\/i>/.test(gsSrcA), 'v11.3 소스 — brs-flow가 −유지비 → +생산 순서');
+}
+
+/* (b) 유지비 부족 별 감점 — 1~2종 ⭐−1 · 3종 이상 ⭐−2 (전 난이도 공통) */
+{
+  eq([0, 1, 2, 3, 4].map((n) => upkeepFailStar(n)), [-1, -1, -1, -2, -2], 'v11.3 upkeepFailStar — 1~2종 −1 · 3종 이상 −2');
+  // R6 유지비 💰2 🌾2 ⚡1 🔬1 — 2종(자금·식량) 부족 → ⭐−1
+  const g2 = base(11302);
+  g2.round = 6;
+  g2.maxRounds = 6;
+  setRes(g2, 'me', { money: 1, food: 1, energy: 2, tech: 2 });
+  const b2 = playerOf(g2, 'me').stars;
+  const r2 = settleRound(g2);
+  eq(playerOf(r2, 'me').stars, b2 - 1, 'v11.3 2종 부족 — ⭐−1');
+  eq(playerOf(r2, 'me').starBreak.upkeep, -1, 'v11.3 2종 부족 — 별 내역 −1');
+  const ev2 = (r2.events ?? []).find((e) => e.kind === 'upkeepShort' && e.audience === 'me');
+  eq(ev2?.data?.star, -1, 'v11.3 2종 부족 — 이벤트 data.star −1');
+  ok(/⭐−1/.test(ev2?.text ?? '') && !/⭐−2/.test(ev2?.text ?? ''), 'v11.3 2종 부족 — 이벤트 문구 ⭐−1', ev2?.text);
+  const news2 = [...r2.news].reverse().find((n) => /유지비 부족/.test(n.text));
+  ok(!!news2 && /⭐−1/.test(news2.text), 'v11.3 2종 부족 — 속보 ⭐−1', news2?.text);
+  ok((r2.roundReport?.lines ?? []).some((l) => /유지비 부족 ⭐−1/.test(l)), 'v11.3 2종 부족 — 라운드 리포트 ⭐−1', (r2.roundReport?.lines ?? []).join(' / '));
+  eq(r2.roundReport?.upkeep?.['me'], false, 'v11.3 2종 부족 — 라운드 리포트 upkeep=false');
+
+  // 3종(자금·식량·에너지) 부족 → ⭐−2
+  const g3 = base(11303);
+  g3.round = 6;
+  g3.maxRounds = 6;
+  setRes(g3, 'me', { money: 1, food: 1, energy: 0, tech: 2 });
+  const b3 = playerOf(g3, 'me').stars;
+  const r3 = settleRound(g3);
+  eq(playerOf(r3, 'me').stars, b3 - 2, 'v11.3 3종 부족 — ⭐−2');
+  eq(playerOf(r3, 'me').starBreak.upkeep, -2, 'v11.3 3종 부족 — 별 내역 −2');
+  const ev3 = (r3.events ?? []).find((e) => e.kind === 'upkeepShort' && e.audience === 'me');
+  eq(ev3?.data?.star, -2, 'v11.3 3종 부족 — 이벤트 data.star −2');
+  ok(/⭐−2/.test(ev3?.text ?? '') && !/⭐−1/.test(ev3?.text ?? ''), 'v11.3 3종 부족 — 이벤트 문구 ⭐−2', ev3?.text);
+  const news3 = [...r3.news].reverse().find((n) => /유지비 부족/.test(n.text));
+  ok(!!news3 && /⭐−2/.test(news3.text) && !/⭐−1/.test(news3.text), 'v11.3 3종 부족 — 속보 ⭐−2', news3?.text);
+  ok((r3.roundReport?.lines ?? []).some((l) => /⭐−2/.test(l)) && !(r3.roundReport?.lines ?? []).some((l) => /⭐−1/.test(l)), 'v11.3 3종 부족 — 라운드 리포트 ⭐−2', (r3.roundReport?.lines ?? []).join(' / '));
+  ok(r3.history.some((h) => /유지비 부족 ⭐−2/.test(h.text)), 'v11.3 3종 부족 — 속보 바 기록도 ⭐−2', r3.history.map((h) => h.text).join(' / '));
+  eq(r3.starLog.filter((s) => s.playerId === 'me' && s.source === 'upkeep').map((s) => s.delta), [-2], 'v11.3 3종 부족 — 별 내역 로그 −2');
+
+  // 난이도 3단계 모두 같은 규칙 — 4종 부족 → ⭐−2
+  for (const diff of ['easy', 'normal', 'hard'] as const) {
+    const gd = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], difficulty: diff, seed: 11310 });
+    gd.phase = 'play';
+    gd.round = 6;
+    gd.maxRounds = 6;
+    for (const p of gd.players) p.res = { money: 0, food: 0, energy: 0, tech: 0 };
+    const bd = playerOf(gd, gd.myId).stars;
+    const rd = settleRound(gd);
+    eq(playerOf(rd, gd.myId).stars, bd - 2, `v11.3 난이도 ${diff} — 4종 부족 ⭐−2`);
+    eq(playerOf(rd, gd.myId).starBreak.upkeep, -2, `v11.3 난이도 ${diff} — 별 내역 −2`);
+  }
+
+  // 참모 팁 — 실제 감점 수치
+  const ga = base(11304);
+  ga.round = 6;
+  setRes(ga, 'me', { money: 1, food: 1, energy: 0, tech: 2 });
+  ok(/⭐−2/.test(advisorTip(ga, playerOf(ga, 'me'))) && /유지비 부족/.test(advisorTip(ga, playerOf(ga, 'me'))), 'v11.3 참모 팁 — 3종 부족은 ⭐−2', advisorTip(ga, playerOf(ga, 'me')));
+  setRes(ga, 'me', { money: 1, food: 1, energy: 2, tech: 2 });
+  ok(/⭐−1/.test(advisorTip(ga, playerOf(ga, 'me'))), 'v11.3 참모 팁 — 2종 부족은 ⭐−1', advisorTip(ga, playerOf(ga, 'me')));
+
+  // 규칙·모달 문구 — 실제 수치 반영
+  const gsSrcB = v113src('../src/components/GameScreen.tsx');
+  const csSrcB = v113src('../src/components/CountrySheet.tsx');
+  const asSrcB = v113src('../src/components/ActionSheets.tsx');
+  ok(/const upkeepPen = Math\.abs\(upkeepFailStar\(up\.short\.length\)\)/.test(gsSrcB) && /이번 라운드 정산 시 ⭐−\$\{upkeepPen\}/.test(gsSrcB), 'v11.3 화면 — 상단 유지비 경고가 실제 ⭐−1/−2');
+  ok(/1~2종 부족 −1 · 3종\+ −2/.test(gsSrcB) && /부족 1~2종 ⭐−1 · 3종 이상 ⭐−2/.test(gsSrcB), 'v11.3 별 내역·유지비 모달 문구 — 1~2종 −1 · 3종+ −2');
+  ok(/upkeepFailStar/.test(csSrcB) && /starPenText/.test(csSrcB), 'v11.3 나라 전황 시트 — 실제 감점 표시');
+  ok(/upkeepFailStar/.test(asSrcB) && /부족 1~2종 ⭐−1 · 3종 이상 ⭐−2/.test(asSrcB), 'v11.3 자원 상세 — 실제 감점·규칙 문구');
+  ok(/1~2종 ⭐−1 · 3종\+ ⭐−2/.test(v113src('../src/components/Home.tsx')), 'v11.3 홈 규칙 도움말 — 1~2종 ⭐−1 · 3종+ ⭐−2');
+  ok(/1~2종 ⭐−1 · 3종\+ ⭐−2/.test(v113src('../src/lib/tips.ts')), 'v11.3 유지비 팁 문구 — 1~2종 ⭐−1 · 3종+ ⭐−2');
+  ok(/short\.length >= 3 \? -2 : RULES\.stars\.upkeepFail/.test(v113src('../src/engine/game.ts')), 'v11.3 settleRound — short.length >= 3 ? -2 : RULES.stars.upkeepFail');
+  ok(/⭐−\{Math\.abs\(activeEvent\.data\?\.star \?\? 1\)\}/.test(gsSrcB), 'v11.3 유지비 부족 팝업 — 이벤트 data.star 실제 값');
+}
+
+/* (c) AI 무역 역제안 — proposer 보유량 확인 + 협상 창 수락 버튼 비활성화 */
+{
+  const mkCounterScene = (seed: number, res: Partial<Record<ResourceKey, number>>) => {
+    const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed });
+    gg.phase = 'play';
+    gg.round = 1;
+    gg.event = null;
+    const ai = gg.players.find((p) => p.isAI)!;
+    const mine = playerOf(gg, gg.myId);
+    ai.style = 'economy';
+    ai.dev = 5;
+    ai.partners = [mine.id];
+    ai.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    mine.res = { money: 10, food: 5, energy: 5, tech: 5, ...res };
+    return { gg, ai, mine };
+  };
+  // ① give에 담긴 자원 중 1개 더 낼 수 있으면 그 자원 +1 (가치 높은 순)
+  {
+    const s = mkCounterScene(11321, { food: 3, energy: 0, tech: 0 });
+    const v = aiTradeVerdict(s.gg, s.ai, s.mine, { food: 1 }, { money: 2 });
+    eq(v.verdict, 'counter', 'v11.3 역제안① — counter 판정');
+    eq(v.want, { food: 2 }, 'v11.3 역제안① — give에 담긴 자원(food) +1');
+    ok(/^🌾 1개 더 얹어 주시면 수락하겠습니다\./.test(v.note ?? ''), 'v11.3 역제안① — 멘트', v.note);
+    ok(canPay(s.mine, v.want ?? {}), 'v11.3 역제안① — proposer가 낼 수 있는 범위');
+  }
+  {
+    const s = mkCounterScene(11322, { food: 5, energy: 0, tech: 5 });
+    const v = aiTradeVerdict(s.gg, s.ai, s.mine, { food: 1, tech: 1 }, { money: 4 });
+    eq(v.verdict, 'counter', 'v11.3 역제안①b — counter 판정');
+    eq(v.want, { food: 1, tech: 2 }, 'v11.3 역제안①b — give에 담긴 자원 중 AI 가치 높은 기술 +1');
+    ok(canPay(s.mine, v.want ?? {}), 'v11.3 역제안①b — proposer가 낼 수 있는 범위');
+  }
+  // ② give에 담긴 자원은 여유가 없고, 다른 자원 여유가 있으면 그 자원으로 대체
+  {
+    const s = mkCounterScene(11323, { food: 1, energy: 1, tech: 4 });
+    const v = aiTradeVerdict(s.gg, s.ai, s.mine, { energy: 1 }, { money: 3 });
+    eq(v.verdict, 'counter', 'v11.3 역제안② — counter 판정');
+    eq(v.want, { energy: 1, tech: 1 }, 'v11.3 역제안② — 여유 없는 energy 대신 다른 자원(tech) +1로 대체');
+    ok(/^🔬 1개 더 얹어 주시면 수락하겠습니다\./.test(v.note ?? ''), 'v11.3 역제안② — 멘트', v.note);
+    ok(canPay(s.mine, v.want ?? {}), 'v11.3 역제안② — proposer가 낼 수 있는 범위');
+  }
+  // ③ 다른 자원도 없고 money +2만 가능하면 money +2
+  {
+    const s = mkCounterScene(11324, { money: 5, food: 1, energy: 0, tech: 0 });
+    const v = aiTradeVerdict(s.gg, s.ai, s.mine, { food: 1 }, { money: 2 });
+    eq(v.verdict, 'counter', 'v11.3 역제안③ — counter 판정');
+    eq(v.want, { food: 1, money: 2 }, 'v11.3 역제안③ — money +2로 대체');
+    ok(/^💰 2개 더 주시면 수락하겠습니다\./.test(v.note ?? ''), 'v11.3 역제안③ — 멘트', v.note);
+    ok(canPay(s.mine, v.want ?? {}), 'v11.3 역제안③ — proposer가 낼 수 있는 범위');
+  }
+  // ④ proposer가 더 낼 자원이 하나도 없으면 무리한 역제안 대신 거절
+  {
+    const s = mkCounterScene(11325, { money: 1, food: 1, energy: 0, tech: 0 });
+    const v = aiTradeVerdict(s.gg, s.ai, s.mine, { food: 1 }, { money: 2 });
+    eq(v.verdict, 'reject', 'v11.3 역제안④ — 더 낼 자원이 없으면 reject');
+    ok(!!v.reason && !v.want, 'v11.3 역제안④ — 거절 사유만, 역제안 조건 없음', JSON.stringify(v));
+  }
+  // ⑤ 실전 경로(applyAction tradeOffer) — AI 역제안의 want는 언제나 내가 낼 수 있다
+  {
+    let counters = 0;
+    let bad = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 11330 + i });
+      gg.phase = 'play';
+      gg.round = 1;
+      gg.event = null;
+      // AI 3국 중 활성 차례인 AI만 상대 (턴 순서대로 첫 상대)
+      const target = gg.players.find((p) => p.isAI)!;
+      target.style = 'economy';
+      target.dev = 5;
+      target.partners = [gg.myId];
+      target.res = { money: 20, food: 20, energy: 20, tech: 20 };
+      const mine = playerOf(gg, gg.myId);
+      mine.res = { money: 3 + (i % 5), food: 2 + (i % 3), energy: i % 3, tech: (i * 2) % 4 };
+      const giveT: Partial<Record<ResourceKey, number>> = i % 2 === 0 ? { food: 1 } : { energy: 1 };
+      const wantT: Partial<Record<ResourceKey, number>> = i % 3 === 0 ? { money: 2 } : i % 3 === 1 ? { money: 3 } : { food: 2 };
+      if ((mine.res.energy ?? 0) < (giveT.energy ?? 0) || (mine.res.food ?? 0) < (giveT.food ?? 0)) continue;
+      // 활성 차례를 'me'로
+      gg.activeId = gg.myId;
+      const r = applyAction(gg, { type: 'tradeOffer', target: target.id, give: giveT, want: wantT }, gg.myId, false);
+      if (!r.ok || !r.state.pendingDeal) continue;
+      counters += 1;
+      if (!canPay(mine, r.state.pendingDeal.want ?? {})) bad += 1;
+    }
+    ok(counters > 0, 'v11.3 역제안 실전 경로 — 역제안 표본 존재', `역제안 ${counters}건`);
+    eq(bad, 0, 'v11.3 역제안 실전 경로 — 모든 역제안 want를 proposer가 낼 수 있다');
+  }
+  // ⑥ 의미적 경계 — proposer가 give를 빼고 남은 자원은 하나도 없음에도 counter가 나오면 안 된다
+  {
+    let illegal = 0;
+    let total = 0;
+    for (let i = 0; i < 40; i += 1) {
+      const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 11390 + i });
+      gg.phase = 'play';
+      gg.round = 1;
+      gg.event = null;
+      const ai = gg.players.find((p) => p.isAI)!;
+      ai.style = 'economy';
+      ai.dev = 5;
+      ai.partners = [gg.myId];
+      ai.res = { money: 20, food: 20, energy: 20, tech: 20 };
+      const mine = playerOf(gg, gg.myId);
+      mine.res = { money: i % 2, food: 1 + (i % 2), energy: i % 2, tech: i % 3 === 0 ? 1 : 0 };
+      const v = aiTradeVerdict(gg, ai, mine, { food: 1 }, { money: 2 });
+      total += 1;
+      if (v.verdict === 'counter' && !canPay(mine, v.want ?? {})) illegal += 1;
+      if (v.verdict === 'counter' && v.want && !canPay(mine, v.want)) illegal += 1;
+    }
+    eq(total, 40, 'v11.3 역제안 경계 — 40회 판정');
+    eq(illegal, 0, 'v11.3 역제안 경계 — 보유 밖 역제안 0건');
+  }
+
+  // 협상 응답 창(DealSheet) — 내가 내줄 자원이 모자라면 [수락] 비활성 + '자원 부족' 안내
+  const dealOf = (setup: (gg: GameState, mine: Player, ai: Player) => void) => {
+    const gg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], seed: 11340 });
+    gg.phase = 'play';
+    const mine = playerOf(gg, gg.myId);
+    const ai = gg.players.find((p) => p.isAI)!;
+    setup(gg, mine, ai);
+    return v113quiet(() => renderToStaticMarkup(createElement(DealSheet, { game: gg, me: mine, onAction: () => {} })));
+  };
+  const acceptBtnOf = (html: string) => html.match(/<button[^>]*>수락<\/button>/)?.[0] ?? '';
+  {
+    const html = dealOf((gg, mine, ai) => {
+      mine.res = { money: 2, food: 5, energy: 1, tech: 1 };
+      gg.pendingDeal = { fromId: ai.id, toId: mine.id, kind: 'trade', give: { food: 2 }, want: { money: 3 }, chain: 0, note: '', counterLeft: 1 };
+    });
+    ok(/hint-line deal-short/.test(html) && /자원 부족/.test(html), 'v11.3 무역 응답 창 — 내가 낼 자원 부족 시 자원 부족 안내');
+    ok(/disabled=""/.test(acceptBtnOf(html)) && />수락</.test(html), 'v11.3 무역 응답 창 — 자원 부족이면 [수락] 비활성', acceptBtnOf(html));
+    ok(/자금 2\/3/.test(html), 'v11.3 무역 응답 창 — 부족 내역(보유/필요) 표시');
+  }
+  {
+    const html = dealOf((gg, mine, ai) => {
+      mine.res = { money: 5, food: 5, energy: 1, tech: 1 };
+      gg.pendingDeal = { fromId: ai.id, toId: mine.id, kind: 'trade', give: { food: 2 }, want: { money: 3 }, chain: 0, note: '', counterLeft: 1 };
+    });
+    ok(!/deal-short/.test(html) && !/disabled=""/.test(acceptBtnOf(html)) && /수락/.test(html), 'v11.3 무역 응답 창 — 자원 충분하면 [수락] 활성', acceptBtnOf(html));
+  }
+  {
+    // 원조 요청 — 내가 자원을 내는 경우도 함께 막는다
+    const html = dealOf((gg, mine, ai) => {
+      mine.res = { money: 5, food: 5, energy: 1, tech: 1 };
+      gg.pendingDeal = { fromId: ai.id, toId: mine.id, kind: 'aid', aidKind: 'request', give: {}, want: { tech: 3 }, chain: 0, note: '', counterLeft: 0 };
+    });
+    ok(/hint-line deal-short/.test(html) && /자원 부족/.test(html) && /disabled=""/.test(acceptBtnOf(html)), 'v11.3 원조 요청 응답 창 — 내가 낼 자원 부족이면 [수락] 비활성', acceptBtnOf(html));
+  }
+  {
+    // 원조 제안 — 내가 받는 쪽은 자원 요구 없음
+    const html = dealOf((gg, mine, ai) => {
+      mine.res = { money: 0, food: 0, energy: 0, tech: 0 };
+      gg.pendingDeal = { fromId: ai.id, toId: mine.id, kind: 'aid', aidKind: 'offer', give: { tech: 3 }, want: {}, chain: 0, note: '', counterLeft: 0 };
+    });
+    ok(!/deal-short/.test(html) && !/disabled=""/.test(acceptBtnOf(html)), 'v11.3 원조 제안 응답 창 — 받는 쪽은 자원이 없어도 [수락] 활성', acceptBtnOf(html));
+  }
+  const asSrcC = v113src('../src/components/ActionSheets.tsx');
+  ok(/const payCost: Partial<Resources> \| null = isTrade \|\| \(isAid && deal\.aidKind === 'request'\) \? deal\.want \?\? \{\} : null/.test(asSrcC), 'v11.3 협상 창 소스 — trade·aid 요청의 want를 내가 낼 자원으로 본다');
+  ok(/const canAccept = !payCost \|\| canPay\(me, payCost\)/.test(asSrcC) && /disabled=\{!canAccept\}/.test(asSrcC), 'v11.3 협상 창 소스 — 부족 시 disabled={!canAccept}');
+  ok(/\.hint-line\.deal-short \{/.test(v113css) && /\.v113-note-slot \{/.test(v113css), 'v11.3 CSS — 자원 부족 안내·통합 알림 슬롯');
+}
+
+/* (d) 다음 특별 계약(R3·R6·R9) 사전 예고 — 비입찰 라운드, 세계 정세·유지비와 한 줄 공존 */
+{
+  const screenOf113 = (g: GameState) =>
+    v113quiet(() =>
+      renderToStaticMarkup(createElement(GameScreen, { game: g, setGame: () => {}, onExit: () => {}, muted: true, onToggleMute: () => {} })),
+    );
+  const slotOf = (html: string) => (html.match(/<div class="v101-bidslot[^"]*">[\s\S]*?(?=<div class="v51-stage)/) ?? [''])[0];
+  const makeR = (round: number, opts: { event?: string | null; res?: Partial<Record<ResourceKey, number>> } = {}) => {
+    const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 11350 });
+    g.phase = 'play';
+    g.round = round;
+    g.event = opts.event ? EVENT_POOL.find((e) => e.id === opts.event)! : null;
+    const nb = [3, 6, 9].find((r) => r >= round) ?? 9;
+    g.contract = contractForRound(g.seed, nb);
+    if (round >= 10) g.contract.resolved = true;
+    const me = playerOf(g, g.myId);
+    me.res = { money: 5, food: 5, energy: 3, tech: 3, ...(opts.res ?? {}) };
+    return { g, c: g.contract };
+  };
+  // R1 — 비입찰·정세 없음 → 다음 계약 R3 사전 예고가 메인 배너
+  {
+    const { g, c } = makeR(1);
+    const html = screenOf113(g);
+    const slot = slotOf(html);
+    ok(/v101-bid is-next/.test(slot) && /다음 계약 R3/.test(slot), 'v11.3 R1 — 다음 계약 R3 사전 예고 메인 배너');
+    ok(new RegExp(`data-icon="${c.resource}"`).test(slot) && new RegExp(` ${c.minBid}\\+`).test(slot) && /vni-star/.test(slot) && /⭐|\+3/.test(slot), 'v11.3 R1 — 필요 자원 아이콘·최소 수량 표시', slot.slice(0, 400));
+    ok(/준비 ›/.test(slot) && new RegExp(`다음 특별 계약 R3`).test(slot), 'v11.3 R1 — 눌러서 계약 상세·준비(준비 ›)');
+    ok(!/v113-nextchip/.test(slot) && !/is-split/.test(slot), 'v11.3 R1 — 정세·유지비 없으면 분할 아님');
+  }
+  // R2 — 세계 정세 + 다음 계약 R3 칩 한 줄 공존(분할)
+  {
+    const { g, c } = makeR(2, { event: 'boom' });
+    const html = screenOf113(g);
+    const slot = slotOf(html);
+    ok(/v101-bidslot is-split/.test(slot), 'v11.3 R2 — 상단 슬롯 분할(세계 정세 + 다음 계약)');
+    ok(/v101-bid is-event/.test(slot) && /세계 호황/.test(slot), 'v11.3 R2 — 세계 정세 배너 유지');
+    ok(/v113-nextchip/.test(slot) && /<span class="vnc-r">R3<\/span>/.test(slot) && new RegExp(`data-icon="${c.resource}"`).test(slot) && new RegExp(`<b>${c.minBid}\\+</b>`).test(slot), 'v11.3 R2 — 다음 계약 컴팩트 칩(R3·자원 아이콘·최소 수량)', slot.slice(-400));
+    ok(/다음 특별 계약 R3/.test(slot) && /계약 상세·준비 보기/.test(slot), 'v11.3 R2 — 칩을 누르면 계약 상세·준비 확인');
+    ok((slot.match(/v113-nextchip/g) ?? []).length === 1 && (slot.match(/v101-bid is-event/g) ?? []).length === 1, 'v11.3 R2 — 배너·칩 각 1개(겹침 없음)');
+  }
+  // R4 — 세계 정세 없음 → 다음 계약 R6 메인 배너
+  {
+    const { g, c } = makeR(4);
+    const slot = slotOf(screenOf113(g));
+    ok(/v101-bid is-next/.test(slot) && /다음 계약 R6/.test(slot) && new RegExp(`<b>${c.minBid}\\+</b>|<span class="vni-name">`).test(slot), 'v11.3 R4 — 다음 계약 R6 사전 예고');
+    ok(/vni-name/.test(slot) && /식량|에너지|기술|자금/.test(slot), 'v11.3 R4 — 필요 자원 이름 표시');
+  }
+  // R5 — 세계 정세 + 다음 계약 R6 칩
+  {
+    const { g } = makeR(5, { event: 'oil-shock' });
+    const slot = slotOf(screenOf113(g));
+    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-event/.test(slot) && /v113-nextchip/.test(slot) && /R6/.test(slot), 'v11.3 R5 — 세계 정세 + 다음 계약 R6 칩 공존');
+  }
+  // R7 — 정세 없음·유지비 부족 → 경고 배너 + 다음 계약 R9 칩(분할) + 4종 부족 ⭐−2
+  {
+    const { g } = makeR(7, { res: { money: 0, food: 0, energy: 0, tech: 0 } });
+    const slot = slotOf(screenOf113(g));
+    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-warn/.test(slot) && /v113-nextchip/.test(slot) && /R9/.test(slot), 'v11.3 R7 유지비 부족 — 경고 배너 + 다음 계약 칩 공존');
+    ok(/이번 라운드 정산 시 ⭐−2|⭐−2/.test(slot) && !/⭐−1/.test(slot), 'v11.3 R7 유지비 부족 — 4종 부족이면 ⭐−2 표기', slot.slice(0, 300));
+  }
+  // R7 — 정세 없음 → 다음 계약 R9 메인 배너
+  {
+    const { g } = makeR(7);
+    const slot = slotOf(screenOf113(g));
+    ok(/v101-bid is-next/.test(slot) && /다음 계약 R9/.test(slot), 'v11.3 R7 — 다음 계약 R9 사전 예고');
+  }
+  // R8 — 세계 정세 + 다음 계약 R9 칩
+  {
+    const { g } = makeR(8, { event: 'harvest' });
+    const slot = slotOf(screenOf113(g));
+    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-event/.test(slot) && /v113-nextchip/.test(slot) && /R9/.test(slot), 'v11.3 R8 — 세계 정세 + 다음 계약 R9 칩 공존');
+  }
+  // R4 — 유지비 부족이면 경고 배너 + 다음 계약 R6 칩(분할) + 2종 부족 ⭐−1
+  {
+    const { g } = makeR(4, { res: { money: 0, food: 0, energy: 0, tech: 0 } });
+    const slot = slotOf(screenOf113(g));
+    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-warn/.test(slot) && /v113-nextchip/.test(slot), 'v11.3 R4 유지비 부족 — 경고 배너 + 다음 계약 칩 공존');
+    ok(/⭐−1/.test(slot) && !/⭐−2/.test(slot), 'v11.3 R4 유지비 부족 — R4는 2종 부족이므로 ⭐−1 표기', slot.slice(0, 300));
+  }
+  // R3 — 입찰 라운드는 입찰 배너가 우선(다음 계약 예고 없음)
+  {
+    const { g } = makeR(3);
+    const slot = slotOf(screenOf113(g));
+    ok(/v101-bid is-open/.test(slot) && !/v101-bid is-next/.test(slot) && !/v113-nextchip/.test(slot), 'v11.3 R3 — 입찰 중에는 입찰 배너만');
+  }
+  // R10 — 다음 계약 없음
+  {
+    const { g } = makeR(10, { res: { money: 10, food: 10, energy: 10, tech: 10 } });
+    const slot = slotOf(screenOf113(g));
+    ok(!/v101-bid is-next/.test(slot) && !/v113-nextchip/.test(slot) && /v101-bid-idle/.test(slot), 'v11.3 R10 — 마지막 라운드는 다음 계약 예고 없음');
+  }
+  const gsSrcD = v113src('../src/components/GameScreen.tsx');
+  const asSrcD = v113src('../src/components/ActionSheets.tsx');
+  ok(/const nextBid = upcomingBidRound\(game\)/.test(gsSrcD) && /const nextContract = !openBid && nextBid !== null && nextBid > game\.round && c\.round === nextBid \? c : null/.test(gsSrcD), 'v11.3 소스 — upcomingBidRound·비입찰 라운드 다음 계약');
+  ok(/className="v101-bid is-next"/.test(gsSrcD) && /className="v113-nextchip"/.test(gsSrcD), 'v11.3 소스 — 다음 계약 메인 배너·컴팩트 칩');
+  ok(/onClick=\{\(\) => setSheet\('bid'\)\}/.test(gsSrcD.slice(gsSrcD.indexOf('v101-bid is-next'), gsSrcD.indexOf('v101-bid is-next') + 1200)), 'v11.3 소스 — 다음 계약 배너 → 입찰 시트(계약 상세·준비)');
+  ok(/bid-prep/.test(asSrcD) && /입찰 준비/.test(asSrcD) && /최소 수량 충족/.test(asSrcD), 'v11.3 입찰 시트 — 다음 계약 입찰 준비 현황');
+  ok(/\.v101-bid\.is-next \{/.test(v113css) && /\.v113-nextchip \{/.test(v113css) && /\.v101-bidslot\.is-split \.v101-bid \{/.test(v113css), 'v11.3 CSS — 다음 계약 배너·칩·분할');
+  ok(/\.bid-prep \{/.test(v113css), 'v11.3 CSS — 입찰 준비 박스');
+  // 한 줄 높이 유지(2줄 없음) — 슬롯 높이는 36/40px 그대로, 분할도 같은 높이 안
+  ok(/\.v101-bidslot \{[^}]*height: 36px/.test(v113css) && /\.v101-bid \{[\s\S]{0,200}height: 100%/.test(v113css), 'v11.3 CSS — 상단 슬롯 높이 고정 유지');
+}
+
+/* (e) 메시지 배너 정리 — 4종 제거 + 통합 결과 알림 1종(지도 바깥 1줄) */
+{
+  const gsSrcE = v113src('../src/components/GameScreen.tsx');
+  const gsCodeE = stripV113(gsSrcE);
+  for (const cls of ['turn-flash', 'persona-flash', 'notice-flash', 'chapter-flash', 'event-flash', 'v10-toast']) {
+    ok(!new RegExp(`className=[^\n]*${cls}`).test(gsCodeE), `v11.3 화면 소스 — ${cls} JSX 제거`);
+    ok(!new RegExp(`\\.${cls.replace('.', '\\.')}\\b`).test(v113css), `v11.3 CSS — ${cls} 스타일 제거`);
+  }
+  for (const state of ['setTurnFlash', 'setPersonaFlash', 'setChapterFlash', 'setNotice']) {
+    ok(!new RegExp(state).test(gsCodeE), `v11.3 화면 소스 — ${state} 상태 정리`);
+  }
+  ok(!/LEADER_FLASH_MS|RES_FLASH_MS/.test(gsSrcE) && !/personaAcceptedLine/.test(gsSrcE), 'v11.3 화면 소스 — 제거 배너 전용 상수·함수 import 정리');
+  ok(/v113-note-slot/.test(gsSrcE) && /v113-note is-\$\{note\.tone\}/.test(gsSrcE) && /const showNote = useCallback/.test(gsSrcE), 'v11.3 화면 — 통합 결과 알림 슬롯·showNote');
+  ok(/const showToast = \(msg: string, tone: NoteTone = 'info'\) => \{\s*showNote\(msg, tone, NOTE_MS\);/.test(gsSrcE), 'v11.3 화면 — toast가 통합 알림(showNote)으로');
+  ok(/showNote\(eventBannerText\(game, next\)\.text, noteTone, ms\)/.test(gsSrcE), 'v11.3 화면 — 사건 배너 텍스트도 통합 알림으로');
+  ok(/showNote\(merged\.text, 'info', MERGED_FLASH_MS\)/.test(gsSrcE), 'v11.3 화면 — 밀린 사건 묶음도 통합 알림 1줄');
+  ok(/const NOTE_MS = 1800/.test(gsSrcE) && /type NoteTone = 'trade' \| 'aid' \| 'alliance' \| 'info' \| 'bad'/.test(gsSrcE), 'v11.3 화면 — 알림 톤 1종·짧은 표시 시간');
+  // 통합 알림 슬롯 위치 — 지도(.bd-map) 바깥, 범례 앞. WorldMap overlay(지도 안)가 아니다
+  const noteIdx = gsSrcE.indexOf('v113-note-slot');
+  const overlayIdx = gsSrcE.indexOf('overlay={');
+  const legendIdx = gsSrcE.indexOf('bd-legend is-below v10-legend');
+  const beforeNote = stripV113(gsSrcE.slice(overlayIdx, noteIdx)).replace(/\{\s*\}/g, '');
+  ok(
+    noteIdx > overlayIdx &&
+      noteIdx < legendIdx &&
+      /\/>\s*<\/div>\s*<div className="$/.test(beforeNote),
+    'v11.3 화면 — 통합 알림은 지도 바깥(WorldMap·bd-map 뒤, 범례 앞)',
+    beforeNote.slice(-60),
+  );
+  ok(/\.v113-note-slot \{[^}]*position: absolute/.test(v113css) && /\.v113-note-slot \{[^}]*height: 24px/.test(v113css) && /\.v113-note-slot \{[^}]*pointer-events: none/.test(v113css), 'v11.3 CSS — 통합 알림 슬롯은 흐름 밖 absolute 24px·입력 비방해(지도 크기 불변)');
+  ok(/\.v113-note \{[^}]*white-space: nowrap[^}]*overflow: hidden[^}]*text-overflow: ellipsis/.test(v113css), 'v11.3 CSS — 통합 알림 한 줄 고정(넘치면 줄임표)');
+  ok(/\.v113-note\.is-trade \{/.test(v113css) && /\.v113-note\.is-aid \{/.test(v113css) && /\.v113-note\.is-alliance \{/.test(v113css) && /\.v113-note\.is-info \{/.test(v113css) && /\.v113-note\.is-bad \{/.test(v113css), 'v11.3 CSS — 알림 톤 5종');
+  // SSR — 실제 렌더에도 제거 배너·토스트가 없고 통합 알림 슬롯이 있다
+  {
+    const { g } = (() => {
+      const gg = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 11360 });
+      gg.phase = 'play';
+      gg.round = 4;
+      gg.event = null;
+      gg.contract = contractForRound(gg.seed, 6);
+      return { g: gg };
+    })();
+    const html = v113quiet(() =>
+      renderToStaticMarkup(createElement(GameScreen, { game: g, setGame: () => {}, onExit: () => {}, muted: true, onToggleMute: () => {} })),
+    );
+    ok(/class="v113-note-slot"/.test(html), 'v11.3 SSR — 통합 알림 슬롯 렌더');
+    ok(!/turn-flash|persona-flash|notice-flash|chapter-flash|event-flash|v10-toast/.test(html), 'v11.3 SSR — 제거 배너 4종·토스트 DOM 없음');
+    // 슬롯이 지도 스테이지(.worldmap-stage) 바깥 — HTML 순서: worldmap-stage 끝 → note-slot → legend
+    const stageEnd = html.lastIndexOf('worldmap-stage');
+    ok(stageEnd > -1 && html.indexOf('v113-note-slot') > stageEnd && html.indexOf('v113-note-slot') < html.indexOf('bd-legend is-below'), 'v11.3 SSR — 통합 알림이 지도 뒤·범례 앞(지도 비가림 위치)');
+  }
+  // 선두 변경·AI 턴 결과가 속보 바에 즉시(우선순위 2) — 속보 바는 importantNews를 보여 준다
+  const gl = base(11361);
+  gl.round = 2;
+  gl.leaderId = gl.players[1].id;
+  gl.turnOrder = [gl.myId, gl.players[1].id, gl.players[2].id, gl.players[3].id];
+  gl.turnIndex = 0;
+  gl.activeId = gl.myId;
+  const meL = playerOf(gl, gl.myId);
+  meL.stars = 9;
+  const rl = run(gl, { type: 'pass' }, gl.myId);
+  const lastNews = rl.state.news[rl.state.news.length - 1];
+  ok(!!lastNews && (lastNews.priority ?? 0) >= 2 && /선두/.test(lastNews.text) && lastNews.round === rl.state.round, 'v11.3 속보 바 — 선두 변경이 즉시 우선순위 2 속보로', JSON.stringify(lastNews));
+  ok(/importantNews/.test(gsCodeE) && /latestNews = importantNews \?\? game\.news\[game\.news\.length - 1\]/.test(gsCodeE), 'v11.3 속보 바 — 최신 중요 속보를 지도 아래 속보 바에 표시');
 }
 
 /* 결과 */

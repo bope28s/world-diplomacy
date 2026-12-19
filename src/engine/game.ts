@@ -46,6 +46,7 @@ import {
   nextBidRound,
   resourceValueBase,
   sellLeftFor,
+  upkeepFailStar,
   upkeepForRound,
   upkeepValue,
   type UpkeepCost,
@@ -1265,7 +1266,7 @@ export function settleRound(state: GameState): GameState {
   }
 
   // 2) 국민 유지비 — v6.4 점진적 4자원 표.
-  //    하나라도 부족하면 부족 자원은 0으로 차감되고 이번 라운드 ⭐−1 (부족 항목 수와 무관)
+  //    v11.3 — 부족 자원은 0으로 차감, 별은 부족 자원 1~2종 ⭐−1 · 3종 이상 ⭐−2 (난이도 공통)
   const upkeep: Record<string, boolean> = {};
   for (const p of next.players) {
     const need = upkeepFor(next, p);
@@ -1276,18 +1277,20 @@ export function settleRound(state: GameState): GameState {
     p.foodShort = short.includes('food');
     if (!ok) {
       const lack = short.map((k) => RES_ICON[k]).join('·');
+      const starPen = short.length >= 3 ? -2 : RULES.stars.upkeepFail;
+      const starTxt = `⭐−${Math.abs(starPen)}`;
       if (!next.flow) next.flow = emptyFlow();
       next.flow.upkeepFails += 1;
-      addStars(next, p, 'upkeep', RULES.stars.upkeepFail, `${lack} 유지 실패`);
-      lines.push(`${country(p.country).flag}${country(p.country).short} ${lack} 유지비 부족 ⭐−1`);
-      news(next, '⚠️', `${country(p.country).flag} ${country(p.country).short}, ${lack} 유지비 부족 ⭐−1`, 'bad');
-      pushBeat(next, `upkeep-${next.round}-${p.id}`, '⚠️', `${country(p.country).short}, 유지비 부족 ⭐−1`, 'bad');
+      addStars(next, p, 'upkeep', starPen, `${lack} 유지 실패`);
+      lines.push(`${country(p.country).flag}${country(p.country).short} ${lack} 유지비 부족 ${starTxt}`);
+      news(next, '⚠️', `${country(p.country).flag} ${country(p.country).short}, ${lack} 유지비 부족 ${starTxt}`, 'bad');
+      pushBeat(next, `upkeep-${next.round}-${p.id}`, '⚠️', `${country(p.country).short}, 유지비 부족 ${starTxt}`, 'bad');
       pushEvent(
         next,
         'upkeepShort',
         p.id,
-        `${country(p.country).flag} ${country(p.country).short} 유지비 부족 — ${lack} · ⭐−1`,
-        { short, star: RULES.stars.upkeepFail },
+        `${country(p.country).flag} ${country(p.country).short} 유지비 부족 — ${lack} · ${starTxt}`,
+        { short, star: starPen },
       );
     }
   }
@@ -2881,7 +2884,7 @@ export function advisorTip(state: GameState, me: Player): string {
     const needText = RES_KEYS.filter((k) => need[k] > 0)
       .map((k) => `${RES_ICON[k]}${need[k]}`)
       .join(' ');
-    return `⚠️ 이번 라운드 유지비 부족(${lack}) — 이대로면 ⭐−1. 유지비 ${needText} · ${tip}`;
+    return `⚠️ 이번 라운드 유지비 부족(${lack}) — 이대로면 ⭐−${Math.abs(upkeepFailStar(up.short.length))}. 유지비 ${needText} · ${tip}`;
   }
   const gap = foodGap(state, me);
   if (gap > 0) {

@@ -6039,53 +6039,7 @@ button {
   transform: scale(0.96);
 }
 
-/* 내 차례 — 화면 중앙 플래시(1.2초, 클릭 방해 없음).
-   협상 모달이 떠 있으면 조건을 가리지 않도록 위쪽으로 올린다 */
-.turn-flash {
-  position: fixed;
-  left: 50%;
-  top: 44%;
-  z-index: 90;
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-  padding: 11px 20px;
-  border-radius: 15px;
-  background: linear-gradient(100deg, #ffd77a, #fff0c4);
-  color: #3b2a06;
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
-  animation: turnFlash 1.2s ease-out both;
-}
-.turn-flash.is-over-banner {
-  top: 33%;
-}
-.turn-flash.is-over-sheet {
-  top: 14%;
-}
-@keyframes turnFlash {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.88);
-  }
-  14% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1.03);
-  }
-  24% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  78% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1.04);
-  }
-}
+/* v11.3 — 내 차례 플래시(turn-flash) 제거 — 지도 좌상단 '내 차례 1/2' 칩과 중복 */
 
 /* 내 차례 동안 조작 덱에 은은한 골드 펄스 */
 /* v11.1 — 내 차례 하단 덱: 무한 box-shadow 애니메이션 제거, 정적인 금빛 테두리만 */
@@ -6094,7 +6048,6 @@ button {
   box-shadow: 0 0 0 1.5px rgba(255, 215, 122, 0.45), 0 0 14px rgba(255, 215, 122, 0.16);
 }
 @media (prefers-reduced-motion: reduce) {
-  .turn-flash,
   .bd.v51.is-my-turn .v51-deck {
     animation: none;
   }
@@ -6766,92 +6719,7 @@ button {
   font-weight: 700;
 }
 
-/* ── 중앙 자동 소멸 배너(무역 성사·원조 완료·타국 동맹) ── */
-.event-flash {
-  position: fixed;
-  left: 50%;
-  top: 42%;
-  z-index: 95;
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-  padding: 12px 22px;
-  border-radius: 16px;
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  color: #123;
-  box-shadow: 0 14px 32px rgba(20, 36, 56, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.6);
-  animation: eventFlash 1.25s ease-out both;
-}
-.event-flash.is-trade {
-  background: linear-gradient(100deg, #b8f0d2, #e8fff3);
-  color: #14503a;
-}
-.event-flash.is-aid {
-  background: linear-gradient(100deg, #ffd5e6, #fff1f7);
-  color: #7a2447;
-}
-.event-flash.is-alliance {
-  background: linear-gradient(100deg, #cfe4ff, #f0f7ff);
-  color: #1b3f6b;
-}
-
-/* 선두 변경(0.8초) · 내 자원 변화(1.0초) — 사건 배너보다 아래에서 짧게 */
-.notice-flash {
-  position: fixed;
-  left: 50%;
-  top: 55%;
-  z-index: 94;
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-  padding: 8px 16px;
-  border-radius: 13px;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  color: #fff6df;
-  background: rgba(18, 34, 54, 0.9);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 215, 122, 0.35);
-  animation: noticeFlash 1s ease-out both;
-}
-@keyframes noticeFlash {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -46%) scale(0.92);
-  }
-  18% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1.02);
-  }
-  76% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -54%) scale(1);
-  }
-}
-@keyframes eventFlash {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.86);
-  }
-  16% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1.04);
-  }
-  26% {
-    transform: translate(-50%, -50%) scale(1);
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
+/* v11.3 — event-flash·notice-flash 제거(지도 바깥 통합 결과 알림 1줄로 대체) */
 
 /* ── 배신당했을 때 팝업 ── */
 .betray-plunder {
@@ -8218,53 +8086,7 @@ button {
   font-weight: 800;
 }
 
-/* ── v9.1 챕터 전환 2초 배너 ── */
-.chapter-flash {
-  position: fixed;
-  left: 50%;
-  top: 13%;
-  z-index: 96;
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-  padding: 9px 18px;
-  border-radius: 14px;
-  text-align: center;
-  background: rgba(8, 20, 33, 0.9);
-  border: 1px solid rgba(255, 215, 122, 0.5);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.4);
-  animation: chapterFlash 2.2s ease-out both;
-  white-space: nowrap;
-}
-.chapter-flash b {
-  display: block;
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  color: #ffe09a;
-}
-.chapter-flash span {
-  display: block;
-  margin-top: 1px;
-  font-size: 10px;
-  color: #a9c1d4;
-}
-@keyframes chapterFlash {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -44%) scale(0.94);
-  }
-  14% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1.02);
-  }
-  78% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -54%) scale(1);
-  }
-}
+/* v11.3 — chapter-flash 제거(챕터 전환 배너) */
 
 /* ── v9.1 AI 지도자 대사 (협상 창) ── */
 .persona-line {
@@ -8324,54 +8146,7 @@ button {
   margin: 2px 0 8px;
 }
 
-/* 협상 수락 직후 — 화면 위 2.6초 */
-.persona-flash {
-  position: fixed;
-  left: 10px;
-  right: 10px;
-  bottom: calc(150px + env(safe-area-inset-bottom));
-  z-index: 93;
-  pointer-events: none;
-  max-width: 430px;
-  margin: 0 auto;
-  animation: personaFlash 2.6s ease-out both;
-}
-.persona-flash .persona-line {
-  margin: 0;
-  background: rgba(10, 24, 38, 0.93);
-  border-color: rgba(120, 176, 255, 0.42);
-  border-left-color: #78b0ff;
-  color: #dfeaf6;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
-}
-.persona-flash .persona-line .pl-body b {
-  color: #a9cdf3;
-}
-.persona-flash .persona-line .pl-body b em {
-  background: rgba(120, 176, 255, 0.16);
-  border-color: rgba(120, 176, 255, 0.35);
-  color: #bfdcff;
-}
-.persona-flash .persona-line .pl-text {
-  color: #dce9f6;
-}
-@keyframes personaFlash {
-  0% {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  10% {
-    opacity: 1;
-    transform: none;
-  }
-  84% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
+/* v11.3 — persona-flash 제거(수락 후 2.6초 AI 대사 팝업) */
 
 /* ── v9.1 행동 전/후 미리보기 ── */
 .after-preview {
@@ -8722,8 +8497,6 @@ button {
   .mapfx.is-contract i,
   .mapfx.is-crown,
   .mapfx.is-crisis,
-  .chapter-flash,
-  .persona-flash,
   .world-brief,
   .route.route-aid,
   .aid-gift,
@@ -11665,23 +11438,6 @@ button {
   font-size: 13px;
   color: #a9c2d6;
 }
-.toast.v10-toast {
-  position: absolute;
-  left: 50%;
-  bottom: 46px;
-  transform: translateX(-50%);
-  z-index: 9;
-  max-width: 92%;
-  text-align: center;
-  white-space: normal;
-  font-size: 12px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: rgba(12, 26, 42, 0.94);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
-}
 
 /* ── 범례 ── */
 .bd.v51 .bd-legend.is-below.v10-legend {
@@ -12208,14 +11964,7 @@ button {
   right: auto;
   box-shadow: none;
 }
-.bd.v51 .toast.v10-toast {
-  position: absolute;
-  bottom: 48px;
-  font-size: 12px;
-  padding: 6px 12px;
-  z-index: 9;
-}
-.bd.v51 .v10-legend > span {
+.bd.v51 .bd.v51 .v10-legend > span {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -12269,12 +12018,7 @@ button {
 .line-pill.is-golden {
   z-index: 6;
 }
-.bd.v51 .toast.v10-toast {
-  top: 44%;
-  bottom: auto;
-  transform: translate(-50%, -50%);
-}
-
+.bd.v51 
 .worldmap-labels.is-top {
   z-index: 6;
 }
@@ -13255,3 +12999,264 @@ button {
   box-shadow: 0 2px 8px rgba(160, 105, 10, 0.35);
 }
 
+
+/* ═══════════════════════════════════════════════════════════
+   v11.3 — 다음 계약 사전 예고 · 통합 결과 알림 1줄 · 협상 자원 부족 · 입찰 준비
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── 상단 슬롯(v101-bidslot): 한 줄에 메인 배너 + 다음 계약 칩 공존 ── */
+.v101-bidslot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.v101-bidslot > .v101-bid-idle {
+  flex: 1 1 auto;
+}
+.v101-bidslot.is-split .v101-bid {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+/* 분할일 때 세계 정세 요약은 한 줄 줄임표 — 전체 내용은 배너를 눌러 상세 팝업에서 */
+.v101-bidslot.is-split .v101-bid.is-event .v101-bid-info {
+  flex: 1 1 auto;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v101-bidslot.is-split .v101-bid.is-warn .v101-bid-info {
+  flex: 0 0 auto;
+}
+/* 다음 특별 계약 사전 예고 — 입찰 전 라운드(R1·2·4·5·7·8)의 메인 배너 */
+.v101-bid.is-next {
+  gap: 3px;
+  padding: 0 7px;
+  background: linear-gradient(180deg, rgba(255, 224, 140, 0.22), rgba(255, 224, 140, 0.07));
+  border-color: rgba(255, 215, 122, 0.55);
+  color: #ffeec2;
+}
+.v101-bid.is-next .v101-bid-tag {
+  padding: 2px 5px;
+  background: rgba(255, 215, 122, 0.2);
+  color: #ffe08a;
+}
+.v101-bid.is-next .v101-bid-go {
+  background: rgba(255, 215, 122, 0.2);
+  color: #ffe6a8;
+}
+/* 좌험한 모바일(<420px): 보상 별을 접어 제목·자원·최소 수량을 온전히 보여 준다 */
+@media (max-width: 419px) {
+  .v101-bid.is-next .vni-star {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .v101-bid.is-next {
+    gap: 8px;
+  }
+}
+/* 분할일 때도 세계 정세 제목은 줄이지 않는다 — 줄임표는 상세 요약에만 */
+.v101-bidslot.is-split .v101-bid.is-event b {
+  flex: 0 0 auto;
+}
+/* 컴팩트 다음 계약 칩 — 세계 정세·유지비 배너 우측에 나란히(2줄 없이 한 줄) */
+.v113-nextchip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 224, 140, 0.24), rgba(255, 224, 140, 0.08));
+  border: 1px solid rgba(255, 215, 122, 0.6);
+  color: #ffeec2;
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 0 rgba(0, 0, 0, 0.25);
+  -webkit-tap-highlight-color: transparent;
+}
+.v113-nextchip .vnc-r {
+  color: #ffe08a;
+}
+.v113-nextchip b {
+  font-variant-numeric: tabular-nums;
+}
+.v113-nextchip .vnc-name {
+  display: none;
+  font-weight: 800;
+}
+.v113-nextchip:active {
+  transform: scale(0.98);
+}
+@media (min-width: 420px) {
+  .v113-nextchip .vnc-name {
+    display: inline;
+  }
+}
+@media (min-width: 900px) {
+  .v113-nextchip {
+    gap: 5px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+}
+
+/* ── 통합 결과 알림 1줄 — 지도 바깥(지도와 범례 사이) 1줄 슬롯, 지도·카드·건물 비가림.
+      v11.3 — 흐름 높이 0(absolute)이라 지도 크기가 바뀌지 않는다. 범례 자리 위에 잠깐 내려앉는다.
+      슬롯 높이 24px = 범례 21px + 간격 3px → 지도 박스(.bd-map) 아래 끝과 정확히 맞닿는다. ── */
+.bd.v51 .v10-map-wrap {
+  position: relative;
+}
+.v113-note-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+.v113-note {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  animation: v113Note ease-out both;
+}
+.v113-note.is-trade {
+  background: linear-gradient(100deg, #b8f0d2, #e8fff3);
+  color: #14503a;
+  border: 1px solid rgba(20, 80, 58, 0.25);
+}
+.v113-note.is-aid {
+  background: linear-gradient(100deg, #ffd5e6, #fff1f7);
+  color: #7a2447;
+  border: 1px solid rgba(122, 36, 71, 0.22);
+}
+.v113-note.is-alliance {
+  background: linear-gradient(100deg, #cfe4ff, #f0f7ff);
+  color: #1b3f6b;
+  border: 1px solid rgba(27, 63, 107, 0.25);
+}
+.v113-note.is-info {
+  background: rgba(12, 26, 42, 0.94);
+  color: #eaf3fc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.v113-note.is-bad {
+  background: rgba(122, 26, 18, 0.95);
+  color: #ffe6e0;
+  border: 1px solid rgba(255, 120, 100, 0.55);
+}
+@keyframes v113Note {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  10% {
+    opacity: 1;
+    transform: none;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v113-note {
+    animation: none;
+  }
+}
+@media (min-width: 900px) {
+  .v113-note {
+    font-size: 12.5px;
+    padding: 2px 14px;
+  }
+}
+
+/* ── 협상 응답 창: 내가 내줄 자원(d.want)이 모자랄 때 — 수락 비활성 + 자원 부족 안내 ── */
+.hint-line.deal-short {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 6px 0 2px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(226, 104, 74, 0.12);
+  border: 1px solid rgba(226, 104, 74, 0.45);
+  color: #b3261e;
+  font-weight: 800;
+  font-size: 12.5px;
+}
+.hint-line.deal-short b {
+  color: #a51d14;
+  font-weight: 900;
+}
+.hint-line.deal-short .ds-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.btn.btn-primary:disabled,
+.btn.btn-primary[disabled] {
+  opacity: 0.55;
+}
+
+/* ── 입찰 시트(입찰 전 라운드) — 다음 계약 입찰 준비 현황 ── */
+.bid-prep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: #eef6ff;
+  border: 1px solid #cfe0f3;
+  color: #1f3a55;
+  font-weight: 800;
+  font-size: 13px;
+}
+.bid-prep span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.bid-prep em {
+  font-style: normal;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.bid-prep.is-ok em {
+  color: #0d7a43;
+}
+.bid-prep.is-short {
+  background: #fdecea;
+  border-color: #f3c1b8;
+  color: #8d2b1c;
+}
+.bid-prep.is-short em {
+  color: #b3261e;
+}

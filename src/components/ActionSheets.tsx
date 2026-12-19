@@ -14,6 +14,7 @@ import {
   marketLimitFor,
   resourceValueBase,
   sellLeftFor,
+  upkeepFailStar,
 } from '../data/rules';
 import {
   NEED_LABEL,
@@ -21,6 +22,7 @@ import {
   aidPairReason,
   alliesOf,
   bidOpen,
+  canPay,
   devCost,
   goalProgressOf,
   isAllied,
@@ -1329,6 +1331,14 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
       {!open && (
         <>
           <p className="hint-line">{next ? `다음 계약 R${next}` : '모든 계약 종료'}</p>
+          {next && (
+            <div className={`bid-prep ${poor ? 'is-short' : 'is-ok'}`} role="status">
+              <span>
+                <b>입찰 준비</b> — 보유 <ResourceIcon k={c.resource} size={16} /> {stock} / 최소 {c.minBid}개
+              </span>
+              <em>{poor ? `${c.minBid - stock}개 더 필요` : '최소 수량 충족'}</em>
+            </div>
+          )}
           <p className="tiny-note">
             <CountryFlag id={def.id} /> {def.short} 특화 <ResourceIcon k={def.specialty} size={17} />{' '}
             {RESOURCE_LABEL[def.specialty].name}
@@ -1728,6 +1738,10 @@ export function DealSheet({
   const isAid = deal.kind === 'aid';
   const canCounter = isTrade && deal.counterLeft > 0;
   const aidBundle = deal.aidKind === 'offer' ? deal.give : deal.want;
+  /* v11.3 — 내가 내줄 자원(무역 want · 원조 요청 want)이 모자라면 [수락]을 비활성하고 '자원 부족'을 보여 준다 */
+  const payCost: Partial<Resources> | null = isTrade || (isAid && deal.aidKind === 'request') ? deal.want ?? {} : null;
+  const canAccept = !payCost || canPay(me, payCost);
+  const payShort = !canAccept && payCost ? ORDER.filter((k) => me.res[k] < (payCost[k] ?? 0)) : [];
   const shortFrom = country(from.country).short;
   // v10.2 — 제목은 [상대국 무역 제안 / 역제안] 한 줄로. 영문 eyebrow·장황한 설명은 걷어 낸다
   const title = isTrade
@@ -1832,6 +1846,18 @@ export function DealSheet({
             </>
           )}
 
+          {!canAccept && payCost && (
+            <p className="hint-line deal-short" role="alert">
+              <b>자원 부족</b> —{' '}
+              {payShort.map((k) => (
+                <span key={k} className="ds-item">
+                  <ResourceIcon k={k} size={14} />
+                  {RESOURCE_LABEL[k].name} {me.res[k]}/{payCost[k] ?? 0}
+                </span>
+              ))}{' '}
+              · 수락할 수 없습니다
+            </p>
+          )}
           <div className="sheet-cta is-row">
             <button type="button" className="btn btn-quiet" onClick={() => onAction({ type: 'dealReject' })}>
               거절
@@ -1841,7 +1867,14 @@ export function DealSheet({
                 역제안
               </button>
             )}
-            <button type="button" className="btn btn-primary" onClick={() => onAction({ type: 'dealAccept' })}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!canAccept}
+              title={canAccept ? undefined : '자원 부족 — 내줄 자원이 모자랍니다'}
+              aria-label={canAccept ? undefined : '자원 부족 — 수락할 수 없습니다'}
+              onClick={() => onAction({ type: 'dealAccept' })}
+            >
               수락
             </button>
           </div>
@@ -2054,6 +2087,8 @@ function AfterPreview({
 
 export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Player; onClose: () => void }) {
   const pv = upkeepPreview(game, me);
+  /** v11.3 — 부족 자원 수에 따른 실제 별 감점(1~2종 ⭐−1 · 3종 이상 ⭐−2) */
+  const shortN = pv.rows.filter((r) => r.gap > 0).length;
   const Needy = ({ cost }: { cost: { money: number; food: number; energy: number; tech: number } }) => (
     <>
       {ORDER.filter((k) => cost[k] > 0).map((k) => (
@@ -2124,7 +2159,7 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
                   .map((r) => (
                     <ResourceIcon key={r.key} k={r.key} size={14} />
                   ))}{' '}
-                부족 ⭐−1
+                부족 ⭐−{Math.abs(upkeepFailStar(shortN))}
               </>
             ) : (
               '유지비 충족'
@@ -2148,7 +2183,7 @@ export function ResourceSheet({ game, me, onClose }: { game: GameState; me: Play
           </b>
         </div>
       </div>
-      <p className="tiny-note">유지비는 라운드 끝 차감 · 부족 시 그 자원 0 · ⭐−1</p>
+      <p className="tiny-note">유지비는 라운드 끝 차감 · 부족 시 그 자원 0 · 부족 1~2종 ⭐−1 · 3종 이상 ⭐−2</p>
       <button type="button" className="btn btn-ghost btn-block" onClick={onClose}>
         닫기
       </button>

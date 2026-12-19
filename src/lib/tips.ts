@@ -29,7 +29,7 @@ export const TIP_DEFS: Record<TipKey, TipDef> = {
   diplomacy: { key: 'diplomacy', text: '동맹 2국 — 첫 동맹 ⭐+1 · 특화 +1이에요.' },
   aid: { key: 'aid', text: '원조는 동맹끼리 ⭐+1 · 3R 쿨타임이에요.' },
   contract: { key: 'contract', text: '특별 계약 R3·6·9 · 최다 입찰 ⭐+3이에요.' },
-  upkeep: { key: 'upkeep', text: '유지비는 라운드 끝 — 부족 시 ⭐−1이에요.' },
+  upkeep: { key: 'upkeep', text: '유지비 1~2종 ⭐−1 · 3종+ ⭐−2예요.' },
   final: { key: 'final', text: '마지막 R — 임무·공개상까지 최다 별이에요.' },
 };
 

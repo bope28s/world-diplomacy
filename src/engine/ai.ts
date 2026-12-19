@@ -1293,18 +1293,36 @@ export function aiTradeVerdict(
   if (withMemory === 'accept') return { verdict: 'accept' };
 
   if (withMemory === 'counter') {
-    const extraKey = RES_ORDER.filter((k) => (give[k] ?? 0) > 0).sort(
-      (a, b) => resourceValue(state, ai, b) - resourceValue(state, ai, a),
-    )[0];
+    /* v11.3 — 역제안은 제안자(proposer)가 실제로 낼 수 있는 범위(canPay(proposer, extra)) 안에서만 만든다.
+     *  ① 제안서(give)에 담긴 자원 중 proposer가 1개 더 낼 수 있는 것에 +1 (AI에게 가치 높은 것부터)
+     *  ② 없다면 proposer가 1개 이상 여유 있게 더 낼 수 있는 다른 자원으로 대체
+     *  ③ 그래도 없다면 💰+2가 가능한 경우만, 아예 더 낼 자원이 없으면 무리한 역제안 대신 거절 */
     const extra: Partial<Resources> = { ...give };
     let note = '';
-    if (extraKey) {
-      extra[extraKey] = (extra[extraKey] ?? 0) + 1;
-      note = `${extraKey === 'food' ? '🌾' : extraKey === 'energy' ? '⚡' : extraKey === 'tech' ? '🔬' : '💰'} 1개 더 얹어 주시면 수락하겠습니다.`;
+    const iconOf = (k: ResourceKey) =>
+      k === 'food' ? '🌾' : k === 'energy' ? '⚡' : k === 'tech' ? '🔬' : '💰';
+    const bumpKey = RES_ORDER.filter(
+      (k) => (give[k] ?? 0) > 0 && (proposer.res[k] ?? 0) > (give[k] ?? 0),
+    ).sort((a, b) => resourceValue(state, ai, b) - resourceValue(state, ai, a))[0];
+    if (bumpKey) {
+      extra[bumpKey] = (extra[bumpKey] ?? 0) + 1;
+      note = `${iconOf(bumpKey)} 1개 더 얹어 주시면 수락하겠습니다.`;
     } else {
-      extra.money = (extra.money ?? 0) + 2;
-      note = '💰 2개 더 주시면 수락하겠습니다.';
+      const altKey = RES_ORDER.filter(
+        (k) => k !== 'money' && (give[k] ?? 0) === 0 && (proposer.res[k] ?? 0) >= 1,
+      ).sort((a, b) => resourceValue(state, ai, b) - resourceValue(state, ai, a))[0];
+      if (altKey) {
+        extra[altKey] = 1;
+        note = `${iconOf(altKey)} 1개 더 얹어 주시면 수락하겠습니다.`;
+      } else if ((proposer.res.money ?? 0) >= (give.money ?? 0) + 2) {
+        extra.money = (give.money ?? 0) + 2;
+        note = '💰 2개 더 주시면 수락하겠습니다.';
+      } else {
+        // proposer가 더 낼 수 있는 자원이 하나도 없다 — 받아낼 수 없는 역제안을 만들지 않는다
+        return { verdict: 'reject', reason: '조건이 내게 불리합니다.' };
+      }
     }
+    if (!canPay(proposer, extra)) return { verdict: 'reject', reason: '조건이 내게 불리합니다.' };
     // counter는 상대 관점으로 뒤집는다: 내가 줄 것(want) ↔ 내가 원할 것(extra)
     return { verdict: 'counter', give: want, want: extra, note };
   }

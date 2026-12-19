@@ -1,6 +1,6 @@
 import type { GameState, ResourceKey, Strategy } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
+import { RULES, RESOURCE_LABEL, devStarReward, upkeepFailStar } from '../data/rules';
 import {
   alliesOf,
   devCost,
@@ -69,6 +69,8 @@ export default function CountrySheet({
   const lackText = ORDER.filter((k) => up[k] > 0)
     .map((k) => `${RESOURCE_LABEL[k].icon}${up[k]}`)
     .join(' ');
+  /** v11.3 — 부족 자원 수에 따른 실제 별 감점(1~2종 ⭐−1 · 3종 이상 ⭐−2) */
+  const starPenText = `⭐−${Math.abs(upkeepFailStar(up.short.length))}`;
   const rel = isMe ? null : relationship(game, game.myId, p.id);
   const allies = alliesOf(game, p);
   const cost = devCost(game, p);
@@ -183,7 +185,7 @@ export default function CountrySheet({
           {up.any ? (
             <>
               {' '}
-              · 부족 <RichText text={lackText} size={14} /> ⭐−1
+              · 부족 <RichText text={lackText} size={14} /> {starPenText}
             </>
           ) : (
             ' · 충분'
@@ -243,7 +245,7 @@ export default function CountrySheet({
             )}
             {up.any && (
               <span className="cs-rel-warn">
-                ⚠️ 유지비 부족 <RichText text={lackText} size={14} /> · ⭐−1
+                ⚠️ 유지비 부족 <RichText text={lackText} size={14} /> · {starPenText}
               </span>
             )}
           </div>
@@ -266,7 +268,7 @@ export default function CountrySheet({
             )}
             {up.any && (
               <span className="cs-rel-warn">
-                ⚠️ 유지비 부족 <RichText text={lackText} size={14} /> · ⭐−1
+                ⚠️ 유지비 부족 <RichText text={lackText} size={14} /> · {starPenText}
               </span>
             )}
             {p.dev < RULES.dev.max && (

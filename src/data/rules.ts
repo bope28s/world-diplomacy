@@ -64,7 +64,8 @@ export const RULES = {
 
   /**
    * 라운드 종료 국민 유지비 — v6.4 점진적 표(자금·식량·기술·에너지).
-   * 하나라도 부족하면 그 자원은 0으로 차감되고 이번 라운드 ⭐−1 (부족 항목 수와 무관하게 −1).
+   * v11.3: 부족한 자원은 0으로 차감되고, 부족 자원이 1~2종이면 ⭐−1 · 3종 이상이면 ⭐−2
+   *        (전체 난이도 공통 — `upkeepFailStar()`).
    */
   upkeep: {
     fail: -1,
@@ -101,6 +102,7 @@ export const RULES = {
     newPartner: 2,
     maxPartners: 3,
     contract: 3,
+    /** 유지비 부족 1~2종 감점 (v11.3: 3종 이상은 −2 — `upkeepFailStar`) */
     upkeepFail: -1,
     /** 게임 종료 시 비밀 목표 달성 */
     goal: 3,
@@ -341,6 +343,14 @@ export function marketSellLimitFor(k: ResourceKey): number {
 /** 남은 매도 가능 수량 — 이번 라운드 이미 판 수량을 뺀다 */
 export function sellLeftFor(sold: Partial<Record<ResourceKey, number>> | undefined, k: ResourceKey): number {
   return Math.max(0, marketSellLimitFor(k) - (sold?.[k] ?? 0));
+}
+
+/**
+ * v11.3 — 유지비 부족 별 감점: 부족 자원 1~2종이면 ⭐−1, 3종 이상이면 ⭐−2.
+ * 모든 난이도(easy·normal·hard) 공통이다.
+ */
+export function upkeepFailStar(shortCount: number): number {
+  return shortCount >= 3 ? -2 : RULES.stars.upkeepFail;
 }
 
 /** 라운드별 유지비 — BALANCE.upkeep에 따라 점진적(v6.4) 또는 기존(v6.3) 표를 쓴다 */

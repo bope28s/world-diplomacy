@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Action, DipMemoryKind, GameEvent, GameState, ResourceKey } from '../types';
+import type { Action, GameEvent, GameState, ResourceKey } from '../types';
 import { country } from '../data/countries';
-import { RULES, RESOURCE_LABEL, devStarReward } from '../data/rules';
+import { RULES, RESOURCE_LABEL, devStarReward, upkeepFailStar } from '../data/rules';
 import { goalBonus, goalDef } from '../data/goals';
-import { chapterLabel, chapterOf } from '../data/chapters';
-import { personaAcceptedLine, worldBriefModel } from '../data/aiPersona';
+import { chapterLabel } from '../data/chapters';
+import { worldBriefModel } from '../data/aiPersona';
 import { advisorAdvice } from '../lib/advisor';
 import { intentHint } from '../lib/intent';
 import { endgameBrief } from '../lib/endgame';
@@ -28,6 +28,7 @@ import {
   upkeepForNext,
   upkeepGap,
   nextProductionOf,
+  upcomingBidRound,
 } from '../engine/game';
 import { isGoldenPair } from '../engine/golden';
 import { standInCandidates } from '../engine/online';
@@ -45,8 +46,6 @@ import { setPlaying } from '../pwa';
 import { evCursorKey, evCursorValue, parseEvCursor } from '../onlineSession';
 import {
   BANNER_KINDS,
-  RES_FLASH_MS,
-  LEADER_FLASH_MS,
   MERGED_FLASH_MS,
   bannerMs,
   collectEvents,
@@ -102,6 +101,11 @@ type Sheet =
 
 const RES_ORDER = ['money', 'food', 'energy', 'tech'] as const;
 /** 자동으로 사라지는 배너 종류 — engine/events의 BANNER_KINDS를 쓴다 */
+
+/** v11.3 — 통합 결과 알림 톤(구 event-flash의 무역·원조·동맹 + 일반·경고) */
+type NoteTone = 'trade' | 'aid' | 'alliance' | 'info' | 'bad';
+/** 통합 결과 알림 표시 시간 */
+const NOTE_MS = 1800;
 
 /* ── 행동 연출(v6.5) — 상태 변화에서 바로 감지해 실제 결과와 어긋나지 않게 한다 ── */
 type FxKind = 'dev' | 'trade' | 'aid' | 'alliance' | 'betray' | 'market' | 'star' | 'res' | 'leader';
@@ -160,13 +164,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const [countryId, setCountryId] = useState<string | null>(null);
   /** v10.0 — 지도에서 직접 누른 나라(플로팅 미니 액션 팝업) */
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  /** v11.3 — 통합 결과 알림(구 event-flash + toast 하나) — 지도 바깥 1줄 슬롯에 한 번에 하나만 */
+  const [note, setNote] = useState<{ id: number; text: string; tone: NoteTone; ms: number } | null>(null);
+  const noteTimer = useRef<number | null>(null);
+  const noteKey = useRef(0);
   const [tradeFx, setTradeFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [betrayFx, setBetrayFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [starFloat, setStarFloat] = useState<number | null>(null);
-  const [turnFlash, setTurnFlash] = useState<number | null>(null);
-  /** 선두 변경 0.8초 · 내 자원 변화 1.0초 짧은 알림 (v7.0) */
-  const [notice, setNotice] = useState<{ id: number; text: string; ms: number } | null>(null);
   const [copied, setCopied] = useState(false);
 
   /* ── v9.4 첫 플레이 미니 팁 — 게임 상태는 건드리지 않는다 ── */
@@ -185,18 +189,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     const keys = withKeys.map((f) => f.key);
     window.setTimeout(() => setMapFx((list) => list.filter((x) => !keys.includes(x.key))), 1300);
   }, []);
-  /** AI 지도자 수락 한 마디 — 배너와 별개로 2.6초만 뜬다 */
-  const [personaFlash, setPersonaFlash] = useState<{
-    id: number;
-    targetId: string;
-    kind: 'trade' | 'alliance' | 'aid';
-    /** v11.0 — 이 판정에 실제로 작동한 외교 기억(없으면 undefined) */
-    memory?: DipMemoryKind;
-  } | null>(null);
-  /** v10.1 — 내가 방금 제안·수락한 협상에서 이미 대사를 봤으면 수락 플래시를 겹쳐 띄우지 않는다 */
-  const skipPersonaIds = useRef<Set<string>>(new Set());
-  /** 챕터 전환 알림 — 모달 없이 2초 배너로만 */
-  const [chapterFlash, setChapterFlash] = useState<{ id: number; text: string; mood: string } | null>(null);
   /** 시작 세계 정세 브리핑 — R1에서 한 번, 1탭으로 닫는다
    *  v10.2 — 이어하기·새로고침으로 R1에 바로 들어와도(협상이 걸려 있어도) 첫 프레임부터 브리핑이 맨 앞이다 */
   const [briefOpen, setBriefOpen] = useState(() => {
@@ -207,8 +199,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       return true;
     }
   });
-  const timer = useRef<number | null>(null);
-  const noticeTimer = useRef<number | null>(null);
   /** 같은 효과음이 한 행동에서 두 번 울리지 않게 — 320ms 안 중복은 건너뛴다 */
   const soundAt = useRef<Record<string, number>>({});
   const playSfx = useCallback((key: string, fn: () => void, gap = 320) => {
@@ -217,17 +207,16 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     soundAt.current[key] = now;
     fn();
   }, []);
-  const showNotice = useCallback((text: string, ms: number) => {
-    setNotice({ id: Date.now(), text, ms });
-    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(() => setNotice(null), ms);
+  /** v11.3 — 통합 결과 알림 표시(한 번에 1줄) */
+  const showNote = useCallback((text: string, tone: NoteTone, ms: number) => {
+    noteKey.current += 1;
+    setNote({ id: noteKey.current, text, tone, ms });
+    if (noteTimer.current) window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(null), ms);
   }, []);
   const prevStars = useRef(me.stars);
   const prevRound = useRef(game.round);
-  /** v9.1 — 챕터 전환 감지 */
-  const prevChapter = useRef(chapterOf(game.round).no);
   const prevMyTurn = useRef(game.activeId === game.myId && game.phase === 'play');
-  const flashTimer = useRef<number | null>(null);
   const prevBetray = useRef(-1);
   const paced = !online;
   /** v8.5 — 저장이 시작되기 직전의 짧은 틈(같은 프레임 연타)을 막는 동기 잠금 */
@@ -307,14 +296,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       }
       playSfx('betray', () => sfx.betray());
     }
-    // 선두 변경 0.8초 · 내게 중요한 자원 변화 1.0초 — 짧은 알림으로만 알린다
+    // v11.3 — 선두 변경은 지도 연출 + 속보 바(중요 속보)로만 알린다. 플로팅 알림 배너 제거
     if (cur.leaderId && prev.leaderId && cur.leaderId !== prev.leaderId) {
       push({ kind: 'leader', id: cur.leaderId });
       mapOut.push({ kind: 'crown', a: cur.leaderId });
       // v9.2 — 선두 탈환: 관이 내려앉는 순간의 짧은 팡파르
       playSfx('leader', () => sfx.leader());
-      const lp = game.players.find((p) => p.id === cur.leaderId);
-      if (lp) showNotice(`👑 ${country(lp.country).short} 선두`, LEADER_FLASH_MS);
     }
     const mineBefore = prev.players[game.myId];
     const mineAfter = cur.players[game.myId];
@@ -325,16 +312,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         // v9.2 — 자원 획득: 동전 한 닢(같은 판에서 연속으로 얻어도 320ms 안엔 한 번)
         playSfx('gain', () => sfx.coin());
       }
-      if (Math.abs(delta) >= 5) {
-        const chips = RES_ORDER.filter((k) => mineAfter.res[k] !== mineBefore.res[k])
-          .map((k) => `${RESOURCE_LABEL[k].icon}${mineAfter.res[k] - mineBefore.res[k] > 0 ? '+' : ''}${mineAfter.res[k] - mineBefore.res[k]}`)
-          .join(' ');
-        if (chips) showNotice(chips, RES_FLASH_MS);
-      }
     }
     addMapFx(mapOut);
     addFx(out);
-  }, [game, addFx, addMapFx, playSfx, showNotice]);
+  }, [game, addFx, addMapFx, playSfx]);
 
   /**
    * 공통 이벤트 대기열 — 엔진이 붙인 seq 순서대로 하나씩 보여 준다.
@@ -393,10 +374,9 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     return () => setPlaying(false);
   }, []);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(null), 2400);
+  /** v11.3 — 행동 결과·안내 토스트(구 toast)도 통합 결과 알림 1종으로 보여 준다 */
+  const showToast = (msg: string, tone: NoteTone = 'info') => {
+    showNote(msg, tone, NOTE_MS);
   };
 
   useEffect(() => {
@@ -416,14 +396,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       // v11.0 — 세계 위기(불황·유가 충격·보호무역)는 낮게 깔리는 경고음으로 알린다
       if (game.event?.tone === 'bad') playSfx('crisis', () => sfx.crisis(), 600);
       else playSfx('round', () => sfx.event(), 600);
-      // v9.1 — 챕터가 바뀌면 2초 배너(모달 아님)
-      const ch = chapterOf(game.round);
-      if (ch.no !== prevChapter.current) {
-        prevChapter.current = ch.no;
-        const id = Date.now();
-        setChapterFlash({ id, text: chapterLabel(game.round), mood: ch.mood });
-        window.setTimeout(() => setChapterFlash((cur) => (cur?.id === id ? null : cur)), 2200);
-      }
+      // v11.3 — 챕터 전환 배너 제거: 라운드 알림음과 속보로만 알린다
       // v9.1 — 지난 라운드 유지비 실패국에 짧은 붉은 위기 테두리(report.upkeep은 실제 정산 결과)
       const report = game.roundReport;
       if (report?.upkeep) {
@@ -460,6 +433,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       setQueue(remaining);
       setActiveEvent(merged);
       markProcessed(maxSeq);
+      // v11.3 — 통합 결과 알림 1줄로 묶어 보여 준다
+      showNote(merged.text, 'info', MERGED_FLASH_MS);
       window.setTimeout(() => setActiveEvent(null), MERGED_FLASH_MS);
       return;
     }
@@ -484,25 +459,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       if (next.kind === 'aidDone' && next.data?.aId && next.data?.bId && next.data.aId !== next.data.bId) {
         addMapFx([{ kind: 'aid', a: next.data.aId, b: next.data.bId }]);
       }
-      // v9.1 — 수락 응답 한 마디: 내가 당사자인 협상일 때만 상대 지도자가 말한다
-      if (next.kind === 'tradeDone' || next.kind === 'aidDone' || next.kind === 'allianceOther') {
-        const aId = next.data?.aId;
-        const bId = next.data?.bId;
-        const other = aId === game.myId ? bId : bId === game.myId ? aId : undefined;
-        // v9.3 — 실제 사람 상대(온라인)에게는 AI 지도자 대사를 띄우지 않는다
-        const otherIsAI = !!game.players.find((p) => p.id === other)?.isAI;
-        if (other && otherIsAI) {
-          const kind = next.kind === 'tradeDone' ? 'trade' : next.kind === 'aidDone' ? 'aid' : 'alliance';
-          const memory = next.data?.memory;
-          if (!skipPersonaIds.current.has(next.id) && personaAcceptedLine(game, me, other, kind, memory)) {
-            const id = Date.now();
-            setPersonaFlash({ id, targetId: other, kind, memory });
-            window.setTimeout(() => setPersonaFlash((cur) => (cur?.id === id ? null : cur)), 2600);
-          }
-        }
-        skipPersonaIds.current.delete(next.id);
-      }
+      // v11.3 — 사건 배너는 통합 결과 알림(1줄)으로 대체. 수락 대사 팝업은 제거(협상·거절 창의 지도자 대사만 유지)
+      const noteTone: NoteTone = next.kind === 'tradeDone' ? 'trade' : next.kind === 'aidDone' ? 'aid' : 'alliance';
       const ms = bannerMs(next);
+      showNote(eventBannerText(game, next).text, noteTone, ms);
       window.setTimeout(() => setActiveEvent(null), ms);
     } else if (next.kind === 'upkeepShort') {
       // v11.0 — 유지비 부족은 세계 위기 경고음
@@ -510,7 +470,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     } else {
       playSfx('event', () => sfx.event());
     }
-  }, [queue, activeEvent, game, me, game.pendingDeal, briefOpen, addFx, addMapFx, markProcessed, playSfx]);
+  }, [queue, activeEvent, game, game.pendingDeal, briefOpen, addFx, addMapFx, markProcessed, playSfx, showNote]);
 
   const closeEvent = () => setActiveEvent(null);
 
@@ -581,18 +541,14 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     window.setTimeout(() => setBetrayFx(null), 2000);
   }, [game.lastBetrayal, game.round]);
 
-  // 내 차례 전환 — 화면 중앙 플래시 + 골드 펄스 + 차임 (약 1.2초)
+  // 내 차례 전환 — 차임만(플래시 배너는 v11.3에서 제거 — 지도 좌상단 '내 차례 1/2' 칩·툴 바와 중복)
   const myTurnNow = game.activeId === game.myId && game.phase === 'play';
   useEffect(() => {
     const wasMine = prevMyTurn.current;
     prevMyTurn.current = myTurnNow;
     if (wasMine || !myTurnNow) return;
-    const no = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
-    setTurnFlash(no);
     playSfx('turn', () => sfx.turn(), 500);
-    if (flashTimer.current) window.clearTimeout(flashTimer.current);
-    flashTimer.current = window.setTimeout(() => setTurnFlash(null), 1200);
-  }, [myTurnNow, game.turnOrder, game.turnIndex, game.myId, playSfx]);
+  }, [myTurnNow, playSfx]);
 
   /* ── v6.5: AI 3개국 턴 — 0.5~0.7초 간격으로 한 나라씩 진행해 템포를 만든다 ── */
   const aiFirst = useRef(true);
@@ -637,7 +593,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const earlyAdvice = game.phase === 'play' && me.advisor ? advisorAdvice(game, me) : null;
   const earlyIntent = game.phase === 'play' && !game.pendingDeal && myTurnNow ? intentHint(game, me) : null;
   // v9.4 — 팁 띠는 다른 팝업·토스트가 없고, 참모·수 읽기 힌트와 겹치지 않을 때만 화면에 보인다
-  const tipVisible = !!tip && !toast && !briefOpen && !sheet && !activeEvent && !game.pendingDeal && !earlyAdvice && !earlyIntent;
+  const tipVisible = !!tip && !note && !briefOpen && !sheet && !activeEvent && !game.pendingDeal && !earlyAdvice && !earlyIntent;
 
   /**
    * v9.4 — 팁 띠가 실제로 보이는 동안에만 20초를 센다.
@@ -678,7 +634,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   /* ── v8.4: 저장이 실패해 서버 상태로 되돌렸을 때, 이미 띄운 행동 토스트도 거둔다 ──
      ("차례를 넘겼습니다"가 남아 있으면 화면(내 차례)과 모순된다) */
   useEffect(() => {
-    if (onlineNotice?.tone === 'warn') setToast(null);
+    if (onlineNotice?.tone === 'warn') {
+      if (noteTimer.current) window.clearTimeout(noteTimer.current);
+      setNote(null);
+    }
   }, [onlineNotice?.text, onlineNotice?.tone]);
 
   if (game.phase === 'finished') {
@@ -753,6 +712,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   /** v11.1 — 최소 입찰 수량보다 자원이 적다: 상단 배너·공고 팝업 모두 비활성 톤으로 */
   const bidPoor = openBid && !iBid && me.res[c.resource] < c.minBid;
   const bidShort = Math.max(0, c.minBid - me.res[c.resource]);
+  /** v11.3 — 다음 특별 계약(R3·R6·R9) 사전 예고 — 비입찰 라운드(R1·R2·R4·R5·R7·R8)에만 */
+  const nextBid = upcomingBidRound(game);
+  const nextContract = !openBid && nextBid !== null && nextBid > game.round && c.round === nextBid ? c : null;
+  /** v11.3 — 상단 슬롯에서 세계 정세·유지비 배너와 다음 계약 칩을 한 줄에 나란히(분할) */
+  const bidSlotSplit = !openBid && (!!event || up.any) && !!nextContract;
+  /** 유지비 부족 별 감점 — 1~2종 ⭐−1 · 3종 이상 ⭐−2 */
+  const upkeepPen = Math.abs(upkeepFailStar(up.short.length));
   // v10.1 — 자원바: 다음 라운드 생산 예정(발전·동맹 보너스 포함, 마지막 라운드는 0) · 이번 라운드 유지비 · 예상 잔여
   const lastRound = game.round >= game.maxRounds;
   const nextProdRaw = nextProductionOf(game, me);
@@ -760,8 +726,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const nextP = nextId ? playerOf(game, nextId) : null;
   const econOrder = [...game.players].sort((a, b) => economyWorth(b.res) - economyWorth(a.res));
   const econRank = econOrder.findIndex((p) => p.id === game.myId) + 1;
-  const banner =
-    activeEvent && BANNER_KINDS.includes(activeEvent.kind) ? eventBannerText(game, activeEvent) : null;
   // 행동 연출 — 국가 카드·지도·자원 바에 같은 종류의 강조를 붙인다(약 0.5~0.9초)
   const fxOf = (id: string) => fxList.find((f) => f.id === id);
   // 카드·마커 강조 — 같은 순간에 여러 연출이 겹치면 행동 연출이 자원 변화 표시를 이긴다
@@ -798,39 +762,23 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const run = (a: Action) => {
     // v8.5 — 연결이 끊긴 동안 걸어 둔 입력 잠금(서버에 못 쓰는 행동을 쌓지 않는다)
     if (online?.offline) {
-      showToast('연결이 끊겨 입력을 잠갔습니다 — 다시 연결되면 이어갈 수 있어요');
+      showToast('연결이 끊겨 입력을 잠갔습니다 — 다시 연결되면 이어갈 수 있어요', 'bad');
       return;
     }
     // v8.4 — 저장이 끝나기 전에 들어온 두 번째 행동은 버린다(동시 덮어쓰기 방지)
     if (online?.busy) {
-      showToast('저장 중입니다 — 잠시만 기다려 주세요');
+      showToast('저장 중입니다 — 잠시만 기다려 주세요', 'bad');
       return;
     }
     // v8.5 — 같은 프레임에 두 번 눌렸을 때(sending 상태가 아직 화면에 안 올라온 순간)도 한 번만 처리한다.
     //        저장이 끝나면(online.busy === false) 아래 effect가 잠금을 풀어 준다.
     if (online && sendGate.current) return;
     // v6.5: AI 턴은 UI가 한 칸씩(0.5~0.7초) 진행한다 — 온라인은 기존처럼 한 번에 확정
-    const prevSeq = game.eventSeq;
     const result = applyAction(game, a, game.myId, !paced);
     if (!result.ok) {
       sfx.fail();
-      showToast(result.message);
+      showToast(result.message, 'bad');
       return;
-    }
-    // v10.1 — 협상 창에서 이미 대사를 봤으니, 이 행동으로 즉시 성사된 협상의 수락 대사 플래시는 생략
-    if (
-      a.type === 'tradeOffer' ||
-      a.type === 'dealAccept' ||
-      a.type === 'dealCounter' ||
-      a.type === 'aidOffer' ||
-      a.type === 'aidRequest' ||
-      a.type === 'allianceOffer'
-    ) {
-      for (const e of result.state.events ?? []) {
-        if (e.seq > prevSeq && (e.kind === 'tradeDone' || e.kind === 'aidDone' || e.kind === 'allianceOther')) {
-          skipPersonaIds.current.add(e.id);
-        }
-      }
     }
     if (online) sendGate.current = true;
     const turnChanged = result.state.activeId !== game.activeId || result.state.round !== game.round;
@@ -1043,7 +991,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                     ? `유지비 주의 — ${need}개 내면 ${watch}개 남음`
                     : undefined
               }
-              aria-label={`${RESOURCE_LABEL[k].name} ${me.res[k]} · 다음 생산 +${gain} · 유지비 −${need}${short ? ' — 유지비 부족' : !short && watch !== null ? ' — 유지비 주의' : ''} — 자원 상세 보기`}
+              aria-label={`${RESOURCE_LABEL[k].name} ${me.res[k]} · 유지비 −${need} · 다음 생산 +${gain}${short ? ' — 유지비 부족' : !short && watch !== null ? ' — 유지비 주의' : ''} — 자원 상세 보기`}
             >
               <span className="brs-top">
                 <span className="brs-ic">
@@ -1055,17 +1003,18 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                 {/* v10.4 — 실제 유지비 부족 칸도 '주의'와 같은 자리(오른쪽 위)에 빨간 '부족' 배지 */}
                 {short && need > 0 && <i className="upw is-short">부족</i>}
               </span>
+              {/* v11.3 — −유지비 +생산 순서: 라운드 끝 유지비 차감 → 다음 라운드 시작 시 생산 순서와 일치 */}
               <span className="brs-flow">
-                <i className={`plus ${gain <= 0 ? 'is-zero' : ''}`}>+{gain}</i>
                 <i className="minus">−{need}</i>
+                <i className={`plus ${gain <= 0 ? 'is-zero' : ''}`}>+{gain}</i>
               </span>
             </button>
           );
         })}
       </div>
 
-      {/* v10.1 — 상단 이벤트 배너 슬롯(높이 고정): 3·6·9R 입찰 강조 · 2·5·8R 세계 정세 · 그 외는 유지비 부족만 */}
-      <div className="v101-bidslot">
+      {/* v11.3 — 상단 배너 슬롯(높이 고정): 3·6·9R 입찰 강조 · 2·5·8R 세계 정세(+다음 계약 칩) · 그 외는 유지비 부족 ·다음 계약 사전 예고 */}
+      <div className={`v101-bidslot ${bidSlotSplit ? 'is-split' : ''}`}>
         {openBid ? (
           <button
             type="button"
@@ -1110,20 +1059,59 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             type="button"
             className="v101-bid is-warn"
             onClick={() => setSheet('res')}
-            aria-label="유지비 부족 경고 — 자원 상세 보기"
+            aria-label={`유지비 부족 경고 — 부족 ${up.short.length}종, 이번 라운드 정산 시 ⭐−${upkeepPen} — 자원 상세 보기`}
           >
             <span className="v101-bid-tag">⚠️ 유지비</span>
-            <b>부족</b>
+            {!bidSlotSplit && <b>부족</b>}
             <span className="v101-bid-info">
               {up.short.map((k) => (
                 <ResourceIcon key={k} k={k} size={15} />
               ))}{' '}
-              이번 라운드 정산 시 ⭐−1
+              {bidSlotSplit ? `⭐−${upkeepPen}` : `이번 라운드 정산 시 ⭐−${upkeepPen}`}
             </span>
             <em className="v101-bid-go">확인 ›</em>
           </button>
+        ) : nextContract ? (
+          <button
+            type="button"
+            className="v101-bid is-next"
+            onClick={() => setSheet('bid')}
+            aria-label={`다음 특별 계약 R${nextContract.round} — ${nextContract.icon} ${nextContract.title} · ${RESOURCE_LABEL[nextContract.resource].name} ${nextContract.minBid}개 이상 · 수주 ⭐+${nextContract.reward} · 계약 상세·준비 보기`}
+          >
+            <span className="v101-bid-tag">
+              <UIIcon k="trophy" size={15} /> 다음 계약 R{nextContract.round}
+            </span>
+            <b>
+              <RichText text={`${nextContract.icon} ${nextContract.title}`} size={15} />
+            </b>
+            <span className="v101-bid-info">
+              <ResourceIcon k={nextContract.resource} size={14} />{' '}
+              <span className="vni-name">{RESOURCE_LABEL[nextContract.resource].name}</span> {nextContract.minBid}+
+              {/* 좁은 모바일(<420px)에서는 보상 별을 접어 제목·자원·수량을 온전히 보여 준다 */}
+              <span className="vni-star">
+                {' '}
+                · <ResourceIcon k="star" size={14} />+{nextContract.reward}
+              </span>
+            </span>
+            <em className="v101-bid-go">준비 ›</em>
+          </button>
         ) : (
           <div className="v101-bid-idle" aria-hidden />
+        )}
+        {/* v11.3 — 세계 정세·유지비 배너와 공존하는 컴팩트 다음 계약 칩(2줄 없이 한 줄) */}
+        {bidSlotSplit && nextContract && (
+          <button
+            type="button"
+            className="v113-nextchip"
+            onClick={() => setSheet('bid')}
+            aria-label={`다음 특별 계약 R${nextContract.round} — ${nextContract.title} · ${RESOURCE_LABEL[nextContract.resource].name} ${nextContract.minBid}개 이상 · 수주 ⭐+${nextContract.reward} · 계약 상세·준비 보기`}
+          >
+            <UIIcon k="trophy" size={13} />
+            <span className="vnc-r">R{nextContract.round}</span>
+            <ResourceIcon k={nextContract.resource} size={13} />
+            <span className="vnc-name">{RESOURCE_LABEL[nextContract.resource].name}</span>
+            <b>{nextContract.minBid}+</b>
+          </button>
         )}
       </div>
 
@@ -1241,14 +1229,21 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
                       <span className="bn-more">›</span>
                     </button>
                   </div>
-                  {toast && !activeEvent && !game.pendingDeal && !sheet && !briefOpen && (
-                  <div className="toast v10-toast">
-                    <RichText text={toast} size={16} />
-                  </div>
-                )}
                 </>
               }
             />
+          </div>
+          {/* v11.3 — 통합 결과 알림: 지도 바깥(지도와 범례 사이) 1줄 고정 슬롯 — 나라 카드·건물·무역선을 가리지 않는다 */}
+          <div className="v113-note-slot" role="status" aria-live="polite">
+            {note && !briefOpen && (
+              <div
+                key={note.id}
+                className={`v113-note is-${note.tone}`}
+                style={{ animationDuration: `${note.ms}ms` }}
+              >
+                <RichText text={note.text} size={13} />
+              </div>
+            )}
           </div>
           {briefOpen && (
             <Modal onClose={closeBrief} title="세계 정세">
@@ -1303,16 +1298,6 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           </div>
         </div>
       </div>
-
-      {turnFlash !== null && !briefOpen && (
-        <div
-          className={`turn-flash ${banner ? 'is-over-banner' : ''} ${game.pendingDeal ? 'is-over-sheet' : ''}`}
-          role="status"
-          aria-live="polite"
-        >
-          <UIIcon k="turn" size={18} /> 내 차례 {turnFlash}/2
-        </div>
-      )}
 
       {/* v10.1 — 하단 도크 6개(3열×2행): 발전·무역·동맹 / 원조·턴 넘김·정보 */}
       <div className="v51-deck v10-deck">
@@ -1652,7 +1637,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               { k: 'alliance' as const, label: '첫 동맹', hint: `양국 +${RULES.alliance.firstStar} · 1회` },
               { k: 'aid' as const, label: '원조', hint: `제공 +1 · 최대 ${RULES.aid.maxGive}회` },
               { k: 'betray' as const, label: '배신', hint: `2번째부터 ${RULES.betray.penalty}` },
-              { k: 'upkeep' as const, label: '유지비', hint: '부족 시 −1' },
+              { k: 'upkeep' as const, label: '유지비', hint: '1~2종 부족 −1 · 3종+ −2' },
               { k: 'economy' as const, label: '경제력', hint: `1위 +${RULES.economy.bonus}` },
             ].map((r) => (
               <div key={r.k} className="sb-row">
@@ -1998,6 +1983,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           <h3 style={{ marginTop: 6 }}>⚠️ 유지비 부족</h3>
           <p>
             부족 자원 0 처리 · <b>⭐−{Math.abs(activeEvent.data?.star ?? 1)}</b>
+            {Math.abs(activeEvent.data?.star ?? 1) >= 2 ? ` (${activeEvent.data?.short?.length ?? 3}종 부족)` : ''}
           </p>
           <div className="deal-terms">
             {(activeEvent.data?.short ?? []).map((k) => (
@@ -2009,7 +1995,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               </div>
             ))}
           </div>
-          <p className="tiny-note">다음 라운드 유지비가 오릅니다</p>
+          <p className="tiny-note">부족 1~2종 ⭐−1 · 3종 이상 ⭐−2 · 다음 라운드 유지비가 오릅니다</p>
           <button type="button" className="btn btn-primary btn-block" onClick={closeEvent}>
             확인
           </button>
@@ -2064,53 +2050,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         </Modal>
       )}
 
-      {/* 무역 성사·원조 완료·동맹 — v7.0 단축 배너(무역·원조 0.7초 · 동맹 0.8초). 브리핑 중에는 숨긴다 */}
-      {banner && !briefOpen && (
-        <div
-          key={activeEvent?.id}
-          className={`event-flash is-${banner.kind}`}
-          role="status"
-          aria-live="polite"
-          style={{ animationDuration: `${activeEvent ? bannerMs(activeEvent) : MERGED_FLASH_MS}ms` }}
-        >
-          <RichText text={banner.text} size={15} />
-        </div>
-      )}
-
-      {/* 선두 변경 0.8초 · 내 자원 변화 1.0초 — 사건 배너와 다른 높이에서 짧게 뜬다 */}
-      {notice && !briefOpen && (
-        <div key={notice.id} className="notice-flash" role="status" aria-live="polite" style={{ animationDuration: `${notice.ms}ms` }}>
-          <RichText text={notice.text} size={14} />
-        </div>
-      )}
-
+      {/* v11.3 — 플로팅 배너 4종(내 차례·수락 대사·선두/자원 알림·챕터 전환) 제거.
+          모든 결과 알림은 지도 바깥 1줄 슬롯(v113-note-slot) 하나로 통합했다. */}
       {starFloat !== null && (
         <div className={`star-float ${starFloat < 0 ? 'is-minus' : ''}`}>
           <ResourceIcon k="star" size={16} /> {starFloat > 0 ? '+' : ''}
           {starFloat}
-        </div>
-      )}
-
-      {/* v9.1 — 챕터 전환 2초 배너(흐름을 막지 않는다) */}
-      {chapterFlash && (
-        <div key={chapterFlash.id} className="chapter-flash" role="status" aria-live="polite">
-          <b>{chapterFlash.text}</b>
-          <span>{chapterFlash.mood}</span>
-        </div>
-      )}
-
-      {/* v9.1 — 협상 수락 직후 상대 지도자 한 마디 (2.6초) */}
-      {personaFlash && (
-        <div key={personaFlash.id} className="persona-flash" role="status" aria-live="polite">
-          <PersonaLine
-            game={game}
-            me={me}
-            targetId={personaFlash.targetId}
-            kind={personaFlash.kind}
-            phase="accepted"
-            memory={personaFlash.memory}
-            compact
-          />
         </div>
       )}
     </div>
