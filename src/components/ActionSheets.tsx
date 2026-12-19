@@ -59,6 +59,22 @@ interface BaseProps {
   myTurn: boolean;
   onAction: (a: Action) => void;
   onClose: () => void;
+  /** v11.6 — 상대 턴 예약 모드: 실행 버튼이 '예약하기'로 바뀌고 클릭 시 onReserve로 대기열(최대 2)에 넣는다 */
+  booking?: boolean;
+  /** v11.6 — 예약 대기열이 가득 참(2/2) — 추가 예약 불가 안내 */
+  reserveFull?: boolean;
+  /** v11.6 — 예약 추가 */
+  onReserve?: (a: Action, label: string) => void;
+}
+
+/** v11.6 — 예약 모드 꼬리말: 안내(평소) 또는 가득 참 경고 */
+function ReserveFoot({ booking, full }: { booking?: boolean; full?: boolean }) {
+  if (!booking) return null;
+  return full ? (
+    <p className="hint-line is-warn reserve-full">예약이 가득 찼어요 (2/2) — 기존 예약을 취소하거나 내 차례에 실행하세요</p>
+  ) : (
+    <p className="tiny-note reserve-note">상대 턴 예약 · 내 차례에 자동 실행 · 최대 2개</p>
+  );
 }
 
 const ORDER: ResourceKey[] = ['money', 'food', 'energy', 'tech'];
@@ -197,9 +213,20 @@ export function TradeSheet({
   myTurn,
   onAction,
   onClose,
+  booking = false,
+  reserveFull = false,
+  onReserve,
   initialTarget,
   lockedTarget,
 }: BaseProps & { initialTarget?: string | null; lockedTarget?: string | null }) {
+  /** v11.6 — 예약 모드면 실행 대신 대기열에 넣는다 */
+  const fire = (a: Action, label: string) => {
+    if (booking) {
+      onReserve?.(a, label);
+      return;
+    }
+    onAction(a);
+  };
   const others = otherPlayers(game, me.id);
   /**
    * v10.3 — 지도 나라 팝업 [무역]으로만 `lockedTarget`이 들어온다.
@@ -265,7 +292,10 @@ export function TradeSheet({
 
   const submitSimple = () => {
     if (!simple) return;
-    onAction({ type: 'tradeOffer', target: simple.targetId, give: simple.give, want: simple.want });
+    fire(
+      { type: 'tradeOffer', target: simple.targetId, give: simple.give, want: simple.want },
+      `무역 → ${simpleTarget ? country(simpleTarget.country).short : ''}`,
+    );
   };
 
   /** 간편 협상 카드 — 8개 스텝퍼를 열지 않고 그 자리에서 수량을 조절한다 */
@@ -280,7 +310,7 @@ export function TradeSheet({
   const submitDeal = () => {
     if (!target) return;
     if (!sum(give) || !sum(want)) return;
-    onAction({ type: 'tradeOffer', target: target.id, give, want });
+    fire({ type: 'tradeOffer', target: target.id, give, want }, `무역 → ${country(target.country).short}`);
     setGive(zero());
     setWant(zero());
   };
@@ -500,10 +530,16 @@ export function TradeSheet({
                 <button type="button" className="btn btn-ghost" onClick={toManual}>
                   직접 조절
                 </button>
-                <button type="button" className="btn btn-primary" disabled={!myTurn} onClick={submitSimple}>
-                  무역 제안 · 1턴
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!myTurn || (booking && reserveFull)}
+                  onClick={submitSimple}
+                >
+                  {booking ? '무역 제안 예약하기' : '무역 제안 · 1턴'}
                 </button>
               </div>
+              <ReserveFoot booking={booking} full={reserveFull} />
               {!myTurn && <p className="tiny-note">내 차례에만 제안 · 응답 무료</p>}
             </>
           ) : (
@@ -613,12 +649,13 @@ export function TradeSheet({
             <button
               type="button"
               className="btn btn-primary btn-block"
-              disabled={!myTurn || !sum(give) || !sum(want)}
+              disabled={!myTurn || !sum(give) || !sum(want) || (booking && reserveFull)}
               onClick={submitDeal}
             >
-              무역 제안 · 1턴
+              {booking ? '무역 제안 예약하기' : '무역 제안 · 1턴'}
             </button>
           </div>
+              <ReserveFoot booking={booking} full={reserveFull} />
               {!myTurn && <p className="tiny-note">내 차례에만 제안 · 응답 무료</p>}
             </>
           )}
@@ -721,21 +758,25 @@ export function TradeSheet({
             <button
               type="button"
               className="btn btn-primary btn-block"
-              disabled={!marketOk}
+              disabled={!marketOk || (booking && reserveFull)}
               onClick={() => {
-                onAction(
+                fire(
                   marketMode === 'buy'
                     ? { type: 'market', buys: { [mKey]: qty }, sells: {} }
                     : { type: 'market', buys: {}, sells: { [mKey]: qty } },
+                  `${RESOURCE_LABEL[mKey].name} ${qty}${marketMode === 'buy' ? ' 매수' : ' 매도'}`,
                 );
                 setMQty(1);
               }}
             >
-              {marketMode === 'buy'
-                ? `${RESOURCE_LABEL[mKey].name} ${qty}개 사기 · 1턴`
-                : `${RESOURCE_LABEL[mKey].name} ${qty}개 팔기 · 1턴`}
+              {booking
+                ? `${RESOURCE_LABEL[mKey].name} ${qty}개 ${marketMode === 'buy' ? '매수' : '매도'} 예약하기`
+                : marketMode === 'buy'
+                  ? `${RESOURCE_LABEL[mKey].name} ${qty}개 사기 · 1턴`
+                  : `${RESOURCE_LABEL[mKey].name} ${qty}개 팔기 · 1턴`}
             </button>
           </div>
+          <ReserveFoot booking={booking} full={reserveFull} />
           {!myTurn && <p className="tiny-note">내 차례에만 거래할 수 있어요</p>}
           {myTurn && marketMode === 'buy' && qty > 0 && me.res.money < mCost && (
             <p className="tiny-note">자금이 부족해요 — 수량을 줄여 주세요</p>
@@ -753,7 +794,7 @@ function aidBundleFor(k: ResourceKey): Resources {
   return { ...zero(), [k]: Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k)))) };
 }
 
-export function AidSheet({ game, me, myTurn, onAction, onClose, lockedTarget }: BaseProps & { lockedTarget?: string | null }) {
+export function AidSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, onReserve, lockedTarget }: BaseProps & { lockedTarget?: string | null }) {
   const others = otherPlayers(game, me.id);
   /** v7.3 — 원조는 동맹국끼리만. 동맹이 없으면 시트 안에서 외교로 안내한다 */
   const allies = others.filter((o) => isAllied(game, me.id, o.id));
@@ -1016,23 +1057,32 @@ export function AidSheet({ game, me, myTurn, onAction, onClose, lockedTarget }: 
         <button
           type="button"
           className="btn btn-primary"
-          disabled={!!blockedReason}
+          disabled={!!blockedReason || (booking && reserveFull)}
           onClick={() => {
             if (!target) return;
-            if (mode === 'offer') onAction({ type: 'aidOffer', target: target.id, give: bundle });
-            else onAction({ type: 'aidRequest', target: target.id, want: bundle });
+            const act: Action = mode === 'offer' ? { type: 'aidOffer', target: target.id, give: bundle } : { type: 'aidRequest', target: target.id, want: bundle };
+            const label = `${mode === 'offer' ? '원조' : '원조 요청'} → ${country(target.country).short}`;
+            if (booking) onReserve?.(act, label);
+            else onAction(act);
           }}
         >
-          {mode === 'offer' ? '원조 제안' : '원조 요청'} · 1턴
+          {booking
+            ? mode === 'offer'
+              ? '원조 제안 예약하기'
+              : '원조 요청 예약하기'
+            : mode === 'offer'
+              ? '원조 제안 · 1턴'
+              : '원조 요청 · 1턴'}
         </button>
       </div>
+      <ReserveFoot booking={booking} full={reserveFull} />
     </Modal>
   );
 }
 
 /* ───────────── 발전 ───────────── */
 
-export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
+export function DevSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, onReserve }: BaseProps) {
   const maxed = me.dev >= RULES.dev.max;
   const cost = devCost(game, me);
   const canPay = me.res.money >= cost.money && me.res.energy >= cost.energy && me.res.tech >= cost.tech;
@@ -1198,25 +1248,39 @@ export function DevSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={!myTurn || maxed || !canPay}
-          onClick={() =>
-            onAction({
+          disabled={!myTurn || maxed || !canPay || (booking && reserveFull)}
+          onClick={() => {
+            const act: Action = {
               type: 'dev',
               bonusPick: me.country === 'ZA' && (!atBranch || branch === 'growth') ? pick : undefined,
               branch: atBranch ? branch : undefined,
-            })
-          }
+            };
+            const label = atBranch
+              ? branch === 'growth'
+                ? '경제 성장형'
+                : '국제 영향력형'
+              : `발전 Lv.${me.dev + 1}`;
+            if (booking) onReserve?.(act, label);
+            else onAction(act);
+          }}
         >
-          {atBranch ? `${branch === 'growth' ? '경제 성장형' : '국제 영향력형'} · 1턴` : '발전 · 1턴'}
+          {booking
+            ? atBranch
+              ? `${branch === 'growth' ? '경제 성장형' : '국제 영향력형'} 예약하기`
+              : `발전 Lv.${me.dev + 1} 예약하기`
+            : atBranch
+              ? `${branch === 'growth' ? '경제 성장형' : '국제 영향력형'} · 1턴`
+              : '발전 · 1턴'}
         </button>
       </div>
+      <ReserveFoot booking={booking} full={reserveFull} />
     </Modal>
   );
 }
 
 /* ───────────── 입찰 ───────────── */
 
-export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
+export function BidSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, onReserve }: BaseProps) {
   const c = game.contract;
   const open = bidOpen(game);
   const submitted = c.submitted.includes(me.id);
@@ -1319,12 +1383,17 @@ export function BidSheet({ game, me, myTurn, onAction, onClose }: BaseProps) {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!myTurn || poor || qty < c.minBid || qty > stock}
-              onClick={() => onAction({ type: 'bid', qty })}
+              disabled={!myTurn || poor || qty < c.minBid || qty > stock || (booking && reserveFull)}
+              onClick={() => {
+                const act: Action = { type: 'bid', qty };
+                if (booking) onReserve?.(act, `입찰 ${qty}개`);
+                else onAction(act);
+              }}
             >
-              {bidButtonLabel(myTurn, qty, poor, c.minBid)}
+              {booking ? `${qty}개 입찰 예약하기` : bidButtonLabel(myTurn, qty, poor, c.minBid)}
             </button>
           </div>
+          <ReserveFoot booking={booking} full={reserveFull} />
         </>
       )}
 
@@ -1379,9 +1448,20 @@ export function AllianceSheet({
   myTurn,
   onAction,
   onClose,
+  booking = false,
+  reserveFull = false,
+  onReserve,
   initialTarget,
   lockedTarget,
 }: BaseProps & { initialTarget?: string | null; lockedTarget?: string | null }) {
+  /** v11.6 — 예약 모드면 실행 대신 대기열에 넣는다 */
+  const fire = (a: Action, label: string) => {
+    if (booking) {
+      onReserve?.(a, label);
+      return;
+    }
+    onAction(a);
+  };
   const others = otherPlayers(game, me.id);
   const [confirm, setConfirm] = useState<null | { kind: 'betray'; id: string }>(null);
   const allies = alliesOf(game, me);
@@ -1443,13 +1523,13 @@ export function AllianceSheet({
             <button
               type="button"
               className="btn btn-danger"
-              disabled={!myTurn || maxBetrayRound}
+              disabled={!myTurn || maxBetrayRound || (booking && reserveFull)}
               onClick={() => {
                 setFocus(null);
-                onAction({ type: 'betray', target: f.id });
+                fire({ type: 'betray', target: f.id }, `배신 → ${short}`);
               }}
             >
-              {maxBetrayRound ? '마지막 라운드 배신 불가' : '배신 · 1턴'}
+              {maxBetrayRound ? '마지막 라운드 배신 불가' : booking ? '배신 예약하기' : '배신 · 1턴'}
             </button>
           </div>
         </div>
@@ -1487,13 +1567,17 @@ export function AllianceSheet({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!offerable}
+            disabled={!offerable || (booking && reserveFull)}
             onClick={() => {
               setFocus(null);
-              onAction({ type: 'allianceOffer', target: f.id });
+              fire({ type: 'allianceOffer', target: f.id }, `동맹 → ${short}`);
             }}
           >
-            {offerable ? '동맹 제안 · 1턴' : allyOfferLabel({ mine: false, blockedUntil: blocked, round: game.round, taken, slotsFull })}
+            {offerable
+              ? booking
+                ? '동맹 제안 예약하기'
+                : '동맹 제안 · 1턴'
+              : allyOfferLabel({ mine: false, blockedUntil: blocked, round: game.round, taken, slotsFull })}
           </button>
         </div>
       </div>
@@ -1555,7 +1639,7 @@ export function AllianceSheet({
             <span>
               보복 1턴 · 배신국 특화 −{RULES.retaliation.prodPenalty} · {RULES.alliance.noAllyRounds}라운드 동맹 금지
             </span>
-            {myTurn ? (
+            {myTurn && !booking ? (
               <div className="row">
                 <button
                   type="button"
@@ -1645,8 +1729,13 @@ export function AllianceSheet({
                     <button type="button" className="btn btn-quiet" onClick={() => setConfirm(null)}>
                       취소
                     </button>
-                    <button type="button" className="btn btn-danger" disabled={!myTurn} onClick={() => onAction({ type: 'betray', target: a.id })}>
-                      배신 · 1턴
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={!myTurn || (booking && reserveFull)}
+                      onClick={() => fire({ type: 'betray', target: a.id }, `배신 → ${country(a.country).short}`)}
+                    >
+                      {booking ? '배신 예약하기' : '배신 · 1턴'}
                     </button>
                   </div>
                 </div>
@@ -1709,15 +1798,18 @@ export function AllianceSheet({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                disabled={!offerable}
-                onClick={() => onAction({ type: 'allianceOffer', target: o.id })}
+                disabled={!offerable || (booking && reserveFull)}
+                onClick={() => fire({ type: 'allianceOffer', target: o.id }, `동맹 → ${country(o.country).short}`)}
               >
-                {allyOfferLabel({ mine, blockedUntil: blocked, round: game.round, taken, slotsFull })}
+                {offerable && booking
+                  ? '동맹 제안 예약하기'
+                  : allyOfferLabel({ mine, blockedUntil: blocked, round: game.round, taken, slotsFull })}
               </button>
             </div>
           );
         })}
       </div>
+      <ReserveFoot booking={booking} full={reserveFull} />
       <p className="tiny-note">동맹 제안 1턴 · 거절돼도 턴 소모</p>
         </>
       )}

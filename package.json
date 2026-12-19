@@ -61,7 +61,9 @@
     "states:v114": "tsx scripts/v114-states.ts",
     "preview:v114": "node scripts/v114-preview.mjs",
     "states:v115": "tsx scripts/v115-states.ts",
-    "preview:v115": "node scripts/v115-preview.mjs"
+    "preview:v115": "node scripts/v115-preview.mjs",
+    "states:v116": "tsx scripts/v116-states.ts",
+    "preview:v116": "node scripts/v116-preview.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

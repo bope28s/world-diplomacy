@@ -13296,3 +13296,154 @@ button {
   padding: 2px 5px;
 }
 
+
+/* ═══════════════════════════════════════════════════════════
+   v11.6 — 내 차례 한눈에(지도 프레임·턴 칩·전환 알림) · 상대 턴 행동 미리 예약
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── ① 내 차례 지도 프레임 파란 강조 — 레이아웃을 밀지 않는 inset box-shadow(무한 애니메이션 없음) ── */
+.bd.v51:not(.is-my-turn) .v10-map .worldmap-stage {
+  border-color: rgba(204, 214, 224, 0.34);
+}
+.bd.v51.is-my-turn .v10-map .worldmap-stage {
+  border-color: #8fcbff;
+  box-shadow: inset 0 0 0 3px #4aa8ff, inset 0 0 28px rgba(64, 152, 255, 0.5), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+.bd.v51.is-my-turn .v10-map {
+  border-radius: 20px;
+}
+
+/* ── ② 턴 칩 — 상대 턴은 차분한 회색 배지, 내 차례는 선명한 파랑 강조 배지 ── */
+.v10-turnchip {
+  background: rgba(66, 76, 88, 0.92);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #e3eaf1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+.v10-turnchip b {
+  color: #f1f5f9;
+}
+.v10-turnchip em {
+  color: #c2ced9;
+}
+.v10-turnchip.is-mine {
+  padding: 4px 12px;
+  background: linear-gradient(180deg, #4b98ff, #1e5fe0);
+  border: 1.5px solid #b9ddff;
+  color: #ffffff;
+  box-shadow: 0 3px 12px rgba(46, 125, 255, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.v10-turnchip.is-mine b,
+.v10-turnchip.is-mine b.is-mine {
+  color: #ffffff;
+  font-size: 12.5px;
+}
+.v10-turnchip.is-mine em {
+  color: #e1efff;
+}
+.v10-turnchip.is-mine .tc-short {
+  color: #fff4ef;
+}
+
+/* ── ③ 통합 알림 '강조(turn)' 톤 — 내 차례 전환·예약 실행 ── */
+.v113-note.is-turn {
+  background: linear-gradient(180deg, #e5f2ff, #86bdff);
+  color: #06275a;
+  border: 2px solid #2f7fe6;
+  box-shadow: 0 3px 16px rgba(47, 127, 230, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.5) inset;
+}
+
+/* ── ④ 예약 칩 슬롯 — 하단 액션 버튼 바로 위, 흐름 안(지도·버튼 비가림) ── */
+.v116-reserve-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px 4px;
+  min-width: 0;
+  min-height: 26px;
+}
+.v116-reserve-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 2px 0 7px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(75, 146, 255, 0.42), rgba(24, 68, 158, 0.62));
+  border: 1px solid rgba(160, 208, 255, 0.8);
+  color: #eaf4ff;
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+.v116-reserve-chip .vrc-no {
+  flex: 0 0 auto;
+  font-weight: 800;
+  color: #ffe08a;
+  font-size: 11px;
+}
+.v116-reserve-chip .vrc-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 800;
+  font-size: 11.5px;
+  color: #f4f9ff;
+}
+.v116-reserve-chip .vrc-x {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 1px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(8, 22, 46, 0.62);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1;
+}
+.v116-reserve-chip .vrc-x:active {
+  transform: scale(0.94);
+}
+@media (min-width: 900px) {
+  .v116-reserve-slot {
+    min-height: 30px;
+    gap: 4px 6px;
+  }
+  .v116-reserve-chip {
+    height: 28px;
+    padding: 0 3px 0 10px;
+    gap: 5px;
+    font-size: 13px;
+  }
+  .v116-reserve-chip .vrc-no {
+    font-size: 12.5px;
+  }
+  .v116-reserve-chip .vrc-label {
+    font-size: 13px;
+  }
+  .v116-reserve-chip .vrc-x {
+    width: 21px;
+    height: 21px;
+    font-size: 12px;
+  }
+}
+
+/* 예약 모드 안내 꼬리말 */
+.reserve-note {
+  text-align: center;
+  color: #bcd9ff;
+}
+.hint-line.reserve-full {
+  color: #ffd9cf;
+}

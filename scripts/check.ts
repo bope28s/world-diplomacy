@@ -82,7 +82,7 @@ import ResourceIcon, { ResText, UIIcon, iconName } from '../src/components/Resou
 import GameScreen from '../src/components/GameScreen';
 import WorldMap from '../src/components/WorldMap';
 import RichText, { splitRich } from '../src/components/RichText';
-import { AidSheet, AllianceSheet, BidSheet, DealSheet, PersonaLine, TradeSheet } from '../src/components/ActionSheets';
+import { AidSheet, AllianceSheet, BidSheet, DealSheet, DevSheet, PersonaLine, TradeSheet } from '../src/components/ActionSheets';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { keyBeats, starSeries } from '../src/lib/history';
@@ -112,6 +112,7 @@ import {
 } from '../src/engine/game';
 import { LOOKAHEAD_TOP, LOOKAHEAD_W, estTradeAccept, lookaheadStats } from '../src/engine/ai';
 import { intentHint } from '../src/lib/intent';
+import { MAX_RESERVED, RESERVE_CANCEL_TEXT, actionsLeftInRound, reservationProblem, reserveRunText, snapshotMeta, turnNoteText } from '../src/lib/reserve';
 import { decisiveMoments } from '../src/lib/resultStory';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
 
@@ -3532,7 +3533,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v11\.5 ·/.test(home), 'v11 홈 — 버전 표기(v11.5)');
+  ok(/v11\.6 ·/.test(home), 'v11 홈 — 버전 표기(v11.6)');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -4122,7 +4123,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(!/is-split/.test(dockRegion) && !/act-bid/.test(dockRegion), 'v10.1 도크 — 합친 버튼·입찰 버튼 제거');
   ok(/\.bd\.v51 \.bd-actions\.v10-dock \{[^}]*grid-template-columns: repeat\(3, 1fr\)/.test(css), 'v10.1 도크 — 3열 2행');
   ok(/\.bd\.v51 \.v10-dock \.v10-act \{[^}]*height: 50px/.test(css), 'v10.1 도크 — 버튼 높이 50px');
-  ok(/<b>턴 넘김<\/b>/.test(gs) && /aria-label="턴 넘기기"/.test(gs), 'v10.1 도크 — 턴 넘김 라벨');
+  ok(/<b>턴 넘김<\/b>/.test(gs) && /aria-label=\{canBook \? '턴 넘김 예약하기' : '턴 넘기기'\}/.test(gs), 'v10.1 도크 — 턴 넘김 라벨(v11.6: 상대 턴엔 예약)');
   ok(/k="turn"/.test(gs) && /'turn'/.test(iconSrc), 'v10.1 도크 — 턴 넘김 아이콘');
 
   /* (f) 라운드 사건 배너 — v11.4: 지도 위 슬롯(입찰 / 세계 정세+다음 계약 / 정세 기류), HUD 아래는 유지비 경고 1줄 */
@@ -4478,7 +4479,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const dockRegion3 = gs.slice(gs.indexOf('bd-actions v10-dock'), gs.indexOf("sheet === 'info'"));
 
   /* (a) 지도 팝업 — 비동맹국 [원조] 비활성 + '동맹 필요' 힌트 */
-  ok(popRegion.length > 200 && /disabled=\{!canAct \|\| !selAlly\}/.test(popRegion), 'v10.3 지도 팝업 — 비동맹 [원조] 비활성');
+  ok(popRegion.length > 200 && /disabled=\{!canOpen \|\| !selAlly\}/.test(popRegion), 'v10.3 지도 팝업 — 비동맹 [원조] 비활성(v11.6: canOpen)');
   ok(/is-aid \$\{!selAlly \? 'is-locked-aid' : ''\}/.test(popRegion), 'v10.3 지도 팝업 — 비활성 스타일 클래스');
   ok(/<em className="mp-note">동맹 필요<\/em>/.test(popRegion), 'v10.3 지도 팝업 — [동맹 필요] 힌트');
   ok(/원조 — 동맹이 필요합니다/.test(popRegion), 'v10.3 지도 팝업 — 비활성 사유 aria-label');
@@ -5102,7 +5103,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(country('SA').abilityDetail.includes('풍부한 에너지 생산으로'), 'v11.0 문구 — 사우디 능력 설명');
   ok(country('BR').abilityDetail.includes('세계 교역의 중심이 됩니다'), 'v11.0 문구 — 브라질 능력 설명');
   const home = readFileSync('src/components/Home.tsx', 'utf8');
-  ok(/v11\.5 ·/.test(home), 'v11.5 홈 — 버전 표기');
+  ok(/v11\.6 ·/.test(home), 'v11.6 홈 — 버전 표기');
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -5850,7 +5851,7 @@ const v112css = v112src('../src/index.css');
     'v11.2 지도 — 황금 항로 배지가 클릭 가능한 버튼',
   );
   ok(/const cardBottom = ay \+ 2 \+ .*74 : 56/.test(mapSrc2), 'v11.2 지도 — 배지 keepOut 카드 높이 확대(동맹 칩·국기 줄 비가림)');
-  ok(/goldenActionable=\{canAct\}/.test(gsSrc2) && /onGoldenOffer=\{\(id\) => \{[\s\S]{0,120}openTrade\(id, true\)/.test(gsSrc2), 'v11.2 화면 — 내 턴 canAct일 때만 배지 버튼이 열리고 무역 창 연결');
+  ok(/goldenActionable=\{canOpen\}/.test(gsSrc2) && /onGoldenOffer=\{\(id\) => \{[\s\S]{0,120}openTrade\(id, true\)/.test(gsSrc2), 'v11.2 화면 — 내 턴 실행·상대 턴 예약(canOpen)일 때 배지 버튼이 열리고 무역 창 연결');
   ok(/golden-banner/.test(shSrc2) && /✨ 황금 항로 · 내가 먼저 제안해 성사 시 💰\+1/.test(shSrc2), 'v11.2 무역 창 — 황금 항로 상대일 때 상단 금빛 배너');
   ok(/\.golden-banner \{[\s\S]{0,240}linear-gradient\(180deg, #ffe88f, #f6c542\)/.test(v112css), 'v11.2 CSS — 금빛 배너 스타일');
   ok(/\.worldmap-labels \.line-pill\.is-golden\.is-action \{[\s\S]{0,160}pointer-events: auto/.test(v112css), 'v11.2 CSS — 황금 항로 배지 버튼 클릭 가능');
@@ -6306,7 +6307,7 @@ const v113quiet = <T,>(fn: () => T): T => {
   ok(/const showToast = \(msg: string, tone: NoteTone = 'info'\) => \{\s*showNote\(msg, tone, NOTE_MS\);/.test(gsSrcE), 'v11.3 화면 — toast가 통합 알림(showNote)으로');
   ok(/showNote\(eventBannerText\(game, next\)\.text, noteTone, ms\)/.test(gsSrcE), 'v11.3 화면 — 사건 배너 텍스트도 통합 알림으로');
   ok(/showNote\(merged\.text, 'info', MERGED_FLASH_MS\)/.test(gsSrcE), 'v11.3 화면 — 밀린 사건 묶음도 통합 알림 1줄');
-  ok(/const NOTE_MS = 1800/.test(gsSrcE) && /type NoteTone = 'trade' \| 'aid' \| 'alliance' \| 'info' \| 'bad'/.test(gsSrcE), 'v11.3 화면 — 알림 톤 1종·짧은 표시 시간');
+  ok(/const NOTE_MS = 1800/.test(gsSrcE) && /type NoteTone = 'trade' \| 'aid' \| 'alliance' \| 'info' \| 'bad' \| 'turn'/.test(gsSrcE), 'v11.3 화면 — 알림 톤 1종·짧은 표시 시간');
   // 통합 알림 슬롯 위치 — 지도(.bd-map) 바깥, 범례 앞. WorldMap overlay(지도 안)가 아니다
   const noteIdx = gsSrcE.indexOf('v113-note-slot');
   const overlayIdx = gsSrcE.indexOf('overlay={');
@@ -6456,6 +6457,256 @@ const v113quiet = <T,>(fn: () => T): T => {
     ok(/\.v113-note\.is-trade \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-aid \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-alliance \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-info \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css) && /\.v113-note\.is-bad \{[^}]*linear-gradient[^}]*box-shadow/.test(v113css), 'v11.5 CSS — 알림 톤 5종 선명한 배경·그림자');
     ok(/@keyframes v113Note \{[\s\S]{0,220}transform: translateY\(8px\) scale\(0\.88\)[\s\S]{0,160}scale\(1\.06\)/.test(v113css), 'v11.5 CSS — 알림 등장 팝 애니메이션');
   }
+}
+
+/* (g) v11.6 — 내 차례 한눈에(지도 프레임·턴 칩·전환 알림) · 상대 턴 예약(최대 2) + 안전장치 */
+{
+  const gsSrcG = v113src('../src/components/GameScreen.tsx');
+  const gsCodeG = stripV113(gsSrcG);
+  const asSrcG = v113src('../src/components/ActionSheets.tsx');
+  const rsSrcG = v113src('../src/lib/reserve.ts');
+
+  /* ① 금지 사항 — 모바일 진동·브라우저 탭 제목 변경은 절대 넣지 않는다 */
+  ok(!/navigator\.vibrate|document\.title/.test(gsCodeG), 'v11.6 — GameScreen 코드에 진동(navigator.vibrate)·탭 제목(document.title) 없음');
+  ok(!/navigator\.vibrate|document\.title/.test(stripV113(asSrcG)) && !/navigator\.vibrate|document\.title/.test(stripV113(rsSrcG)), 'v11.6 — 시트·예약 모듈에도 진동·탭 제목 없음');
+
+  /* ② CSS — 내 차례 지도 프레임 파란 강조(무한 애니메이션·무거운 drop-shadow 없음) · 턴 칩 · turn 톤 · 예약 슬롯 */
+  ok(/\.bd\.v51\.is-my-turn \.v10-map \.worldmap-stage \{[^}]*border-color: #8fcbff[^}]*box-shadow:[^}]*#4aa8ff/.test(v113css), 'v11.6 CSS — 내 차례 지도 프레임 선명한 파란 테두리·글로우(box-shadow)');
+  ok(/\.bd\.v51:not\(\.is-my-turn\) \.v10-map \.worldmap-stage \{[^}]*border-color: rgba\(204, 214, 224, 0\.34\)/.test(v113css), 'v11.6 CSS — 상대 턴 지도 프레임은 차분한 회색');
+  ok(/\.v10-turnchip \{[^}]*background: rgba\(66, 76, 88, 0\.92\)/.test(v113css) && /\.v10-turnchip\.is-mine \{[^}]*linear-gradient\(180deg, #4b98ff, #1e5fe0\)/.test(v113css) && /\.v10-turnchip\.is-mine b\.is-mine \{[^}]*color: #ffffff/.test(v113css), 'v11.6 CSS — 턴 칩: 상대 턴 회색 vs 내 차례 파랑 강조 배지');
+  ok(/\.v113-note\.is-turn \{[^}]*linear-gradient\(180deg, #e5f2ff, #86bdff\)/.test(v113css), 'v11.6 CSS — 알림 강조(turn) 톤');
+  ok(/\.v116-reserve-slot \{[^}]*display: flex[^}]*flex-wrap: wrap[^}]*min-height: 26px/.test(v113css) && /\.v116-reserve-chip \{[^}]*max-width: 100%[^}]*white-space: nowrap/.test(v113css) && /\.v116-reserve-chip \.vrc-x \{/.test(v113css), 'v11.6 CSS — 예약 칩 슬롯(흐름 안 · 최대 2개 · 빡빡하면 줄바꿈 · ✕ 버튼)');
+  ok(!/animation:[^;]*infinite/.test(v113css.slice(v113css.indexOf('v11.6 —'))), 'v11.6 CSS — 무한 애니메이션 없음');
+  ok(!/drop-shadow/.test(v113css.slice(v113css.indexOf('v11.6 —'))), 'v11.6 CSS — 무거운 drop-shadow 필터 없음');
+  ok(/@media \(min-width: 900px\) \{\s*\.v116-reserve-slot \{\s*min-height: 30px/.test(v113css), 'v11.6 CSS — PC 예약 칩 확대');
+
+  /* ③ 화면 소스 — 전환 알림·예약 자동 실행·조건 */
+  ok(/const TURN_NOTE_MS = 2500/.test(gsSrcG) && /const RESERVE_NOTE_MS = 2500/.test(gsSrcG), 'v11.6 화면 — 내 차례/예약 알림 2.5초');
+  ok(/showNote\(turnNoteText\(actionsLeftInRound\(game\)\), 'turn', TURN_NOTE_MS\)/.test(gsSrcG), 'v11.6 화면 — 상대 턴→내 차례 전환 시 🎯 내 차례! (행동 N회) 강조 톤 2.5초');
+  ok(/playSfx\('turn', \(\) => sfx\.turn\(\), 500\)/.test(gsSrcG), 'v11.6 화면 — 기존 내 차례 차임(sfx.turn) 유지');
+  ok(/const canBook = !myTurn && game\.phase === 'play' && !deal && !awaitingConfirm && !offlineLock/.test(gsCodeG), 'v11.6 화면 — 상대 턴 예약 진입 조건(!myTurn && play && !deal && !awaitingConfirm && !offlineLock)');
+  ok(/const canOpen = canAct \|\| canBook/.test(gsCodeG), 'v11.6 화면 — 행동 버튼 열림 = 내 차례 실행 또는 상대 턴 예약');
+  ok(/const reserveCanRun =[\s\S]{0,260}game\.phase === 'play' &&[\s\S]{0,120}myTurnNow &&[\s\S]{0,80}!game\.pendingDeal[\s\S]{0,160}!online\?\.busy[\s\S]{0,80}!online\?\.offline/.test(gsSrcG), 'v11.6 화면 — 자동 실행 조건(내 차례·pendingDeal 없음·확인 팝업 없음·online.busy/offline 아님)');
+  ok(/if \(!reserveCanRun \|\| !reserved\.length\) return;/.test(gsSrcG) && /const problem = reservationProblem\(game, head\)/.test(gsSrcG) && /const result = applyAction\(game, head\.action, game\.myId, !paced\)/.test(gsSrcG), 'v11.6 화면 — 예약 실행 직전 reservationProblem + applyAction 검증');
+  ok(/if \(problem\) \{[\s\S]{0,220}setReserved\(\[\]\);[\s\S]{0,120}showNote\(RESERVE_CANCEL_TEXT, 'bad', RESERVE_NOTE_MS\)/.test(gsSrcG), 'v11.6 화면 — 조건 변동 시 대기열 비우고 경고 톤 알림');
+  ok(/if \(!result\.ok\) \{[\s\S]{0,220}setReserved\(\[\]\);[\s\S]{0,120}showNote\(RESERVE_CANCEL_TEXT, 'bad', RESERVE_NOTE_MS\)/.test(gsSrcG), 'v11.6 화면 — applyAction 실패 시 실행하지 않고 자동 취소 경고');
+  ok(/setReserved\(\(q\) => q\.slice\(1\)\)/.test(gsSrcG) && /showNote\(reserveRunText\(head\.label\), 'turn', RESERVE_NOTE_MS\)/.test(gsSrcG), 'v11.6 화면 — 1개씩 순차 실행 + ⚡ 예약 실행 알림');
+  ok(/if \(reserved\.length && reserveCanRun\) return;/.test(gsSrcG), 'v11.6 화면 — 예약이 자동 실행되는 턴에는 입찰 공고 팝업이 끼어들지 않음');
+  ok(/const book = \(a: Action, label: string\) => \{[\s\S]{0,420}reserved\.length >= MAX_RESERVED[\s\S]{0,420}meta: snapshotMeta\(game, a\)/.test(gsSrcG), 'v11.6 화면 — 예약 추가(최대 2개·스냅샷 기록)');
+  ok(/v116-reserve-slot/.test(gsSrcG) && /📌 예약 \{i \+ 1\}:/.test(gsSrcG) && /vrc-x/.test(gsSrcG) && /cancelReserve\(r\.id\)/.test(gsSrcG), 'v11.6 화면 — 예약 칩 📌 예약 N: {라벨} ✕ + 개별 취소');
+  ok(/reserved\.length > 0 && \(/.test(gsSrcG), 'v11.6 화면 — 예약이 없으면 칩 슬롯 DOM 자체를 그리지 않음(기존 높이 유지)');
+  ok(/myTurn=\{canOpen\}[\s\S]{0,120}booking=\{canBook\}[\s\S]{0,120}reserveFull=\{reserveFull\}[\s\S]{0,120}onReserve=\{book\}/.test(gsSrcG), 'v11.6 화면 — 시트에 booking·reserveFull·onReserve 전달');
+  ok(/canBook \? book\(\{ type: 'pass' \}, '턴 넘김'\) : run\(\{ type: 'pass' \}\)/.test(gsSrcG), 'v11.6 화면 — 상대 턴 턴 넘김 버튼은 예약으로');
+
+  /* ④ 순수 로직 — 남은 행동 횟수 */
+  {
+    const g = base(11601);
+    g.turnOrder = [g.myId, g.players[1].id, g.players[2].id, g.players[3].id, g.myId, g.players[1].id, g.players[2].id, g.players[3].id];
+    g.turnIndex = 0;
+    g.activeId = g.myId;
+    eq(actionsLeftInRound(g), 2, 'v11.6 남은 행동 — 라운드 첫 차례는 2회');
+    g.turnIndex = 4;
+    eq(actionsLeftInRound(g), 1, 'v11.6 남은 행동 — 라운드 두 번째 차례는 1회');
+    eq(turnNoteText(2), '🎯 내 차례! (행동 2회)', 'v11.6 내 차례 알림 문구');
+    eq(reserveRunText('발전 Lv.3'), '⚡ 예약 실행: 발전 Lv.3', 'v11.6 예약 실행 문구');
+    eq(RESERVE_CANCEL_TEXT, '⚠️ 조건 변동으로 예약이 취소됐어요', 'v11.6 예약 취소 경고 문구');
+    eq(MAX_RESERVED, 2, 'v11.6 예약 최대 2개');
+  }
+
+  /* ⑤ snapshotMeta + reservationProblem — 발전(목표 레벨 변경) */
+  {
+    const g = base(11602);
+    const me = playerOf(g, g.myId);
+    me.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    me.dev = 1;
+    const action: Action = { type: 'dev' };
+    const r = { id: 1, action, label: '발전 Lv.2', meta: snapshotMeta(g, action) };
+    eq(r.meta.targetDev, 2, 'v11.6 발전 예약 — 예약 시점 목표 레벨(Lv.2) 기록');
+    eq(reservationProblem(g, r), null, 'v11.6 발전 예약 — 조건 그대로면 실행 가능');
+    me.dev = 2; // 그 사이 레벨이 바뀜 → 목표 Lv.2와 다름
+    ok(!!reservationProblem(g, r), 'v11.6 발전 예약 — 예약 시점 목표 레벨과 다르면 자동 취소', String(reservationProblem(g, r)));
+    me.dev = 1;
+    me.res = { money: 0, food: 20, energy: 0, tech: 0 };
+    ok(!!reservationProblem(g, r), 'v11.6 발전 예약 — 비용이 바뀌어 부족해도 취소', String(reservationProblem(g, r)));
+  }
+
+  /* ⑥ snapshotMeta + reservationProblem — 시장(예약 시점 단가보다 불리해지면 취소) */
+  {
+    const g = base(11603);
+    const me = playerOf(g, g.myId);
+    me.res = { money: 30, food: 10, energy: 10, tech: 10 };
+    g.event = null;
+    const buy: Action = { type: 'market', buys: { food: 1 }, sells: {} };
+    const rb = { id: 1, action: buy, label: '식량 1 매수', meta: snapshotMeta(g, buy) };
+    eq(rb.meta.marketKey, 'food', 'v11.6 시장 예약 — 자원 키 기록');
+    eq(rb.meta.marketSide, 'buy', 'v11.6 시장 예약 — 매수 방향 기록');
+    eq(rb.meta.marketPrice, marketBuyPrice(g, me, 'food'), 'v11.6 시장 예약 — 예약 시점 매수 단가 기록');
+    eq(reservationProblem(g, rb), null, 'v11.6 시장 예약(매수) — 단가 그대로면 실행 가능');
+    // 시장 매수 단가 상승(보호무역: 매수 +2) → 취소
+    g.event = EVENT_POOL.find((e) => e.id === 'protection') ?? null;
+    ok(!!reservationProblem(g, rb) && /매수 단가/.test(String(reservationProblem(g, rb))), 'v11.6 시장 예약(매수) — 단가 상승 시 자동 취소', String(reservationProblem(g, rb)));
+
+    const g2 = base(11604);
+    const me2 = playerOf(g2, g2.myId);
+    me2.res = { money: 30, food: 10, energy: 10, tech: 10 };
+    g2.event = null;
+    const sell: Action = { type: 'market', buys: {}, sells: { food: 1 } };
+    const rs = { id: 2, action: sell, label: '식량 1 매도', meta: snapshotMeta(g2, sell) };
+    eq(rs.meta.marketSide, 'sell', 'v11.6 시장 예약 — 매도 방향 기록');
+    eq(rs.meta.marketPrice, marketSellPrice(g2, me2, 'food'), 'v11.6 시장 예약 — 예약 시점 매도 단가 기록');
+    eq(reservationProblem(g2, rs), null, 'v11.6 시장 예약(매도) — 단가 그대로면 실행 가능');
+    g2.event = EVENT_POOL.find((e) => e.id === 'harvest') ?? null; // 곡물 매도 −1
+    ok(!!reservationProblem(g2, rs) && /매도 단가/.test(String(reservationProblem(g2, rs))), 'v11.6 시장 예약(매도) — 단가 하락 시 자동 취소', String(reservationProblem(g2, rs)));
+    // 유리해진 경우(매도 +1)는 그대로 실행 가능
+    g2.event = EVENT_POOL.find((e) => e.id === 'tech-rev') ?? null; // 기술 매도 +1(곡물과 무관)
+    g2.event = { ...(g2.event as NonNullable<GameState['event']>), sellMod: { food: 1 } };
+    eq(reservationProblem(g2, rs), null, 'v11.6 시장 예약(매도) — 단가가 유리해지면 그대로 실행');
+  }
+
+  /* ⑦ snapshotMeta + reservationProblem — 입찰(이미 입찰·창구 닫힘) */
+  {
+    const g = base(11605);
+    g.round = 3;
+    g.contract = contractForRound(g.seed, 3);
+    g.contract.resolved = false;
+    g.contract.submitted = [];
+    g.contract.bids = {};
+    const me = playerOf(g, g.myId);
+    me.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    me.res[g.contract.resource] = Math.max(5, g.contract.minBid + 1);
+    ok(bidOpen(g), 'v11.6 입찰 예약 — R3 계약 창구 열림');
+    const action: Action = { type: 'bid', qty: g.contract.minBid };
+    const r = { id: 1, action, label: `입찰 ${action.qty}개`, meta: snapshotMeta(g, action) };
+    eq(r.meta.bidRound, 3, 'v11.6 입찰 예약 — 계약 라운드 기록');
+    eq(reservationProblem(g, r), null, 'v11.6 입찰 예약 — 조건 그대로면 실행 가능');
+    g.contract.submitted = [g.myId];
+    ok(!!reservationProblem(g, r) && /이미 입찰/.test(String(reservationProblem(g, r))), 'v11.6 입찰 예약 — 이미 입찰했으면 자동 취소', String(reservationProblem(g, r)));
+    g.contract.submitted = [];
+    g.round = 4; // 입찰 창구 닫힘
+    ok(!!reservationProblem(g, r) && /창구가 닫혔/.test(String(reservationProblem(g, r))), 'v11.6 입찰 예약 — 입찰 창구가 닫혔으면 자동 취소', String(reservationProblem(g, r)));
+    g.round = 3;
+    me.res[g.contract.resource] = 0;
+    ok(!!reservationProblem(g, r), 'v11.6 입찰 예약 — 입찰 자원이 부족해지면 취소', String(reservationProblem(g, r)));
+  }
+
+  /* ⑧ snapshotMeta + reservationProblem — 무역·동맹·원조·배신(동맹 상태 변동 등) */
+  {
+    const g = base(11606);
+    const me = playerOf(g, g.myId);
+    const de = g.players.find((p) => p.id !== g.myId)!;
+    me.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    de.res = { money: 20, food: 20, energy: 20, tech: 20 };
+
+    // 무역: 상대 자원이 줄면 취소
+    const trade: Action = { type: 'tradeOffer', target: de.id, give: { money: 1 }, want: { food: 2 } };
+    const rt = { id: 1, action: trade, label: '무역 → ' + country(de.country).short, meta: snapshotMeta(g, trade) };
+    eq(rt.meta.targetId, de.id, 'v11.6 무역 예약 — 대상 기록');
+    eq(reservationProblem(g, rt), null, 'v11.6 무역 예약 — 조건 그대로면 실행 가능');
+    de.res.food = 0;
+    ok(!!reservationProblem(g, rt) && /상대의 자원이 부족/.test(String(reservationProblem(g, rt))), 'v11.6 무역 예약 — 상대 자원이 달라지면 자동 취소', String(reservationProblem(g, rt)));
+    de.res.food = 20;
+
+    // 동맹: 그 사이 이미 동맹이 되면 취소
+    const ally: Action = { type: 'allianceOffer', target: de.id };
+    const ra = { id: 2, action: ally, label: '동맹 → ' + country(de.country).short, meta: snapshotMeta(g, ally) };
+    eq(reservationProblem(g, ra), null, 'v11.6 동맹 예약 — 조건 그대로면 실행 가능');
+    linkAlly(g, me.id, de.id, 1);
+    ok(!!reservationProblem(g, ra) && /동맹 조건 변동/.test(String(reservationProblem(g, ra))), 'v11.6 동맹 예약 — 이미 동맹이 되면 자동 취소', String(reservationProblem(g, ra)));
+
+    // 배신: 동맹이던 대상이 동맹이 아니게 되면 취소
+    const betray: Action = { type: 'betray', target: de.id };
+    const rb = { id: 3, action: betray, label: '배신 → ' + country(de.country).short, meta: snapshotMeta(g, betray) };
+    eq(reservationProblem(g, rb), null, 'v11.6 배신 예약 — 동맹 중이면 실행 가능');
+    me.allyIds = me.allyIds.filter((x) => x !== de.id);
+    de.allyIds = de.allyIds.filter((x) => x !== me.id);
+    ok(!!reservationProblem(g, rb) && /동맹 상태가 바뀌/.test(String(reservationProblem(g, rb))), 'v11.6 배신 예약 — 동맹 상태가 바뀌면 자동 취소', String(reservationProblem(g, rb)));
+
+    // 원조: 동맹이 아니게 되면 취소
+    const gAid = base(11607);
+    const meA = playerOf(gAid, gAid.myId);
+    const deA = gAid.players.find((p) => p.id !== gAid.myId)!;
+    meA.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    linkAlly(gAid, meA.id, deA.id, 1);
+    const aid: Action = { type: 'aidOffer', target: deA.id, give: { money: 7 } };
+    const rAid = { id: 4, action: aid, label: '원조 → ' + country(deA.country).short, meta: snapshotMeta(gAid, aid) };
+    eq(reservationProblem(gAid, rAid), null, 'v11.6 원조 예약 — 동맹국이면 실행 가능');
+    meA.allyIds = meA.allyIds.filter((x) => x !== deA.id);
+    deA.allyIds = deA.allyIds.filter((x) => x !== meA.id);
+    ok(!!reservationProblem(gAid, rAid) && /동맹 상태가 바뀌/.test(String(reservationProblem(gAid, rAid))), 'v11.6 원조 예약 — 동맹이 아니게 되면 자동 취소', String(reservationProblem(gAid, rAid)));
+
+    // 턴 넘김은 항상 가능
+    eq(reservationProblem(g, { id: 5, action: { type: 'pass' }, label: '턴 넘김', meta: snapshotMeta(g, { type: 'pass' }) }), null, 'v11.6 턴 넘김 예약 — 항상 실행 가능');
+  }
+
+  /* ⑨ 예약한 행동이 실제로 applyAction으로 성립한다(발전·시장) */
+  {
+    const g = base(11608);
+    g.turnOrder = [g.myId, g.players[1].id, g.players[2].id, g.players[3].id, g.myId, g.players[1].id, g.players[2].id, g.players[3].id];
+    g.turnIndex = 0;
+    g.activeId = g.myId;
+    const me = playerOf(g, g.myId);
+    me.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    me.dev = 1;
+    const action: Action = { type: 'dev' };
+    const r = { id: 1, action, label: '발전 Lv.2', meta: snapshotMeta(g, action) };
+    eq(reservationProblem(g, r), null, 'v11.6 실행 전 검증 통과');
+    const res = applyAction(g, r.action, g.myId, false);
+    ok(res.ok && playerOf(res.state, g.myId).dev === 2, 'v11.6 예약한 발전 — applyAction 성공(내 차례에 1개 실행)', res.message);
+    ok(res.state.activeId !== g.myId, 'v11.6 예약 1개 실행 후 — 차례가 넘어가 다음 내 차례에 2번째 예약을 실행');
+  }
+
+  /* ⑩ 시트 SSR — 상대 턴(booking) 버튼 라벨이 예약하기로 바뀌고, 일반(iTurn)은 그대로 */
+  {
+    const g = base(11609);
+    g.round = 3;
+    g.contract = contractForRound(g.seed, 3);
+    g.contract.resolved = false;
+    g.contract.submitted = [];
+    g.contract.bids = {};
+    const me = playerOf(g, g.myId);
+    me.res = { money: 20, food: 20, energy: 20, tech: 20 };
+    me.res[g.contract.resource] = Math.max(5, g.contract.minBid + 1);
+    me.dev = 1;
+    const other = g.players.find((p) => p.id !== g.myId)!;
+    const noop = () => {};
+    const devBook = v113quiet(() => renderToStaticMarkup(createElement(DevSheet, { game: g, me, myTurn: true, booking: true, onAction: noop, onReserve: noop, onClose: noop })));
+    ok(/발전 Lv\.2 예약하기/.test(devBook) && /reserve-note/.test(devBook) && !/발전 · 1턴/.test(devBook), 'v11.6 SSR DevSheet — 상대 턴엔 "발전 Lv.2 예약하기" + 예약 안내');
+    const devFull = v113quiet(() => renderToStaticMarkup(createElement(DevSheet, { game: g, me, myTurn: true, booking: true, reserveFull: true, onAction: noop, onReserve: noop, onClose: noop })));
+    ok(/disabled=""/.test(devFull) && /예약이 가득 찼어요 \(2\/2\)/.test(devFull), 'v11.6 SSR DevSheet — 예약 2/2 가득 참이면 버튼 비활성 + 추가 불가 안내');
+    const devTurn = v113quiet(() => renderToStaticMarkup(createElement(DevSheet, { game: g, me, myTurn: true, onAction: noop, onClose: noop })));
+    ok(/발전 · 1턴/.test(devTurn) && !/예약하기/.test(devTurn) && !/reserve-note/.test(devTurn), 'v11.6 SSR DevSheet — 내 차례(일반)는 기존 "발전 · 1턴" 그대로');
+    ok(/booking \? .*예약하기/.test(asSrcG) || /'발전 Lv\.'/.test(asSrcG), 'v11.6 DevSheet — 예약 라벨 소스');
+
+    const tradeBook = v113quiet(() => renderToStaticMarkup(createElement(TradeSheet, { game: g, me, myTurn: true, booking: true, onAction: noop, onReserve: noop, onClose: noop, lockedTarget: other.id })));
+    ok(/무역 제안 예약하기/.test(tradeBook) && !/무역 제안 · 1턴/.test(tradeBook), 'v11.6 SSR TradeSheet — 상대 턴엔 "무역 제안 예약하기"');
+    ok(asSrcG.includes("'매도'} 예약하기") && /case 'market'/.test(rsSrcG), 'v11.6 TradeSheet 시장 — "OO N개 매수/매도 예약하기" 라벨');
+    const tradeTurn = v113quiet(() => renderToStaticMarkup(createElement(TradeSheet, { game: g, me, myTurn: true, onAction: noop, onClose: noop, lockedTarget: other.id })));
+    ok(/무역 제안 · 1턴/.test(tradeTurn) && !/예약하기/.test(tradeTurn), 'v11.6 SSR TradeSheet — 내 차례(일반)는 기존 라벨 그대로');
+
+    const bidBook = v113quiet(() => renderToStaticMarkup(createElement(BidSheet, { game: g, me, myTurn: true, booking: true, onAction: noop, onReserve: noop, onClose: noop })));
+    ok(new RegExp(`${g.contract.minBid}개 입찰 예약하기`).test(bidBook), 'v11.6 SSR BidSheet — 상대 턴엔 "N개 입찰 예약하기"');
+    const bidTurn = v113quiet(() => renderToStaticMarkup(createElement(BidSheet, { game: g, me, myTurn: true, onAction: noop, onClose: noop })));
+    ok(/비공개 입찰 \(턴 소모\)/.test(bidTurn) && !/예약하기/.test(bidTurn), 'v11.6 SSR BidSheet — 내 차례(일반)는 기존 라벨 그대로');
+
+    const allyBook = v113quiet(() => renderToStaticMarkup(createElement(AllianceSheet, { game: g, me, myTurn: true, booking: true, onAction: noop, onReserve: noop, onClose: noop, lockedTarget: other.id })));
+    ok(/동맹 제안 예약하기/.test(allyBook) && !/동맹 제안 · 1턴/.test(allyBook), 'v11.6 SSR AllianceSheet — 상대 턴엔 "동맹 제안 예약하기"');
+    linkAlly(g, me.id, other.id, 1);
+    const betrayBook = v113quiet(() => renderToStaticMarkup(createElement(AllianceSheet, { game: g, me, myTurn: true, booking: true, onAction: noop, onReserve: noop, onClose: noop, lockedTarget: other.id })));
+    ok(/배신 예약하기/.test(betrayBook) && !/배신 · 1턴/.test(betrayBook), 'v11.6 SSR AllianceSheet — 상대 턴엔 "배신 예약하기"');
+
+    const aidBook = v113quiet(() => renderToStaticMarkup(createElement(AidSheet, { game: g, me, myTurn: true, booking: true, onAction: noop, onReserve: noop, onClose: noop, lockedTarget: other.id })));
+    ok(/원조 제안 예약하기/.test(aidBook) && !/원조 제안 · 1턴/.test(aidBook), 'v11.6 SSR AidSheet — 상대 턴엔 "원조 제안 예약하기"');
+    const aidTurn = v113quiet(() => renderToStaticMarkup(createElement(AidSheet, { game: g, me, myTurn: true, onAction: noop, onClose: noop, lockedTarget: other.id })));
+    ok(/원조 제안 · 1턴/.test(aidTurn) && !/예약하기/.test(aidTurn), 'v11.6 SSR AidSheet — 내 차례(일반)는 기존 라벨 그대로');
+    ok(/<ResourceSheet game=\{game\} me=\{me\} onClose=\{\(\) => setSheet\(null\)\} \/>/.test(gsSrcG) && !/<ResourceSheet[^>]*onReserve/.test(gsSrcG), 'v11.6 — ResourceSheet(자원 상세)는 실행 행동이 없는 정보 시트(예약 대상 없음 · 턴 무관 열람)');
+  }
+
+  /* ⑪ 예약 로직 모듈 소스 — 안전장치 항목이 모두 있다 */
+  ok(/export const MAX_RESERVED = 2/.test(rsSrcG) && /export function snapshotMeta/.test(rsSrcG) && /export function reservationProblem/.test(rsSrcG), 'v11.6 예약 모듈 — 최대 2개·스냅샷·실행 전 검증');
+  ok(/case 'market'[\s\S]{0,400}매수 단가 상승/.test(rsSrcG) && /매도 단가 하락/.test(rsSrcG), 'v11.6 예약 모듈 — 시장 단가 악화 시 취소');
+  ok(/case 'dev'[\s\S]{0,260}발전 목표 Lv\.\$\{m\.targetDev\}와 달라짐/.test(rsSrcG), 'v11.6 예약 모듈 — 발전 목표 레벨 불일치 시 취소');
+  ok(/case 'bid'[\s\S]{0,420}입찰 창구가 닫혔습니다[\s\S]{0,200}이미 입찰했습니다/.test(rsSrcG), 'v11.6 예약 모듈 — 입찰 창구 닫힘·중복 입찰 시 취소');
+  ok(/case 'allianceOffer'[\s\S]{0,300}allianceBlock/.test(rsSrcG) && /case 'betray'[\s\S]{0,260}동맹 상태가 바뀌었습니다/.test(rsSrcG) && /case 'aidOffer'[\s\S]{0,420}aidPairAllowed/.test(rsSrcG), 'v11.6 예약 모듈 — 무역·동맹·원조·배신 동맹 상태 변동 시 취소');
 }
 
 /* 결과 */
