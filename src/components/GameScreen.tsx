@@ -7,11 +7,11 @@ import { chapterLabel } from '../data/chapters';
 import { worldBriefModel } from '../data/aiPersona';
 import { advisorAdvice } from '../lib/advisor';
 import { intentHint } from '../lib/intent';
-import { endgameBrief } from '../lib/endgame';
 import { TIP_DEFS, loadSeenTips, nextTip, resetTips, saveSeenTips, setTipsEnabled, tipsEnabled, type TipKey } from '../lib/tips';
 import {
   applyAction,
   bidOpen,
+  flowTrend,
   isAllied,
   devCost,
   economyWorth,
@@ -712,11 +712,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   /** v11.1 — 최소 입찰 수량보다 자원이 적다: 상단 배너·공고 팝업 모두 비활성 톤으로 */
   const bidPoor = openBid && !iBid && me.res[c.resource] < c.minBid;
   const bidShort = Math.max(0, c.minBid - me.res[c.resource]);
-  /** v11.3 — 다음 특별 계약(R3·R6·R9) 사전 예고 — 비입찰 라운드(R1·R2·R4·R5·R7·R8)에만 */
+  /** v11.4 — 다음 특별 계약(R3·R6·R9) 사전 예고는 직전 라운드(R2·R5·R8)에만 — '🏆 R3 🌽 4+' 컴팩트 칩 */
   const nextBid = upcomingBidRound(game);
-  const nextContract = !openBid && nextBid !== null && nextBid > game.round && c.round === nextBid ? c : null;
-  /** v11.3 — 상단 슬롯에서 세계 정세·유지비 배너와 다음 계약 칩을 한 줄에 나란히(분할) */
-  const bidSlotSplit = !openBid && (!!event || up.any) && !!nextContract;
+  const nextContract = !openBid && nextBid !== null && nextBid === game.round + 1 && c.round === nextBid ? c : null;
+  /** v11.4 — 지도 위 라운드 사건 2줄 구성: 세계 정세(R2·5·8) + 아랫줄 다음 계약 예고(직전 라운드에만) */
+  const roundStack = !openBid && !!event && !!nextContract;
+  /** v11.4 — R4·R7 정세 기류 예고(flowTrend) — 실제 정세(R2·5·8)와 섞이지 않게 R4·R7에만.
+   *  배너 1줄에는 꼬리 "기류가 강해졌습니다."를 덜어 짧게 쓰고, 누르면 뜨는 정세 시트에 전문을 보여 준다. */
+  const trend = game.phase === 'play' && (game.round === 4 || game.round === 7) ? flowTrend(game) : null;
+  const trendText = trend ? trend.text.replace(/\s*기류가 강해졌습니다\.$/, ' 기류') : '';
   /** 유지비 부족 별 감점 — 1~2종 ⭐−1 · 3종 이상 ⭐−2 */
   const upkeepPen = Math.abs(upkeepFailStar(up.short.length));
   // v10.1 — 자원바: 다음 라운드 생산 예정(발전·동맹 보너스 포함, 마지막 라운드는 0) · 이번 라운드 유지비 · 예상 잔여
@@ -750,9 +754,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const myFx = fxOf(game.myId);
   // v9.4 — 참모 한 줄: 구체적 수치·대상 + 바로 열 버튼 (v11.1: 위에서 계산한 값 재사용)
   const advice = earlyAdvice;
-  /* v11.0 — AI 수 읽기 힌트(1줄) · R9~10 막판 브리핑(1줄) — 텍스트 축소 원칙: 각각 한 줄만 */
+  /* v11.0 — AI 수 읽기 힌트(1줄) — 텍스트 축소 원칙: 한 줄만. (v11.4: 막판 브리핑 배너는 제거 — 순위·별·공개상은 지도 카드·하단 버튼에 있다) */
   const intent = earlyIntent;
-  const endgame = game.phase === 'play' ? endgameBrief(game, me) : null;
   const openAdvice = () => {
     if (!advice?.sheet) return;
     if (advice.sheet === 'trade' && advice.targetId) setTradeTarget(advice.targetId);
@@ -934,6 +937,91 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     </div>
   ) : null;
 
+  /** v11.4 — 지도 바로 위(바깥) '라운드 사건' 전용 배너.
+   *  R3·6·9 입찰 중/완료 · R2·5·8 세계 정세 + 다음 계약 예고(2줄 풀 문장) · R4·7 정세 기류 예고 · R1·10은 비움 */
+  const roundSlot =
+    openBid || event || trend ? (
+      <div className={`v101-bidslot v114-round-slot ${roundStack ? 'is-stack' : ''}`}>
+        {openBid ? (
+          <button
+            type="button"
+            className={`v101-bid is-open ${iBid ? 'is-done' : bidPoor ? 'is-poor' : ''}`}
+            onClick={() => setSheet('bid')}
+            aria-label={
+              iBid
+                ? `특별 계약 입찰 완료 — ${c.title} · 현황 보기`
+                : bidPoor
+                  ? `특별 계약 입찰 중 — ${c.title} · 자원 부족 ${bidShort}개, 현황 보기`
+                  : `특별 계약 입찰 중 — ${c.title} · 입찰 창 열기`
+            }
+          >
+            <span className="v101-bid-tag">
+              <UIIcon k="trophy" size={15} /> {iBid ? '입찰 완료' : bidPoor ? '자원 부족' : '입찰 중'}
+            </span>
+            <b>
+              <RichText text={`${c.icon} ${c.title}`} size={15} />
+            </b>
+            <span className="v101-bid-info">
+              <ResourceIcon k={c.resource} size={14} /> {c.minBid}+ · <ResourceIcon k="star" size={14} />+{c.reward}
+            </span>
+            <em className="v101-bid-go">{iBid ? '완료 ›' : bidPoor ? `${bidShort} 부족 · 보기 ›` : '입찰 ›'}</em>
+          </button>
+        ) : event ? (
+          <button
+            type="button"
+            className={`v101-bid is-event is-${event.tone}`}
+            onClick={() => setSheet('event')}
+            aria-label={`세계 정세 — ${event.title} · ${event.detail} · 상세 보기`}
+          >
+            <b>
+              <RichText text={`${event.icon} ${event.title}`} size={15} />
+            </b>
+            <span className="v101-bid-info">
+              <RichText text={event.detail} size={13} />
+            </span>
+            <em className="v101-bid-go" aria-hidden>
+              ›
+            </em>
+          </button>
+        ) : trend ? (
+          <button
+            type="button"
+            className={`v101-bid is-trend is-${trend.tone}`}
+            onClick={() => setSheet('event')}
+            aria-label={`세계 정세 기류 예고 — ${trend.text} · 정세 시트 열기`}
+          >
+            <b>
+              <RichText text={`📡 ${trendText}`} size={13} />
+            </b>
+            <em className="v101-bid-go">
+              정세 ›
+            </em>
+          </button>
+        ) : null}
+        {/* v11.4 — R2·5·8 직전 라운드에만: 세계 정세 아랫줄에 다음 계약 예고를 풀 문장 1줄로(잘림 없음) */}
+        {roundStack && nextContract && (
+          <button
+            type="button"
+            className="v101-bid is-next"
+            onClick={() => setSheet('bid')}
+            aria-label={`다음 특별 계약 R${nextContract.round} — ${nextContract.icon} ${nextContract.title} · ${RESOURCE_LABEL[nextContract.resource].name} ${nextContract.minBid}개 이상 · 수주 ⭐+${nextContract.reward} · 계약 상세·준비 보기`}
+          >
+            <span className="v101-bid-tag">
+              <UIIcon k="trophy" size={15} /> 다음 계약 R{nextContract.round}
+            </span>
+            <b>
+              <RichText text={`· ${nextContract.icon} ${nextContract.title}`} size={14} />
+            </b>
+            <span className="v101-bid-info">
+              · <ResourceIcon k={nextContract.resource} size={14} />{' '}
+              <span className="vni-name">{RESOURCE_LABEL[nextContract.resource].name}</span> {nextContract.minBid}+
+            </span>
+            <em className="v101-bid-go">준비 ›</em>
+          </button>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div className={`bd v51 v10 ${myTurn ? 'is-my-turn' : ''}`}>
       <header className="bd-top v10-top">
@@ -1013,48 +1101,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         })}
       </div>
 
-      {/* v11.3 — 상단 배너 슬롯(높이 고정): 3·6·9R 입찰 강조 · 2·5·8R 세계 정세(+다음 계약 칩) · 그 외는 유지비 부족 ·다음 계약 사전 예고 */}
-      <div className={`v101-bidslot ${bidSlotSplit ? 'is-split' : ''}`}>
-        {openBid ? (
-          <button
-            type="button"
-            className={`v101-bid is-open ${iBid ? 'is-done' : bidPoor ? 'is-poor' : ''}`}
-            onClick={() => setSheet('bid')}
-            aria-label={
-              iBid
-                ? `특별 계약 입찰 완료 — ${c.title} · 현황 보기`
-                : bidPoor
-                  ? `특별 계약 입찰 중 — ${c.title} · 자원 부족 ${bidShort}개, 현황 보기`
-                  : `특별 계약 입찰 중 — ${c.title} · 입찰 창 열기`
-            }
-          >
-            <span className="v101-bid-tag">
-              <UIIcon k="trophy" size={15} /> {iBid ? '입찰 완료' : bidPoor ? '자원 부족' : '입찰 중'}
-            </span>
-            <b>
-              <RichText text={`${c.icon} ${c.title}`} size={15} />
-            </b>
-            <span className="v101-bid-info">
-              <ResourceIcon k={c.resource} size={14} /> {c.minBid}+ · <ResourceIcon k="star" size={14} />+{c.reward}
-            </span>
-            <em className="v101-bid-go">{iBid ? '완료 ›' : bidPoor ? `${bidShort} 부족 · 보기 ›` : '입찰 ›'}</em>
-          </button>
-        ) : event ? (
-          <button
-            type="button"
-            className={`v101-bid is-event is-${event.tone}`}
-            onClick={() => setSheet('event')}
-            aria-label={`세계 정세 — ${event.title} · ${event.detail} · 상세 보기`}
-          >
-            <b>
-              <RichText text={`${event.icon} ${event.title}`} size={15} />
-            </b>
-            <span className="v101-bid-info">
-              <RichText text={event.detail} size={13} />
-            </span>
-            <em className="v101-bid-go">상세 ›</em>
-          </button>
-        ) : up.any ? (
+      {/* v11.4 — '내 상태·경고' 전용 자리(자원 HUD 바로 아래): 유지비 부족 경고 1줄 전용.
+          유지비 부족이 없으면 슬롯 자체를 그리지 않아 높이 0으로 접히고 지도가 위로 올라간다. */}
+      {up.any && (
+        <div className="v114-status-slot">
           <button
             type="button"
             className="v101-bid is-warn"
@@ -1062,66 +1112,19 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             aria-label={`유지비 부족 경고 — 부족 ${up.short.length}종, 이번 라운드 정산 시 ⭐−${upkeepPen} — 자원 상세 보기`}
           >
             <span className="v101-bid-tag">⚠️ 유지비</span>
-            {!bidSlotSplit && <b>부족</b>}
+            <b>부족</b>
             <span className="v101-bid-info">
               {up.short.map((k) => (
                 <ResourceIcon key={k} k={k} size={15} />
               ))}{' '}
-              {bidSlotSplit ? `⭐−${upkeepPen}` : `이번 라운드 정산 시 ⭐−${upkeepPen}`}
+              이번 라운드 정산 시 ⭐−{upkeepPen}
             </span>
             <em className="v101-bid-go">확인 ›</em>
           </button>
-        ) : nextContract ? (
-          <button
-            type="button"
-            className="v101-bid is-next"
-            onClick={() => setSheet('bid')}
-            aria-label={`다음 특별 계약 R${nextContract.round} — ${nextContract.icon} ${nextContract.title} · ${RESOURCE_LABEL[nextContract.resource].name} ${nextContract.minBid}개 이상 · 수주 ⭐+${nextContract.reward} · 계약 상세·준비 보기`}
-          >
-            <span className="v101-bid-tag">
-              <UIIcon k="trophy" size={15} /> 다음 계약 R{nextContract.round}
-            </span>
-            <b>
-              <RichText text={`${nextContract.icon} ${nextContract.title}`} size={15} />
-            </b>
-            <span className="v101-bid-info">
-              <ResourceIcon k={nextContract.resource} size={14} />{' '}
-              <span className="vni-name">{RESOURCE_LABEL[nextContract.resource].name}</span> {nextContract.minBid}+
-              {/* 좁은 모바일(<420px)에서는 보상 별을 접어 제목·자원·수량을 온전히 보여 준다 */}
-              <span className="vni-star">
-                {' '}
-                · <ResourceIcon k="star" size={14} />+{nextContract.reward}
-              </span>
-            </span>
-            <em className="v101-bid-go">준비 ›</em>
-          </button>
-        ) : (
-          <div className="v101-bid-idle" aria-hidden />
-        )}
-        {/* v11.3 — 세계 정세·유지비 배너와 공존하는 컴팩트 다음 계약 칩(2줄 없이 한 줄) */}
-        {bidSlotSplit && nextContract && (
-          <button
-            type="button"
-            className="v113-nextchip"
-            onClick={() => setSheet('bid')}
-            aria-label={`다음 특별 계약 R${nextContract.round} — ${nextContract.title} · ${RESOURCE_LABEL[nextContract.resource].name} ${nextContract.minBid}개 이상 · 수주 ⭐+${nextContract.reward} · 계약 상세·준비 보기`}
-          >
-            <UIIcon k="trophy" size={13} />
-            <span className="vnc-r">R{nextContract.round}</span>
-            <ResourceIcon k={nextContract.resource} size={13} />
-            <span className="vnc-name">{RESOURCE_LABEL[nextContract.resource].name}</span>
-            <b>{nextContract.minBid}+</b>
-          </button>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="v51-stage v10-stage">
-        {/* v11.1 — 막판 브리핑은 지도 바깥(지도 위 띠)에 둔다 — 지도 안 건물을 가리지 않게 */}
-        {endgame && (
-          <div className={`v11-endgame ${endgame.leading ? 'is-lead' : ''}`} role="status" aria-live="polite">
-            <RichText text={endgame.text} size={13} />
-          </div>
-        )}
         {online?.offline && (
           <div className="net-alert is-offline" role="status">
             ⚠️ 연결이 끊겼습니다 · 입력 잠김
@@ -1151,6 +1154,8 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               allyFx={allyFx}
               fx={mapFx}
               popup={popupNode}
+              topBanner={roundSlot}
+              topInset={roundSlot ? (roundStack ? 80 : 40) : 0}
               overlay={
                 <>
                   <div className="v10-map-top">
@@ -1424,6 +1429,22 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             <RichText text={event.detail} size={15} />
           </p>
           <p className="tiny-note">이번 라운드에만 적용 · R{game.round}이 끝나면 사라져요</p>
+          <button type="button" className="btn btn-primary btn-block" onClick={() => setSheet(null)}>
+            확인
+          </button>
+        </Modal>
+      )}
+
+      {/* v11.4 — R4·R7 정세 기류 예고를 누르면 여는 정세 시트(실제 정세는 다음 정세 라운드에 추첨) */}
+      {sheet === 'event' && !event && trend && (
+        <Modal onClose={() => setSheet(null)} title="세계 정세" center>
+          <span className="eyebrow">정세 기류 예고 · R{game.round}</span>
+          <h3 style={{ marginTop: 6 }}>📡 기류 예고</h3>
+          <p>{trend.text}</p>
+          <p className="tiny-note">
+            지금까지의 플레이 흐름으로 보는 기류예요 · R{RULES.eventRounds.find((r) => r > game.round) ?? game.round}에 실제
+            세계 정세가 정해집니다
+          </p>
           <button type="button" className="btn btn-primary btn-block" onClick={() => setSheet(null)}>
             확인
           </button>

@@ -61,6 +61,10 @@ export interface WorldMapProps {
   popup?: ReactNode;
   /** v10.0 — 지도 위에 겹쳐 그리는 상태 칩·속보·참모·팁 (지도 경계에 맞춰 잘린다) */
   overlay?: ReactNode;
+  /** v11.4 — 지도 프레임 바로 위(바깥)에 붙는 라운드 사건 배너(입찰·세계 정세·정세 기류). 지도 높이 계산에서 그만큼 뺀다 */
+  topBanner?: ReactNode;
+  /** v11.4 — 라운드 사건 배너가 차지하는 높이(px). 1줄 40 · 2줄(세계 정세+다음 계약) 80 · 없으면 0 */
+  topInset?: number;
   tradeFx?: { key: number; a: string; b: string } | null;
   betrayFx?: { key: number; a: string; b: string } | null;
   /** v11.2 — 내가 낀 황금 항로 배지를 누르면 그 상대와의 무역 제안 창을 연다 */
@@ -146,8 +150,10 @@ interface View {
  * v11.1 — 하단 띠(참모·수 읽기·속보)가 나라 카드 아래쪽을 가리지 않도록 아래 여백을 늘렸다.
  * v11.1 피드백 — 오른쪽 끝 나라(한국·호주 등)의 카드 테두리와 건물 배지(경제/외교)가 지도 프레임에
  *   잘리지 않도록 x는 카드 반폭(+3R+ 금빛 링·그림자) 기준으로 잡고, 건물 반폭·배지 돌출은 나라별로 더한다.
+ * v11.4 — 좌우 여백 66→72: '나' 배지 + 두 자리 별 점수가 붙은 넓은 카드(3글자 국명 포함 최대 122px,
+ *   반폭 61 + 금빛 링·선택 테두리 4.5)까지 지도 프레임 안쪽에 테두리 여유를 둔다.
  */
-const PAD = { x: 66, top: 100, bottom: 120 };
+const PAD = { x: 72, top: 100, bottom: 120 };
 /** 건물 이미지 최대 가로 비율(au-5 283×200 → 폭/높이≈1.42)의 절반 */
 const BUILDING_HALF_RATIO = 0.72;
 /** 건물 오른쪽으로 돌출되는 경제/외교 배지(16px) + 테두리·그림자 여유 */
@@ -249,10 +255,17 @@ function computeView(raw: Marker[], w: number, availH: number, zoom: boolean): {
   let vx = pcx - vw / 2;
   // v10.1 — 상단 여백을 정확히 padTop으로 고정해 하단은 오버레이 띠(참모·팁·속보) 위에 노드 카드가 머물게 한다
   let vy = contentH <= availH + 1 ? bb.minY - padTop / s : cy - vh / 2;
-  if (vw <= MAP_W) vx = Math.max(0, Math.min(MAP_W - vw, vx));
+  // v11.4 — 좌우 클램핑 보정: 지도(0..MAP_W) 안으로 vx를 가두면 오른쪽 끝 나라(한국 등)의 넓은 카드
+  //   (나 뱃지 + 별 점수)와 좌우 여백이 프레임 밖으로 잘린다(390px: 한국 카드 오른쪽 −18.8px).
+  //   클램핑한 위치가 카드+여백 필요 범위[bb.minX−padLeft/s, bb.maxX+padRight/s]를 모두 담을 때만
+  //   클램핑하고, 아니면 여백을 지키도록 바다가 이어지는 쪽으로 그대로 둔다.
+  if (vw <= MAP_W) {
+    const clamped = Math.max(0, Math.min(MAP_W - vw, vx));
+    const needL = bb.minX - padLeft / s;
+    const needR = bb.maxX + padRight / s;
+    if (clamped <= needL + 0.01 && clamped + vw >= needR - 0.01) vx = clamped;
+  }
   if (vh <= MAP_H) vy = Math.max(0, Math.min(MAP_H - vh, vy));
-  // 가로도 지도 밖으로 못 나가게(세로는 바다 색과 이어지므로 바운딩을 부드럽게)
-  if (vw >= MAP_W) vx = pcx - vw / 2;
   return { view: { vx, vy, vw, vh, s, hStage }, placed: pts };
 }
 
@@ -306,6 +319,8 @@ export default function WorldMap({
   zoom = true,
   popup,
   overlay,
+  topBanner,
+  topInset = 0,
   tradeFx,
   betrayFx,
   pulse,
@@ -349,7 +364,10 @@ export default function WorldMap({
     [state.players],
   );
 
-  const { view, placed } = useMemo(() => computeView(markers, size.w, size.h, zoom), [markers, size.w, size.h, zoom]);
+  const { view, placed } = useMemo(
+    () => computeView(markers, size.w, Math.max(120, size.h - topInset), zoom),
+    [markers, size.w, size.h, zoom, topInset],
+  );
   const { vx, vy, vw, vh, hStage } = view;
 
   // v10.1 — 황금 항로 배지가 참모·팁·속보 띠를 가리지 않도록 실제 오버레이 띠 높이를 잰다
@@ -672,7 +690,8 @@ export default function WorldMap({
   })();
 
   return (
-    <div ref={boxRef} className={`worldmap ${zoom ? 'is-zoom' : 'is-full'} ${detailed ? 'is-detailed' : ''} ${className ?? ''}`}>
+    <div ref={boxRef} className={`worldmap ${zoom ? 'is-zoom' : 'is-full'} ${detailed ? 'is-detailed' : ''} ${topBanner ? 'has-top-banner' : ''} ${className ?? ''}`}>
+      {topBanner}
       <div
         ref={stageRef}
         className="worldmap-stage"

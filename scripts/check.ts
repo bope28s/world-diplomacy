@@ -112,7 +112,6 @@ import {
 } from '../src/engine/game';
 import { LOOKAHEAD_TOP, LOOKAHEAD_W, estTradeAccept, lookaheadStats } from '../src/engine/ai';
 import { intentHint } from '../src/lib/intent';
-import { endgameBrief } from '../src/lib/endgame';
 import { decisiveMoments } from '../src/lib/resultStory';
 import type { Action, GameEvent, GameState, Player, ResourceKey } from '../src/types';
 
@@ -3533,7 +3532,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v11\.3 ·/.test(home), 'v11 타이틀 — 버전 표기(v11.3)');
+  ok(/v11\.4 ·/.test(home), 'v11 타이틀 — 버전 표기(v11.4)');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -4126,11 +4125,11 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/<b>턴 넘김<\/b>/.test(gs) && /aria-label="턴 넘기기"/.test(gs), 'v10.1 도크 — 턴 넘김 라벨');
   ok(/k="turn"/.test(gs) && /'turn'/.test(iconSrc), 'v10.1 도크 — 턴 넘김 아이콘');
 
-  /* (f) 상단 이벤트 배너 — 입찰 / 세계 정세 / 유지비 부족 / 빈 슬롯 */
-  ok(/v101-bidslot/.test(gs) && /openBid \? \(/.test(gs) && /onClick=\{\(\) => setSheet\('bid'\)\}/.test(gs), 'v10.1 상단 배너 — 입찰 열림 시 클릭 → 입찰 창');
-  ok(/v101-bid is-event/.test(gs) && /setSheet\('event'\)/.test(gs) && /<RichText text=\{event\.detail\}/.test(gs), 'v10.1 상단 배너 — 세계 정세 1줄 요약 → 상세');
-  ok(/v101-bid is-warn/.test(gs) && /up\.any \? \(/.test(gs), 'v10.1 상단 배너 — 평상시엔 유지비 부족만');
-  ok(/v101-bid-idle/.test(gs) && /\.v101-bidslot \{[^}]*height: 36px/.test(css), 'v10.1 상단 배너 — 고정 높이 슬롯');
+  /* (f) 라운드 사건 배너 — v11.4: 지도 위 슬롯(입찰 / 세계 정세+다음 계약 / 정세 기류), HUD 아래는 유지비 경고 1줄 */
+  ok(/v101-bidslot/.test(gs) && /openBid \? \(/.test(gs) && /onClick=\{\(\) => setSheet\('bid'\)\}/.test(gs), 'v10.1 입찰 배너 — 입찰 열림 시 클릭 → 입찰 창');
+  ok(/v101-bid is-event/.test(gs) && /setSheet\('event'\)/.test(gs) && /<RichText text=\{event\.detail\}/.test(gs), 'v10.1 세계 정세 배너 — 1줄 요약 → 상세');
+  ok(/v101-bid is-warn/.test(gs) && /\{up\.any && \(/.test(gs) && /v114-status-slot/.test(gs), 'v11.4 유지비 부족 경고 — HUD 아래 1줄 슬롯');
+  ok(!/v101-bid-idle/.test(gs) && /\.v114-status-slot \{/.test(css) && /\.v114-round-slot \{/.test(css), 'v11.4 배너 슬롯 — 빈 박스 없이 접힘');
   ok(/sheet === 'event' && event/.test(gs), 'v10.1 세계 정세 — 상세 팝업');
   ok(!/v51-event v10-event/.test(gs), 'v10.1 지도 상단 — 중복 이벤트 칩 제거');
 
@@ -5014,18 +5013,13 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(!!hint && /만 더 모으면 Lv\.\d 발전/.test(hint.text), 'v11.0 수 읽기 — 1줄 문구(부족 자원·목표 레벨)', hint?.text);
 }
 
-/* (k) 막판 브리핑 — R9~10에만 1줄 */
+/* (k) 막판 브리핑 배너 — v11.4: 완전 제거(순위·별·공개상은 지도 카드와 하단 버튼이 보여 준다) */
 {
-  const g = base(11018);
-  const me = playerOf(g, 'me');
-  g.round = 8;
-  ok(endgameBrief(g, me) === null, 'v11.0 막판 — R8까지는 표시하지 않는다');
-  g.round = 9;
-  const b = endgameBrief(g, me);
-  ok(!!b && /1위/.test(b.text), 'v11.0 막판 — 1위와의 별 격차 1줄', b?.text);
-  ok(!!b && /별 차|선두/.test(b.text), 'v11.0 막판 — 격차 또는 선두 표시');
-  g.round = 10;
-  ok(endgameBrief(g, me) !== null, 'v11.0 막판 — R10에도 표시');
+  const gsK = readFileSync('src/components/GameScreen.tsx', 'utf8');
+  const cssK = readFileSync('src/index.css', 'utf8');
+  ok(!/endgameBrief/.test(gsK) && !/v11-endgame/.test(gsK), 'v11.4 막판 브리핑 — 화면 배너·함수 호출 제거');
+  ok(!/\.v11-endgame\b/.test(cssK), 'v11.4 막판 브리핑 — CSS 제거');
+  ok(!existsSync(new URL('../src/lib/endgame.ts', import.meta.url)), 'v11.4 막판 브리핑 — lib/endgame.ts 삭제');
 }
 
 /* (l) 결정적 순간 — 실제 기록만, 2~3줄 */
@@ -5074,7 +5068,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/bld-branch/.test(map) && /'경제' : '외교'/.test(map), 'v11.1 지도 — 💰 경제·⭐ 외교 배지 유지');
 
   const gs = readFileSync('src/components/GameScreen.tsx', 'utf8');
-  ok(/endgameBrief\(game, me\)/.test(gs) && /v11-endgame/.test(gs), 'v11.0 화면 — 막판 브리핑 1줄');
+  ok(!/endgameBrief\(game, me\)/.test(gs) && !/v11-endgame/.test(gs), 'v11.4 화면 — 막판 브리핑 배너 없음(지도 카드·하단 버튼으로 충분)');
   ok(/intentHint\(game, me\)/.test(gs) && /v11-intent/.test(gs), 'v11.0 화면 — AI 수 읽기 힌트 1줄');
   ok(/shown === 0 \? 200 : 400/.test(gs), 'v11.0 입찰 — 0.4초 간격 순차 공개');
   ok(/is-lead is-winner/.test(gs), 'v11.0 입찰 — 수주 행 강조');
@@ -5089,7 +5083,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/decisiveMoments\(game, rows\)/.test(res) && /결정적 순간/.test(res), 'v11.0 결과 — 결정적 순간 타임라인');
 
   const css = readFileSync('src/index.css', 'utf8');
-  for (const sel of ['.route-standing', '.route-standing-glow', '.territory-hatch', '.mnode.is-team .mn-card', '.trade-arrive', '.mn-allyspec', '.v11-endgame', '.v11-intent', '.v101-bid.is-open.is-poor', '.decisive .dc-row']) {
+  for (const sel of ['.route-standing', '.route-standing-glow', '.territory-hatch', '.mnode.is-team .mn-card', '.trade-arrive', '.mn-allyspec', '.v11-intent', '.v101-bid.is-open.is-poor', '.decisive .dc-row']) {
     ok(css.includes(sel), `v11.1 CSS — ${sel}`);
   }
   // v11.1 — 성능: SVG 선·배·배신선 필터/무한 대시, 덱 무한 box-shadow 제거
@@ -5108,7 +5102,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(country('SA').abilityDetail.includes('풍부한 에너지 생산으로'), 'v11.0 문구 — 사우디 능력 설명');
   ok(country('BR').abilityDetail.includes('세계 교역의 중심이 됩니다'), 'v11.0 문구 — 브라질 능력 설명');
   const home = readFileSync('src/components/Home.tsx', 'utf8');
-  ok(/v11\.3 ·/.test(home), 'v11.3 홈 — 버전 표기');
+  ok(/v11\.4 ·/.test(home), 'v11.4 홈 — 버전 표기');
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -5266,15 +5260,12 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/const poor = stock < c\.minBid/.test(sheets) && /bidButtonLabel\(myTurn, qty, poor, c\.minBid\)/.test(sheets), 'v11.1 입찰 시트 — 자원 부족 시 버튼 비활성');
 }
 
-/* (g) 하단 띠 우선순위 · 막판 브리핑 지도 바깥 */
+/* (g) 하단 띠 우선순위 · 막판 브리핑(배너) 제거 */
 {
   const gs = readFileSync('src/components/GameScreen.tsx', 'utf8');
   ok(/!earlyAdvice && !earlyIntent/.test(gs), 'v11.1 하단 띠 — 참모·수 읽기 힌트가 있으면 TIP 숨김');
-  const stageIdx = gs.indexOf('v51-stage v10-stage');
-  const endIdx = gs.indexOf('v11-endgame');
-  const mapIdx = gs.indexOf('v51-map-wrap');
   const endCount = gs.split('v11-endgame').length - 1;
-  ok(stageIdx >= 0 && endIdx > stageIdx && endIdx < mapIdx && endCount === 1, 'v11.1 막판 브리핑 — 지도 바깥(지도 위 띠)에 한 번만 배치');
+  ok(endCount === 0 && !/endgameBrief/.test(gs), 'v11.4 막판 브리핑 — 지도 위 띠에서도 제거(배너 없음)');
 }
 
 /* (h) v11.1 최종 — 1안(카드 안 동맹국 미니 국기) · 부제 통일(동맹·배신·차례 글자 제거) · 배신 아이콘 칩 */
@@ -6146,15 +6137,28 @@ const v113quiet = <T,>(fn: () => T): T => {
   ok(/\.hint-line\.deal-short \{/.test(v113css) && /\.v113-note-slot \{/.test(v113css), 'v11.3 CSS — 자원 부족 안내·통합 알림 슬롯');
 }
 
-/* (d) 다음 특별 계약(R3·R6·R9) 사전 예고 — 비입찰 라운드, 세계 정세·유지비와 한 줄 공존 */
+/* (d) v11.4 배너 위치 재배치 — 자원 HUD 아래 '내 상태·경고'(유지비 1줄) · 지도 바로 위 '라운드 사건' */
 {
-  const screenOf113 = (g: GameState) =>
+  const screenOf = (g: GameState) =>
     v113quiet(() =>
       renderToStaticMarkup(createElement(GameScreen, { game: g, setGame: () => {}, onExit: () => {}, muted: true, onToggleMute: () => {} })),
     );
-  const slotOf = (html: string) => (html.match(/<div class="v101-bidslot[^"]*">[\s\S]*?(?=<div class="v51-stage)/) ?? [''])[0];
-  const makeR = (round: number, opts: { event?: string | null; res?: Partial<Record<ResourceKey, number>> } = {}) => {
-    const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 11350 });
+  const zeroFlow = () => ({
+    trades: 0,
+    upkeepFails: 0,
+    betrayals: 0,
+    spec: {
+      money: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      food: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      energy: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+      tech: { dev: 0, trade: 0, aid: 0, alliance: 0 },
+    },
+  });
+  const makeR = (
+    round: number,
+    opts: { event?: string | null; res?: Partial<Record<ResourceKey, number>>; trades?: number; mutate?: (g: GameState) => void } = {},
+  ) => {
+    const g = createGame({ myCountry: 'KR', aiCountries: ['DE', 'CN', 'BR'], seed: 11400 });
     g.phase = 'play';
     g.round = round;
     g.event = opts.event ? EVENT_POOL.find((e) => e.id === opts.event)! : null;
@@ -6162,91 +6166,128 @@ const v113quiet = <T,>(fn: () => T): T => {
     g.contract = contractForRound(g.seed, nb);
     if (round >= 10) g.contract.resolved = true;
     const me = playerOf(g, g.myId);
-    me.res = { money: 5, food: 5, energy: 3, tech: 3, ...(opts.res ?? {}) };
+    me.res = { money: 8, food: 8, energy: 5, tech: 5, ...(opts.res ?? {}) };
+    g.flow = zeroFlow();
+    g.flowBase = zeroFlow();
+    if (opts.trades !== undefined) g.flow.trades = opts.trades;
+    opts.mutate?.(g);
     return { g, c: g.contract };
   };
-  // R1 — 비입찰·정세 없음 → 다음 계약 R3 사전 예고가 메인 배너
+  const statusOf = (html: string) => (html.match(/<div class="v114-status-slot[^"]*">[\s\S]*?(?=<div class="v51-stage)/) ?? [''])[0];
+  const roundOf = (html: string) => (html.match(/<div class="v101-bidslot v114-round-slot[^"]*">[\s\S]*?(?=<div class="worldmap-stage)/) ?? [''])[0];
+
+  // R1 — 라운드 사건·경고 모두 없음: 두 슬롯 모두 렌더하지 않고 빈 박스도 없다
   {
-    const { g, c } = makeR(1);
-    const html = screenOf113(g);
-    const slot = slotOf(html);
-    ok(/v101-bid is-next/.test(slot) && /다음 계약 R3/.test(slot), 'v11.3 R1 — 다음 계약 R3 사전 예고 메인 배너');
-    ok(new RegExp(`data-icon="${c.resource}"`).test(slot) && new RegExp(` ${c.minBid}\\+`).test(slot) && /vni-star/.test(slot) && /⭐|\+3/.test(slot), 'v11.3 R1 — 필요 자원 아이콘·최소 수량 표시', slot.slice(0, 400));
-    ok(/준비 ›/.test(slot) && new RegExp(`다음 특별 계약 R3`).test(slot), 'v11.3 R1 — 눌러서 계약 상세·준비(준비 ›)');
-    ok(!/v113-nextchip/.test(slot) && !/is-split/.test(slot), 'v11.3 R1 — 정세·유지비 없으면 분할 아님');
+    const { g } = makeR(1, { trades: 30 });
+    const html = screenOf(g);
+    ok(!/v114-status-slot/.test(html) && !/v114-round-slot/.test(html) && !/v101-bid-idle/.test(html), 'v11.4 R1 — 유지비 충분·사건 없음: 상태 슬롯·라운드 사건 없음(빈 박스 0)');
+    ok(!/v11-endgame/.test(html) && !/endgameBrief/.test(html), 'v11.4 — 막판 브리핑 배너 렌더 없음');
   }
-  // R2 — 세계 정세 + 다음 계약 R3 칩 한 줄 공존(분할)
+  // R1 — 유지비 부족이면 HUD 아래 경고 1줄만(지도 위는 여전히 비움)
+  {
+    const { g } = makeR(1, { res: { money: 0, food: 0, energy: 0, tech: 0 } });
+    const html = screenOf(g);
+    const st = statusOf(html);
+    ok(/v114-status-slot/.test(st) && /v101-bid is-warn/.test(st) && /⚠️ 유지비/.test(st) && /이번 라운드 정산 시 ⭐−1/.test(st), 'v11.4 R1 유지비 부족 — 자원 HUD 아래 경고 1줄', st.slice(0, 300));
+    ok(!/v114-round-slot/.test(html), 'v11.4 R1 유지비 부족 — 지도 위 라운드 사건은 여전히 비움');
+    const resIdx = html.indexOf('bd-res v10-res');
+    const stIdx = html.indexOf('v114-status-slot');
+    const stageIdx = html.indexOf('v51-stage v10-stage');
+    ok(resIdx > -1 && stIdx > resIdx && stIdx < stageIdx, 'v11.4 — 내 상태·경고 슬롯은 자원 HUD 바로 아래·스테이지 앞');
+  }
+  // R2 — 세계 정세(윗줄 풀 문장) + 다음 계약 R3(아랫줄 풀 문장) 2줄 · 축약 칩 없음
   {
     const { g, c } = makeR(2, { event: 'boom' });
-    const html = screenOf113(g);
-    const slot = slotOf(html);
-    ok(/v101-bidslot is-split/.test(slot), 'v11.3 R2 — 상단 슬롯 분할(세계 정세 + 다음 계약)');
-    ok(/v101-bid is-event/.test(slot) && /세계 호황/.test(slot), 'v11.3 R2 — 세계 정세 배너 유지');
-    ok(/v113-nextchip/.test(slot) && /<span class="vnc-r">R3<\/span>/.test(slot) && new RegExp(`data-icon="${c.resource}"`).test(slot) && new RegExp(`<b>${c.minBid}\\+</b>`).test(slot), 'v11.3 R2 — 다음 계약 컴팩트 칩(R3·자원 아이콘·최소 수량)', slot.slice(-400));
-    ok(/다음 특별 계약 R3/.test(slot) && /계약 상세·준비 보기/.test(slot), 'v11.3 R2 — 칩을 누르면 계약 상세·준비 확인');
-    ok((slot.match(/v113-nextchip/g) ?? []).length === 1 && (slot.match(/v101-bid is-event/g) ?? []).length === 1, 'v11.3 R2 — 배너·칩 각 1개(겹침 없음)');
+    const html = screenOf(g);
+    const rd = roundOf(html);
+    ok(/v101-bidslot v114-round-slot is-stack/.test(rd), 'v11.4 R2 — 라운드 사건 2줄 스택(is-stack)');
+    ok(/v101-bid is-event is-good/.test(rd) && /세계 호황/.test(rd) && /무역 성사 시 양국/.test(rd), 'v11.4 R2 — 윗줄: 세계 정세 제목·설명 온전히', rd.slice(0, 300));
+    ok(/v101-bid is-next/.test(rd) && /다음 계약 R3/.test(rd) && new RegExp(c.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(rd) && new RegExp(`>${RESOURCE_LABEL[c.resource].name}</span> ${c.minBid}\\+`).test(rd) && /준비 ›/.test(rd), 'v11.4 R2 — 아랫줄: 다음 계약 R3 · 계약명 · 자원 최소 수량 풀 문장', rd.slice(-400));
+    ok(!/v113-nextchip/.test(html) && !/v11-endgame/.test(html) && !/v114-status-slot/.test(html), 'v11.4 R2 — 축약 칩·막판 배너 없음 · 유지비 충분하면 상태 슬롯 없음');
+    const stageIdx = html.indexOf('v51-stage v10-stage');
+    const rdIdx = html.indexOf('v114-round-slot');
+    const mapIdx = html.indexOf('class="worldmap-stage"');
+    ok(stageIdx > -1 && rdIdx > stageIdx && rdIdx < mapIdx, 'v11.4 R2 — 라운드 사건은 지도 프레임 바로 위(바깥), 지도 안 오버레이 아님');
   }
-  // R4 — 세계 정세 없음 → 다음 계약 R6 메인 배너
+  // R2 — 유지비 부족이 함께 있어도 두 슬롯이 각자 제자리(아래:HUD 경고 / 위:지도 위 사건 2줄)
   {
-    const { g, c } = makeR(4);
-    const slot = slotOf(screenOf113(g));
-    ok(/v101-bid is-next/.test(slot) && /다음 계약 R6/.test(slot) && new RegExp(`<b>${c.minBid}\\+</b>|<span class="vni-name">`).test(slot), 'v11.3 R4 — 다음 계약 R6 사전 예고');
-    ok(/vni-name/.test(slot) && /식량|에너지|기술|자금/.test(slot), 'v11.3 R4 — 필요 자원 이름 표시');
+    const { g } = makeR(2, { event: 'boom', res: { money: 0, food: 0, energy: 0, tech: 0 } });
+    const html = screenOf(g);
+    ok(/v114-status-slot/.test(html) && /v101-bid is-warn/.test(statusOf(html)), 'v11.4 R2 유지비 부족 — HUD 아래 경고 유지');
+    ok(/v114-round-slot is-stack/.test(roundOf(html).slice(0, 80)) && /is-next/.test(roundOf(html)), 'v11.4 R2 유지비 부족 — 지도 위 세계 정세 + 다음 계약 2줄 그대로');
   }
-  // R5 — 세계 정세 + 다음 계약 R6 칩
-  {
-    const { g } = makeR(5, { event: 'oil-shock' });
-    const slot = slotOf(screenOf113(g));
-    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-event/.test(slot) && /v113-nextchip/.test(slot) && /R6/.test(slot), 'v11.3 R5 — 세계 정세 + 다음 계약 R6 칩 공존');
-  }
-  // R7 — 정세 없음·유지비 부족 → 경고 배너 + 다음 계약 R9 칩(분할) + 4종 부족 ⭐−2
-  {
-    const { g } = makeR(7, { res: { money: 0, food: 0, energy: 0, tech: 0 } });
-    const slot = slotOf(screenOf113(g));
-    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-warn/.test(slot) && /v113-nextchip/.test(slot) && /R9/.test(slot), 'v11.3 R7 유지비 부족 — 경고 배너 + 다음 계약 칩 공존');
-    ok(/이번 라운드 정산 시 ⭐−2|⭐−2/.test(slot) && !/⭐−1/.test(slot), 'v11.3 R7 유지비 부족 — 4종 부족이면 ⭐−2 표기', slot.slice(0, 300));
-  }
-  // R7 — 정세 없음 → 다음 계약 R9 메인 배너
-  {
-    const { g } = makeR(7);
-    const slot = slotOf(screenOf113(g));
-    ok(/v101-bid is-next/.test(slot) && /다음 계약 R9/.test(slot), 'v11.3 R7 — 다음 계약 R9 사전 예고');
-  }
-  // R8 — 세계 정세 + 다음 계약 R9 칩
-  {
-    const { g } = makeR(8, { event: 'harvest' });
-    const slot = slotOf(screenOf113(g));
-    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-event/.test(slot) && /v113-nextchip/.test(slot) && /R9/.test(slot), 'v11.3 R8 — 세계 정세 + 다음 계약 R9 칩 공존');
-  }
-  // R4 — 유지비 부족이면 경고 배너 + 다음 계약 R6 칩(분할) + 2종 부족 ⭐−1
-  {
-    const { g } = makeR(4, { res: { money: 0, food: 0, energy: 0, tech: 0 } });
-    const slot = slotOf(screenOf113(g));
-    ok(/v101-bidslot is-split/.test(slot) && /v101-bid is-warn/.test(slot) && /v113-nextchip/.test(slot), 'v11.3 R4 유지비 부족 — 경고 배너 + 다음 계약 칩 공존');
-    ok(/⭐−1/.test(slot) && !/⭐−2/.test(slot), 'v11.3 R4 유지비 부족 — R4는 2종 부족이므로 ⭐−1 표기', slot.slice(0, 300));
-  }
-  // R3 — 입찰 라운드는 입찰 배너가 우선(다음 계약 예고 없음)
+  // R3 — 입찰 중 1줄만(유지비 충분)
   {
     const { g } = makeR(3);
-    const slot = slotOf(screenOf113(g));
-    ok(/v101-bid is-open/.test(slot) && !/v101-bid is-next/.test(slot) && !/v113-nextchip/.test(slot), 'v11.3 R3 — 입찰 중에는 입찰 배너만');
+    const html = screenOf(g);
+    const rd = roundOf(html);
+    ok(/v101-bid is-open/.test(rd) && /입찰 중/.test(rd) && !/is-next/.test(rd) && !/is-stack/.test(rd), 'v11.4 R3 — 지도 위 특별 계약 입찰 1줄만');
+    ok(!/v114-status-slot/.test(html), 'v11.4 R3 — 유지비 충분하면 HUD 아래 비움');
   }
-  // R10 — 다음 계약 없음
+  // R4 — 유지비 부족 경고(HUD 아래) + 정세 기류 예고(지도 위) · 다음 계약 줄 없음
   {
-    const { g } = makeR(10, { res: { money: 10, food: 10, energy: 10, tech: 10 } });
-    const slot = slotOf(screenOf113(g));
-    ok(!/v101-bid is-next/.test(slot) && !/v113-nextchip/.test(slot) && /v101-bid-idle/.test(slot), 'v11.3 R10 — 마지막 라운드는 다음 계약 예고 없음');
+    const { g } = makeR(4, { res: { money: 0, food: 0, energy: 0, tech: 0 }, trades: 9 });
+    const html = screenOf(g);
+    const st = statusOf(html);
+    const rd = roundOf(html);
+    ok(/v101-bid is-warn/.test(st) && /이번 라운드 정산 시 ⭐−1/.test(st) && /확인 ›/.test(st), 'v11.4 R4 — HUD 아래 유지비 부족 경고(2종 → ⭐−1)');
+    ok(/v101-bid is-trend is-good/.test(rd) && /📡/.test(rd) && /세계 호황/.test(rd) && /<b>📡[^<]*기류<\/b>/.test(rd) && !/<b>[^<]*강해졌습니다/.test(rd) && /정세 ›/.test(rd) && !/is-next/.test(rd) && !/is-stack/.test(rd), 'v11.4 R4 — 지도 위 정세 기류 예고 1줄(📡·호황·정세 ›), 다음 계약 줄 없음', rd.slice(0, 300));
+    ok(/aria-label="세계 정세 기류 예고 — 교역이 활발해져 &#x27;세계 호황&#x27; 기류가 강해졌습니다\./.test(rd), 'v11.4 R4 — 기류 예고 aria에는 flowTrend 전문', rd.slice(0, 240));
   }
+  // R4 — 기류가 없으면(trades 없음) 지도 위를 비운다
+  {
+    const { g } = makeR(4);
+    ok(!/v114-round-slot/.test(screenOf(g)), 'v11.4 R4 — 기류가 없으면 지도 위 라운드 사건 비움');
+  }
+  // R4 — 나쁜 기류(불황) 톤
+  {
+    const { g } = makeR(4, { mutate: (gg) => { gg.flow.spec.tech.dev = 1; } });
+    const rd = roundOf(screenOf(g));
+    ok(/v101-bid is-trend is-bad/.test(rd) && /세계 불황/.test(rd), 'v11.4 R4 — 나쁜 기류는 is-bad(세계 불황)', rd.slice(0, 240));
+  }
+  // R5 — 세계 정세 + 다음 계약 R6 2줄
+  {
+    const { c } = makeR(5, { event: 'oil-shock' });
+    const rd = roundOf(screenOf(makeR(5, { event: 'oil-shock' }).g));
+    ok(/is-event is-bad/.test(rd) && /유가 충격/.test(rd) && /is-next/.test(rd) && /다음 계약 R6/.test(rd) && new RegExp(`>${RESOURCE_LABEL[c.resource].name}</span> ${c.minBid}\\+`).test(rd), 'v11.4 R5 — 세계 정세(유가 충격) + 다음 계약 R6 2줄');
+  }
+  // R7 — 정세 기류 예고만(다음 계약 예고 없음 — 직전 라운드 R8·R5에만)
+  {
+    const { g } = makeR(7, { mutate: (gg) => { gg.flow.spec.tech.dev = 1; } });
+    const rd = roundOf(screenOf(g));
+    ok(/v101-bid is-trend is-bad/.test(rd) && !/is-next/.test(rd) && !/is-stack/.test(rd), 'v11.4 R7 — 정세 기류 예고 1줄만(다음 계약 줄 없음)');
+  }
+  // R8 — 세계 정세(대풍년) + 다음 계약 R9 2줄
+  {
+    const { c } = makeR(8, { event: 'harvest' });
+    const rd = roundOf(screenOf(makeR(8, { event: 'harvest' }).g));
+    ok(/is-event is-good/.test(rd) && /대풍년/.test(rd) && /is-next/.test(rd) && /다음 계약 R9/.test(rd) && new RegExp(`>${RESOURCE_LABEL[c.resource].name}</span> ${c.minBid}\\+`).test(rd), 'v11.4 R8 — 세계 정세(대풍년) + 다음 계약 R9 2줄');
+  }
+  // R10 — 라운드 사건 비움
+  {
+    const html = screenOf(makeR(10).g);
+    ok(!/v114-round-slot/.test(html) && !/v114-status-slot/.test(html) && !/v101-bid-idle/.test(html), 'v11.4 R10 — 마지막 라운드 라운드 사건 비움(빈 박스 없음)');
+  }
+
+  // 소스·CSS 배선
   const gsSrcD = v113src('../src/components/GameScreen.tsx');
-  const asSrcD = v113src('../src/components/ActionSheets.tsx');
-  ok(/const nextBid = upcomingBidRound\(game\)/.test(gsSrcD) && /const nextContract = !openBid && nextBid !== null && nextBid > game\.round && c\.round === nextBid \? c : null/.test(gsSrcD), 'v11.3 소스 — upcomingBidRound·비입찰 라운드 다음 계약');
-  ok(/className="v101-bid is-next"/.test(gsSrcD) && /className="v113-nextchip"/.test(gsSrcD), 'v11.3 소스 — 다음 계약 메인 배너·컴팩트 칩');
-  ok(/onClick=\{\(\) => setSheet\('bid'\)\}/.test(gsSrcD.slice(gsSrcD.indexOf('v101-bid is-next'), gsSrcD.indexOf('v101-bid is-next') + 1200)), 'v11.3 소스 — 다음 계약 배너 → 입찰 시트(계약 상세·준비)');
-  ok(/bid-prep/.test(asSrcD) && /입찰 준비/.test(asSrcD) && /최소 수량 충족/.test(asSrcD), 'v11.3 입찰 시트 — 다음 계약 입찰 준비 현황');
-  ok(/\.v101-bid\.is-next \{/.test(v113css) && /\.v113-nextchip \{/.test(v113css) && /\.v101-bidslot\.is-split \.v101-bid \{/.test(v113css), 'v11.3 CSS — 다음 계약 배너·칩·분할');
-  ok(/\.bid-prep \{/.test(v113css), 'v11.3 CSS — 입찰 준비 박스');
-  // 한 줄 높이 유지(2줄 없음) — 슬롯 높이는 36/40px 그대로, 분할도 같은 높이 안
-  ok(/\.v101-bidslot \{[^}]*height: 36px/.test(v113css) && /\.v101-bid \{[\s\S]{0,200}height: 100%/.test(v113css), 'v11.3 CSS — 상단 슬롯 높이 고정 유지');
+  const mapSrcD = v113src('../src/components/WorldMap.tsx');
+  ok(/const trend = game\.phase === 'play' && \(game\.round === 4 \|\| game\.round === 7\) \? flowTrend\(game\) : null/.test(gsSrcD), 'v11.4 소스 — 정세 기류 예고는 R4·R7에만 flowTrend');
+  ok(/const nextContract = !openBid && nextBid !== null && nextBid === game\.round \+ 1 && c\.round === nextBid \? c : null/.test(gsSrcD), 'v11.4 소스 — 다음 계약 예고는 직전 라운드(R2·5·8)에만');
+  ok(/v101-bidslot v114-round-slot \$\{roundStack \? 'is-stack' : ''\}/.test(gsSrcD) && /topBanner=\{roundSlot\}/.test(gsSrcD) && /topInset=\{roundSlot \? \(roundStack \? 80 : 40\) : 0\}/.test(gsSrcD), 'v11.4 소스 — 라운드 사건을 WorldMap topBanner(지도 바로 위)로');
+  ok(/className="v101-bid is-next"/.test(gsSrcD) && /다음 계약 R\{nextContract\.round\}/.test(gsSrcD) && /className=\{`v101-bid is-trend is-\$\{trend\.tone\}`\}/.test(gsSrcD) && !/v113-nextchip/.test(gsSrcD), 'v11.4 소스 — 다음 계약 풀 문장 줄·기류 예고 줄 · 축약 칩 제거');
+  ok(/className="v114-status-slot"/.test(gsSrcD) && /\{up\.any && \(/.test(gsSrcD) && /className="v101-bid is-warn"/.test(gsSrcD), 'v11.4 소스 — HUD 아래 유지비 부족 경고 1줄 전용 슬롯');
+  ok(!/v101-bid-idle/.test(gsSrcD) && !/endgameBrief/.test(gsSrcD) && !/v11-endgame/.test(gsSrcD), 'v11.4 소스 — 빈 박스·막판 브리핑 배너 제거');
+  ok(/sheet === 'event' && !event && trend/.test(gsSrcD) && /정세 기류 예고 · R\{game\.round\}/.test(gsSrcD), 'v11.4 소스 — 기류 예고 클릭 → 정세 시트(전문·다음 정세 안내)');
+  ok(/topBanner\?: ReactNode/.test(mapSrcD) && /topInset\?: number/.test(mapSrcD) && /size\.h - topInset/.test(mapSrcD) && /has-top-banner/.test(mapSrcD), 'v11.4 지도 — 라운드 사건 배너 높이만큼 빼고 지도 프레임 바로 위에 붙임');
+  ok(/const PAD = \{ x: 72, top: 100, bottom: 120 \}/.test(mapSrcD) && /const needL = bb\.minX - padLeft \/ s/.test(mapSrcD) && /const needR = bb\.maxX \+ padRight \/ s/.test(mapSrcD) && /clamped <= needL \+ 0\.01 && clamped \+ vw >= needR - 0\.01/.test(mapSrcD), 'v11.4 지도 — 카드 좌우 클램핑 보정(오른쪽 끝 한국 카드 잘림 수정·좌우 여백 72)');
+
+  ok(/\.v114-status-slot \{/.test(v113css) && /\.v114-status-slot > \.v101-bid \{[^}]*height: 34px/.test(v113css), 'v11.4 CSS — 내 상태·경고 슬롯(경고 1줄)');
+  ok(/\.v114-round-slot \{[^}]*flex-direction: column/.test(v113css) && /\.v114-round-slot \{[\s\S]{0,120}gap: 4px/.test(v113css) && /\.v114-round-slot > \.v101-bid \{[^}]*height: 36px/.test(v113css), 'v11.4 CSS — 라운드 사건 슬롯(1줄 36px·2줄 간격 4px)');
+  ok(/\.v101-bid\.is-trend \{/.test(v113css) && /\.v101-bid\.is-trend\.is-good \{/.test(v113css) && /\.v101-bid\.is-trend\.is-bad \{/.test(v113css), 'v11.4 CSS — 정세 기류 예고 톤(기본·좋음·나쁨)');
+  ok(/\.v101-bid\.is-next \{/.test(v113css) && /\.v101-bid\.is-next \.v101-bid-tag \{/.test(v113css), 'v11.4 CSS — 다음 계약 예고 줄(골드 톤)');
+  ok(/\.bd\.v51 \.v10-map \.worldmap\.has-top-banner \{[^}]*flex-direction: column[^}]*gap: 4px/.test(v113css), 'v11.4 CSS — 지도 위 라운드 사건 배너를 세로로 지도 프레임 위에 붙임');
+  ok(!/\.v101-bid-idle/.test(v113css) && !/\.v113-nextchip/.test(v113css) && !/\.v11-endgame\b/.test(v113css), 'v11.4 CSS — 빈 박스·축약 칩·막판 브리핑 스타일 제거');
 }
 
 /* (e) 메시지 배너 정리 — 4종 제거 + 통합 결과 알림 1종(지도 바깥 1줄) */

@@ -12096,14 +12096,11 @@ button {
    v10.1 — 6버튼 2줄 도크 · 특별 계약 배너 · 1종 시장 UI
    ═══════════════════════════════════════════════════════════ */
 
-/* ── 특별 계약(입찰)·세계 정세 이벤트 배너 — 자원바 아래 고정 높이 슬롯 ── */
+/* ── 특별 계약(입찰)·세계 정세 이벤트 배너 — 고정 높이 슬롯(v11.4: 지도 바로 위) ── */
 .v101-bidslot {
   flex: 0 0 auto;
   height: 36px;
   min-width: 0;
-}
-.v101-bid-idle {
-  height: 100%;
 }
 .v101-bid {
   flex: 0 0 auto;
@@ -12163,6 +12160,33 @@ button {
   background: linear-gradient(180deg, rgba(226, 104, 74, 0.32), rgba(226, 104, 74, 0.08));
   border-color: rgba(226, 104, 74, 0.6);
   color: #ffe6e0;
+}
+/* v11.4 — 정세 기류 예고(R4·R7) — 실제 정세 배너와 구분되는 보랏빛 예고 톤(좋음·나쁨은 색으로) */
+.v101-bid.is-trend {
+  gap: 5px;
+  background: linear-gradient(180deg, rgba(146, 156, 255, 0.26), rgba(146, 156, 255, 0.07));
+  border-color: rgba(168, 176, 255, 0.55);
+  color: #eef0ff;
+}
+.v101-bid.is-trend.is-good {
+  background: linear-gradient(180deg, rgba(70, 201, 139, 0.28), rgba(70, 201, 139, 0.07));
+  border-color: rgba(70, 201, 139, 0.55);
+  color: #e6fff2;
+}
+.v101-bid.is-trend.is-bad {
+  background: linear-gradient(180deg, rgba(226, 104, 74, 0.32), rgba(226, 104, 74, 0.08));
+  border-color: rgba(226, 104, 74, 0.6);
+  color: #ffe6e0;
+}
+.v101-bid.is-trend b {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 800;
+}
+.v101-bid.is-trend .v101-bid-go {
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
 }
 .v101-bid.is-warn {
   background: linear-gradient(180deg, rgba(226, 104, 74, 0.32), rgba(226, 104, 74, 0.08));
@@ -12783,33 +12807,9 @@ button {
   line-height: 1;
 }
 
-/* ── R9~10 막판 브리핑 — 지도 바깥, 지도 위 띠(건물을 가리지 않는다) ── */
+/* ── 지도 위 좌상단 차례 칩 띠 ── */
 .v10-map-top {
   flex-wrap: wrap;
-}
-.v11-endgame {
-  flex: 0 0 auto;
-  align-self: center;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 3px 11px;
-  border-radius: 999px;
-  background: rgba(16, 26, 40, 0.78);
-  border: 1px solid rgba(255, 210, 110, 0.55);
-  color: #ffe6a8;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-}
-.v11-endgame.is-lead {
-  border-color: rgba(120, 240, 180, 0.6);
-  color: #c9ffe4;
 }
 
 /* ── AI 수 읽기 힌트 (참모 줄 아래 1줄) ── */
@@ -13004,105 +13004,11 @@ button {
    v11.3 — 다음 계약 사전 예고 · 통합 결과 알림 1줄 · 협상 자원 부족 · 입찰 준비
    ═══════════════════════════════════════════════════════════ */
 
-/* ── 상단 슬롯(v101-bidslot): 한 줄에 메인 배너 + 다음 계약 칩 공존 ── */
+/* ── 라운드 사건 슬롯(v101-bidslot) — v11.4: 지도 바로 위, R2·5·8은 세계 정세 + 다음 계약 2줄 ── */
 .v101-bidslot {
   display: flex;
   align-items: center;
   gap: 5px;
-}
-.v101-bidslot > .v101-bid-idle {
-  flex: 1 1 auto;
-}
-.v101-bidslot.is-split .v101-bid {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-}
-/* 분할일 때 세계 정세 요약은 한 줄 줄임표 — 전체 내용은 배너를 눌러 상세 팝업에서 */
-.v101-bidslot.is-split .v101-bid.is-event .v101-bid-info {
-  flex: 1 1 auto;
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.v101-bidslot.is-split .v101-bid.is-warn .v101-bid-info {
-  flex: 0 0 auto;
-}
-/* 다음 특별 계약 사전 예고 — 입찰 전 라운드(R1·2·4·5·7·8)의 메인 배너 */
-.v101-bid.is-next {
-  gap: 3px;
-  padding: 0 7px;
-  background: linear-gradient(180deg, rgba(255, 224, 140, 0.22), rgba(255, 224, 140, 0.07));
-  border-color: rgba(255, 215, 122, 0.55);
-  color: #ffeec2;
-}
-.v101-bid.is-next .v101-bid-tag {
-  padding: 2px 5px;
-  background: rgba(255, 215, 122, 0.2);
-  color: #ffe08a;
-}
-.v101-bid.is-next .v101-bid-go {
-  background: rgba(255, 215, 122, 0.2);
-  color: #ffe6a8;
-}
-/* 좌험한 모바일(<420px): 보상 별을 접어 제목·자원·최소 수량을 온전히 보여 준다 */
-@media (max-width: 419px) {
-  .v101-bid.is-next .vni-star {
-    display: none;
-  }
-}
-@media (min-width: 900px) {
-  .v101-bid.is-next {
-    gap: 8px;
-  }
-}
-/* 분할일 때도 세계 정세 제목은 줄이지 않는다 — 줄임표는 상세 요약에만 */
-.v101-bidslot.is-split .v101-bid.is-event b {
-  flex: 0 0 auto;
-}
-/* 컴팩트 다음 계약 칩 — 세계 정세·유지비 배너 우측에 나란히(2줄 없이 한 줄) */
-.v113-nextchip {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 100%;
-  padding: 0 8px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, rgba(255, 224, 140, 0.24), rgba(255, 224, 140, 0.08));
-  border: 1px solid rgba(255, 215, 122, 0.6);
-  color: #ffeec2;
-  font-size: 11.5px;
-  font-weight: 900;
-  white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 0 rgba(0, 0, 0, 0.25);
-  -webkit-tap-highlight-color: transparent;
-}
-.v113-nextchip .vnc-r {
-  color: #ffe08a;
-}
-.v113-nextchip b {
-  font-variant-numeric: tabular-nums;
-}
-.v113-nextchip .vnc-name {
-  display: none;
-  font-weight: 800;
-}
-.v113-nextchip:active {
-  transform: scale(0.98);
-}
-@media (min-width: 420px) {
-  .v113-nextchip .vnc-name {
-    display: inline;
-  }
-}
-@media (min-width: 900px) {
-  .v113-nextchip {
-    gap: 5px;
-    padding: 0 11px;
-    font-size: 12.5px;
-  }
 }
 
 /* ── 통합 결과 알림 1줄 — 지도 바깥(지도와 범례 사이) 1줄 슬롯, 지도·카드·건물 비가림.
@@ -13260,3 +13166,80 @@ button {
 .bid-prep.is-short em {
   color: #b3261e;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v11.4 — 배너 위치 재배치: 자원 HUD 아래 '내 상태·경고' · 지도 바로 위 '라운드 사건'
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── ① 자원 HUD 바로 아래 — 내 상태·경고 슬롯: 유지비 부족 경고 1줄 전용.
+      유지비 부족이 없으면 DOM을 그리지 않아 0px로 접히고 지도가 위로 올라간다(빈 박스 없음). ── */
+.v114-status-slot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+.v114-status-slot > .v101-bid {
+  height: 34px;
+}
+@media (min-width: 900px) {
+  .v114-status-slot > .v101-bid {
+    height: 40px;
+  }
+}
+
+/* ── ② 지도 프레임 바로 위(바깥) — 라운드 사건 배너가 지도에 붙는다.
+      WorldMap 루트(.worldmap.has-top-banner) 안, .worldmap-stage 앞에 세로로 놓인다.
+      · 1줄(입찰·정세 기류) 36px, R2·5·8은 세계 정세 + 다음 계약 2줄(간격 4px).
+      · 높이는 GameScreen topInset(1줄 40 · 2줄 80)과 짝을 이뤄 지도 높이 계산에서 빠진다. ── */
+.bd.v51 .v10-map .worldmap.has-top-banner {
+  flex-direction: column;
+  gap: 4px;
+}
+.bd.v51 .v10-map .worldmap.has-top-banner > .v101-bidslot {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 100%;
+}
+.v114-round-slot {
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.v114-round-slot > .v101-bid {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 36px;
+  padding: 0 7px;
+  gap: 5px;
+}
+/* 다음 계약 예고 풀 문장 줄(R2·5·8) — 골드 톤 · 잘림 없이 한 줄 */
+.v101-bid.is-next {
+  gap: 4px;
+  padding: 0 8px;
+  background: linear-gradient(180deg, rgba(255, 224, 140, 0.22), rgba(255, 224, 140, 0.07));
+  border-color: rgba(255, 215, 122, 0.55);
+  color: #ffeec2;
+}
+.v101-bid.is-next .v101-bid-tag {
+  padding: 2px 6px;
+  background: rgba(255, 215, 122, 0.2);
+  color: #ffe08a;
+}
+.v101-bid.is-next .v101-bid-go {
+  background: rgba(255, 215, 122, 0.2);
+  color: #ffe6a8;
+}
+/* 라운드 사건 배너에서는 제목·요약 모두 줄이지 않는다(잘림 없이 풀 문장) */
+.v114-round-slot .v101-bid b,
+.v114-round-slot .v101-bid .v101-bid-info {
+  flex: 0 0 auto;
+}
+.v114-round-slot .v101-bid > .v101-bid-go {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px 5px;
+}
+
