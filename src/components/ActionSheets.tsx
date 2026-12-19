@@ -59,21 +59,24 @@ interface BaseProps {
   myTurn: boolean;
   onAction: (a: Action) => void;
   onClose: () => void;
-  /** v11.6 — 상대 턴 예약 모드: 실행 버튼이 '예약하기'로 바뀌고 클릭 시 onReserve로 대기열(최대 2)에 넣는다 */
+  /** v11.6 — 상대 턴 예약 모드: 실행 버튼이 '예약하기'로 바뀌고 클릭 시 onReserve로 대기열(v11.7: 최대 1)에 넣는다 */
   booking?: boolean;
-  /** v11.6 — 예약 대기열이 가득 참(2/2) — 추가 예약 불가 안내 */
+  /** v11.6 — 예약 대기열이 가득 참(v11.7: 1/1) — 추가 예약 불가 안내 */
   reserveFull?: boolean;
+  /** v11.7 — 이번 라운드 차례를 다 써 다음 내 차례가 다음 라운드: '다음 라운드 시작 후 예약 가능' 안내 */
+  reserveNextRound?: boolean;
   /** v11.6 — 예약 추가 */
   onReserve?: (a: Action, label: string) => void;
 }
 
-/** v11.6 — 예약 모드 꼬리말: 안내(평소) 또는 가득 참 경고 */
-function ReserveFoot({ booking, full }: { booking?: boolean; full?: boolean }) {
+/** v11.6 — 예약 모드 꼬리말: 안내(평소)·가득 참 경고 · v11.7 다음 라운드 안내 */
+function ReserveFoot({ booking, full, nextRound }: { booking?: boolean; full?: boolean; nextRound?: boolean }) {
+  if (nextRound) return <p className="tiny-note reserve-note is-wait">다음 라운드 시작 후 예약 가능</p>;
   if (!booking) return null;
   return full ? (
-    <p className="hint-line is-warn reserve-full">예약이 가득 찼어요 (2/2) — 기존 예약을 취소하거나 내 차례에 실행하세요</p>
+    <p className="hint-line is-warn reserve-full">예약이 가득 찼어요 (1/1) — 기존 예약을 취소하거나 내 차례에 실행하세요</p>
   ) : (
-    <p className="tiny-note reserve-note">상대 턴 예약 · 내 차례에 자동 실행 · 최대 2개</p>
+    <p className="tiny-note reserve-note">상대 턴 예약 · 내 차례에 자동 실행 · 최대 1개</p>
   );
 }
 
@@ -215,6 +218,7 @@ export function TradeSheet({
   onClose,
   booking = false,
   reserveFull = false,
+  reserveNextRound = false,
   onReserve,
   initialTarget,
   lockedTarget,
@@ -539,7 +543,7 @@ export function TradeSheet({
                   {booking ? '무역 제안 예약하기' : '무역 제안 · 1턴'}
                 </button>
               </div>
-              <ReserveFoot booking={booking} full={reserveFull} />
+              <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
               {!myTurn && <p className="tiny-note">내 차례에만 제안 · 응답 무료</p>}
             </>
           ) : (
@@ -655,7 +659,7 @@ export function TradeSheet({
               {booking ? '무역 제안 예약하기' : '무역 제안 · 1턴'}
             </button>
           </div>
-              <ReserveFoot booking={booking} full={reserveFull} />
+              <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
               {!myTurn && <p className="tiny-note">내 차례에만 제안 · 응답 무료</p>}
             </>
           )}
@@ -776,7 +780,7 @@ export function TradeSheet({
                   : `${RESOURCE_LABEL[mKey].name} ${qty}개 팔기 · 1턴`}
             </button>
           </div>
-          <ReserveFoot booking={booking} full={reserveFull} />
+          <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
           {!myTurn && <p className="tiny-note">내 차례에만 거래할 수 있어요</p>}
           {myTurn && marketMode === 'buy' && qty > 0 && me.res.money < mCost && (
             <p className="tiny-note">자금이 부족해요 — 수량을 줄여 주세요</p>
@@ -794,7 +798,7 @@ function aidBundleFor(k: ResourceKey): Resources {
   return { ...zero(), [k]: Math.max(1, Math.ceil(RULES.aid.minValue / Math.max(1, resourceValueBase(k)))) };
 }
 
-export function AidSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, onReserve, lockedTarget }: BaseProps & { lockedTarget?: string | null }) {
+export function AidSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, reserveNextRound = false, onReserve, lockedTarget }: BaseProps & { lockedTarget?: string | null }) {
   const others = otherPlayers(game, me.id);
   /** v7.3 — 원조는 동맹국끼리만. 동맹이 없으면 시트 안에서 외교로 안내한다 */
   const allies = others.filter((o) => isAllied(game, me.id, o.id));
@@ -1075,14 +1079,14 @@ export function AidSheet({ game, me, myTurn, onAction, onClose, booking = false,
               : '원조 요청 · 1턴'}
         </button>
       </div>
-      <ReserveFoot booking={booking} full={reserveFull} />
+      <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
     </Modal>
   );
 }
 
 /* ───────────── 발전 ───────────── */
 
-export function DevSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, onReserve }: BaseProps) {
+export function DevSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, reserveNextRound = false, onReserve }: BaseProps) {
   const maxed = me.dev >= RULES.dev.max;
   const cost = devCost(game, me);
   const canPay = me.res.money >= cost.money && me.res.energy >= cost.energy && me.res.tech >= cost.tech;
@@ -1273,14 +1277,14 @@ export function DevSheet({ game, me, myTurn, onAction, onClose, booking = false,
               : '발전 · 1턴'}
         </button>
       </div>
-      <ReserveFoot booking={booking} full={reserveFull} />
+      <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
     </Modal>
   );
 }
 
 /* ───────────── 입찰 ───────────── */
 
-export function BidSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, onReserve }: BaseProps) {
+export function BidSheet({ game, me, myTurn, onAction, onClose, booking = false, reserveFull = false, reserveNextRound = false, onReserve }: BaseProps) {
   const c = game.contract;
   const open = bidOpen(game);
   const submitted = c.submitted.includes(me.id);
@@ -1393,7 +1397,7 @@ export function BidSheet({ game, me, myTurn, onAction, onClose, booking = false,
               {booking ? `${qty}개 입찰 예약하기` : bidButtonLabel(myTurn, qty, poor, c.minBid)}
             </button>
           </div>
-          <ReserveFoot booking={booking} full={reserveFull} />
+          <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
         </>
       )}
 
@@ -1450,6 +1454,7 @@ export function AllianceSheet({
   onClose,
   booking = false,
   reserveFull = false,
+  reserveNextRound = false,
   onReserve,
   initialTarget,
   lockedTarget,
@@ -1580,6 +1585,7 @@ export function AllianceSheet({
               : allyOfferLabel({ mine: false, blockedUntil: blocked, round: game.round, taken, slotsFull })}
           </button>
         </div>
+        <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
       </div>
     );
   })();
@@ -1809,7 +1815,7 @@ export function AllianceSheet({
           );
         })}
       </div>
-      <ReserveFoot booking={booking} full={reserveFull} />
+      <ReserveFoot booking={booking} full={reserveFull} nextRound={reserveNextRound} />
       <p className="tiny-note">동맹 제안 1턴 · 거절돼도 턴 소모</p>
         </>
       )}

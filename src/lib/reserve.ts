@@ -1,13 +1,15 @@
 /**
- * v11.6 — 상대 턴 행동 미리 예약(최대 2개) 공용 로직.
+ * v11.6 — 상대 턴 행동 미리 예약 공용 로직.
+ * v11.7 — 같은 라운드의 다음 1턴만 엄격히 예약(최대 1개) · 발전 비용 증가 감시 · 구체적 취소 사유.
  *
  * 화면(GameScreen·ActionSheets)과 단위 테스트(check.ts)가 같은 판정을 쓰도록 순수 함수로 둔다.
- *  · snapshotMeta      — 예약 시점의 조건(발전 목표 레벨·시장 단가·입찰 라운드·대상)을 기록
- *  · reservationProblem — 내 차례가 되어 실행하기 직전, 그 사이 바뀐 조건이 있으면 사유를 돌려준다
- *  · reserveLabel / 예약 대기열은 최대 MAX_RESERVED(2)개
+ *  · snapshotMeta      — 예약 시점의 조건(발전 목표 레벨·발전 비용·시장 단가·입찰 라운드·대상)을 기록
+ *  · reservationProblem — 내 차례가 되어 실행하기 직전, 그 사이 바뀐 조건이 있으면 구체적 사유를 돌려준다
+ *  · hasTurnLeftInRound — 이번 라운드에 내 차례가 아직 남아 있는가(같은 라운드 제한)
+ *  · 예약 대기열은 최대 MAX_RESERVED(1)개
  */
 import type { Action, GameState, ResourceKey } from '../types';
-import { RULES, aidEligible } from '../data/rules';
+import { RESOURCE_LABEL, RULES, aidEligible } from '../data/rules';
 import {
   RES_KEYS,
   aidPairAllowed,
@@ -22,8 +24,8 @@ import {
   sumPartial,
 } from '../engine/game';
 
-/** 예약 대기열 최대 개수 */
-export const MAX_RESERVED = 2;
+/** 예약 대기열 최대 개수 — v11.7부터 같은 라운드의 다음 1턴만 예약한다 */
+export const MAX_RESERVED = 1;
 
 /** 예약 시점의 조건 스냅샷 — 실행 직전 검증에 쓴다 */
 export interface ReserveMeta {
@@ -31,6 +33,8 @@ export interface ReserveMeta {
   round: number;
   /** 발전(dev) — 예약 시점의 목표 레벨(=예약 당시 me.dev + 1) */
   targetDev?: number;
+  /** v11.7 — 발전(dev) 예약 시점의 발전 비용(자원별) — 실행 직전 비용이 올랐으면 자동 취소 */
+  devCostSnap?: Partial<Record<ResourceKey, number>>;
   /** 시장(market) — 자원·방향·예약 시점 단가 */
   marketKey?: ResourceKey;
   marketSide?: 'buy' | 'sell';
@@ -56,6 +60,7 @@ export function snapshotMeta(game: GameState, action: Action): ReserveMeta {
   const meta: ReserveMeta = { round: game.round };
   if (action.type === 'dev') {
     meta.targetDev = me.dev + 1;
+    meta.devCostSnap = { ...devCost(game, me) };
   } else if (action.type === 'market') {
     const buys = action.buys ?? {};
     const sells = action.sells ?? {};
@@ -77,13 +82,15 @@ export function snapshotMeta(game: GameState, action: Action): ReserveMeta {
 /**
  * 예약을 실행하기 직전 조건 검증.
  *  · 문제가 있으면 사람이 읽을 사유 문자열, 조건이 그대로면 null.
+ *  · 라운드: 예약한 라운드가 지났으면 취소(같은 라운드의 다음 1턴만 예약).
  *  · 시장: 예약 시점보다 불리해졌으면 취소(매수 단가 상승 / 매도 단가 하락).
- *  · 발전: 예약 시점 목표 레벨과 다르면 취소.
+ *  · 발전: 예약 시점 목표 레벨과 다르면 취소 · 발전 비용이 예약 시점보다 올랐으면 구체적 사유로 취소.
  *  · 입찰: 이미 입찰했거나 입찰 창구가 닫혔으면 취소.
  *  · 무역·동맹·원조·배신: 동맹 상태 변동·자원 부족 등 조건이 어긋났으면 취소.
  */
 export function reservationProblem(game: GameState, r: ReservedAction): string | null {
   if (game.phase !== 'play') return '게임이 진행 중이 아닙니다';
+  if (r.meta.round !== undefined && game.round !== r.meta.round) return '라운드가 바뀌어 예약이 취소됐어요';
   const me = myPlayer(game);
   const a = r.action;
   const m = r.meta;
@@ -93,7 +100,18 @@ export function reservationProblem(game: GameState, r: ReservedAction): string |
     case 'dev': {
       if (m.targetDev !== undefined && me.dev + 1 !== m.targetDev) return `발전 목표 Lv.${m.targetDev}와 달라짐`;
       if (me.dev >= RULES.dev.max) return '이미 최고 단계(Lv.5)입니다';
-      if (!canPay(me, devCost(game, me))) return '발전 비용이 부족합니다';
+      const nowCost: Partial<Record<ResourceKey, number>> = { ...devCost(game, me) };
+      // v11.7 — 예약 시점보다 한 종류의 자원이라도 비용이 올랐으면 구체적 사유로 자동 취소
+      if (m.devCostSnap) {
+        for (const k of RES_KEYS) {
+          const snap = m.devCostSnap[k];
+          const now = nowCost[k] ?? 0;
+          if (snap !== undefined && now > snap) {
+            return `발전 비용 증가 (${RESOURCE_LABEL[k].icon}${snap}→${now})`;
+          }
+        }
+      }
+      if (!canPay(me, nowCost)) return '발전 비용이 부족합니다';
       return null;
     }
     case 'market': {
@@ -163,8 +181,22 @@ export function reserveRunText(label: string): string {
   return `⚡ 예약 실행: ${label}`;
 }
 
-/** 예약 자동 취소 알림 문구 (경고 톤) */
-export const RESERVE_CANCEL_TEXT = '⚠️ 조건 변동으로 예약이 취소됐어요';
+/** v11.7 — 예약 자동 취소 알림 문구 (경고 톤) — 고정 문구 대신 실제 사유를 그대로 보여 준다 */
+export function reserveCancelText(reason: string): string {
+  return `⚠️ 예약 취소 — ${reason}`;
+}
+
+/**
+ * v11.7 — 이번 라운드에 내가 아직 행동할 차례가 남아 있는가(지금 내 차례 포함).
+ *  · 예약은 같은 라운드의 다음 내 차례에만 실행된다 — 이번 라운드 차례를 모두 마쳐
+ *    다음 내 차례가 다음 라운드라면 예약 진입(canBook)을 막는다.
+ *  · turnOrder는 한 라운드의 전체 차례(4개국×2회)이고, 지금은 turnIndex 위치다.
+ */
+export function hasTurnLeftInRound(game: GameState): boolean {
+  if (game.phase !== 'play') return false;
+  if (game.activeId === game.myId) return true;
+  return game.turnOrder.slice(game.turnIndex + 1).includes(game.myId);
+}
 
 /** 내 차례 전환 알림 문구 */
 export function turnNoteText(actionsLeft: number): string {

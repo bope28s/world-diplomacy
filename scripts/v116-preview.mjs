@@ -1,5 +1,6 @@
 /**
- * v11.6 검증 — 내 차례 한눈에(지도 프레임·턴 칩·전환 알림) · 상대 턴 예약(최대 2 자동 실행·안전 취소)
+ * v11.6 검증 — 내 차례 한눈에(지도 프레임·턴 칩·전환 알림) · 상대 턴 예약(자동 실행·안전 취소)
+ * v11.7 규칙 반영 — 예약은 같은 라운드의 다음 1턴만(최대 1개): 칩 1개·가득 참 (1/1)·자동 실행 1회
  *
  *   OUT=screens/v116-preview CHROME_PATH=/workspace/tmp-browser/chromium \
  *   LD_LIBRARY_PATH=/workspace/tmp-browser/libs/lib TMPDIR=/workspace/tmp-browser \
@@ -284,8 +285,9 @@ const sheetInfo = (p) =>
       text: (sheet?.innerText ?? '').replace(/\s+/g, ' ').trim(),
       cta: ctaBtns,
       tabs,
-      reserveNote: /상대 턴 예약 · 내 차례에 자동 실행 · 최대 2개/.test(sheet?.innerText ?? ''),
-      reserveFull: /예약이 가득 찼어요 \(2\/2\)/.test(sheet?.innerText ?? ''),
+      reserveNote: /상대 턴 예약 · 내 차례에 자동 실행 · 최대 1개/.test(sheet?.innerText ?? ''),
+      reserveFull: /예약이 가득 찼어요 \(1\/1\)/.test(sheet?.innerText ?? ''),
+      reserveNext: /다음 라운드 시작 후 예약 가능/.test(sheet?.innerText ?? ''),
       ov: document.documentElement.scrollWidth - window.innerWidth,
       sheetW: sr ? +sr.width.toFixed(1) : 0,
     };
@@ -313,7 +315,7 @@ const expectTurnNote = async (p, label) => {
 const m = await mk(390, 844);
 {
   const home = await m.evaluate(() => document.body.innerText);
-  check('홈 버전 표기 — v11.6', /v11\.6 ·/.test(home), (home.match(/v\d+\.\d+ ·[^\n]{0,30}/) ?? [''])[0]);
+  check('홈 버전 표기 — v11.7', /v11\.7 ·/.test(home), (home.match(/v\d+\.\d+ ·[^\n]{0,30}/) ?? [''])[0]);
 }
 
 /* 1) 상대 턴 → 내 차례 전환: 지도 프레임 파란 강조 · 턴 칩 · 🎯 내 차례! (행동 2회) 2.5초 */
@@ -384,7 +386,7 @@ const m = await mk(390, 844);
   await m.waitForTimeout(220);
   const dev = await sheetInfo(m);
   check(
-    'M390 예약 시트(발전) — 상대 턴엔 "발전 Lv.2 예약하기" + "상대 턴 예약 · 내 차례에 자동 실행 · 최대 2개"',
+    'M390 예약 시트(발전) — 상대 턴엔 "발전 Lv.2 예약하기" + "상대 턴 예약 · 내 차례에 자동 실행 · 최대 1개"',
     dev.open && /국가 발전 Lv\.1 → Lv\.2/.test(dev.title) && dev.cta.some((b) => b.t === '발전 Lv.2 예약하기' && !b.disabled) && dev.reserveNote && !/발전 · 1턴/.test(dev.text),
     JSON.stringify({ title: dev.title, cta: dev.cta, note: dev.reserveNote }),
   );
@@ -422,47 +424,52 @@ const m = await mk(390, 844);
   await closeSheet(m);
 }
 
-/* 4) 예약 2개 → 자동 실행(1개) → 조건 변동 자동 취소 */
+/* 4) 예약 1개(v11.7 최대 1) → 가득 참 안내 → 자동 실행 → 다음 내 차례엔 🎯 내 차례! */
 {
   await loadState(m, 'state-opp-turn');
   await m.locator('.v10-dock button', { hasText: '발전' }).first().click();
   await m.waitForTimeout(160);
+  let tBook = Date.now();
   await m.locator('.overlay .sheet-cta button', { hasText: '예약하기' }).click();
-  await m.waitForTimeout(140);
+  await m.waitForTimeout(80);
   const after1 = await layoutInfo(m);
   const note1 = await noteInfo(m);
   check(
-    'M390 예약 1 — 칩 "📌 예약 1: 발전 Lv.2 ✕" 표시 + 예약 안내 알림 · 시트 닫힘',
-    !(await sheetInfo(m)).open && after1.chipCount === 1 && after1.chips[0].text === '📌 예약 1: 발전 Lv.2 ✕' && /is-turn/.test(note1.cls) && /📌 예약 1\/2: 발전 Lv\.2/.test(note1.textContent),
+    'M390 예약 — 칩 "📌 예약: 발전 Lv.2 ✕" 표시 + 예약 안내 알림 · 시트 닫힘',
+    !(await sheetInfo(m)).open && after1.chipCount === 1 && after1.chips[0].text === '📌 예약: 발전 Lv.2 ✕' && /is-turn/.test(note1.cls) && /📌 예약: 발전 Lv\.2/.test(note1.textContent),
     JSON.stringify({ chips: after1.chips.map((c) => c.text), note: note1.textContent }),
   );
+  check(
+    'M390 예약 칩 1개 — 잘림 없음 · 한 줄 안 · 지도·범례·버튼 비가림 · 가로 넘침 없음',
+    after1.chips.every((c) => c.clipSelf === false && c.clipLabel === false) && after1.chipsInsideStageRow && after1.slotOverlapsMap === false && after1.slotOverlapsLegend === false && after1.slotOverlapsDock === false && after1.slotOverlapsDeck === false && after1.ov <= 1,
+    JSON.stringify({ slotH: after1.slotH, clip: after1.chips.map((c) => [c.clipSelf, c.clipLabel]), ov: after1.ov }),
+  );
+  check(
+    'M390 예약 칩 — ✕ 버튼 보이고 취소 aria-label 있음 · map/legend/deck 간격 유지 · 카드 프레임 안 여백',
+    after1.chips.every((c) => c.xW >= 16 && c.xH >= 16 && /취소$/.test(c.xLabel)) && after1.mapBottomToLegend >= -0.5 && after1.legendToDeck >= -0.5 && after1.deckBottomVsVh >= 0 && cardsInside(await cardFit(m)),
+    JSON.stringify({ x: after1.chips.map((c) => [c.xW, c.xH, c.xLabel]), gaps: [after1.mapBottomToLegend, after1.legendToDeck, after1.deckBottomVsVh] }),
+  );
+  // AI 타이머(380ms)가 울리기 전에 도크 쪽만 잘라 빠르게 캡처 → 곧바로 시트를 다시 열어 AI를 멈춘다
+  const deckBox = await m.evaluate(() => {
+    const r = document.querySelector('.v51-deck').getBoundingClientRect();
+    return { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.width, height: r.height };
+  });
+  await m.screenshot({ path: `${OUT}/05-reserve-chip-mobile.png`, clip: deckBox });
+  console.log('shot 05-reserve-chip-mobile (dock clip)', Date.now() - tBook, 'ms');
 
-  // 곧바로 다시 발전 시트를 열어(열려 있는 동안 AI가 멈춘다) 두 번째 예약
+  // 곧바로 다시 발전 시트를 열어(열려 있는 동안 AI가 멈춘다) — v11.7 최대 1개라 가득 참 안내
   await m.locator('.v10-dock button', { hasText: '발전' }).first().click();
   await m.waitForTimeout(120);
   const dev2 = await sheetInfo(m);
-  check('M390 예약 2 — 다시 연 발전 시트도 예약 모드 유지', dev2.open && dev2.cta.some((b) => b.t === '발전 Lv.2 예약하기' && !b.disabled), JSON.stringify(dev2.cta));
-  await m.locator('.overlay .sheet-cta button', { hasText: '예약하기' }).click();
-  await m.waitForTimeout(140);
-  const two = await layoutInfo(m);
   check(
-    'M390 예약 2 — 칩 2개(📌 예약 1·2: 발전 Lv.2 ✕) 한 줄 · 최대 2개',
-    two.chipCount === 2 && /예약 1: 발전 Lv\.2/.test(two.chips[0].text) && /예약 2: 발전 Lv\.2/.test(two.chips[1].text),
-    JSON.stringify({ chips: two.chips.map((c) => c.text) }),
+    'M390 예약 가득 참 — 다시 연 발전 시트: "발전 Lv.2 예약하기" 비활성 + "예약이 가득 찼어요 (1/1)"',
+    dev2.open && dev2.cta.some((b) => b.t === '발전 Lv.2 예약하기' && b.disabled) && dev2.reserveFull,
+    JSON.stringify({ cta: dev2.cta, full: dev2.reserveFull }),
   );
-  check(
-    'M390 예약 칩 — 2개 모두 잘림 없음 · 1줄 안 · 겹침 없음 · 지도·범례·버튼 비가림 · 가로 넘침 없음',
-    two.chips.every((c) => c.clipSelf === false && c.clipLabel === false) && two.chipsInsideStageRow && !two.chipOverlapEach && two.slotOverlapsMap === false && two.slotOverlapsLegend === false && two.slotOverlapsDock === false && two.slotOverlapsDeck === false && two.ov <= 1,
-    JSON.stringify({ slotH: two.slotH, clip: two.chips.map((c) => [c.clipSelf, c.clipLabel]), inside: two.chipsInsideStageRow, overlap: two.chipOverlapEach, ov: two.ov }),
-  );
-  check(
-    'M390 예약 칩 — ✕ 버튼 보이고 개별 취소 aria-label 있음 · map/legend/deck 간격 유지 · 카드 프레임 안 여백',
-    two.chips.every((c) => c.xW >= 16 && c.xH >= 16 && /취소$/.test(c.xLabel)) && two.mapBottomToLegend >= -0.5 && two.legendToDeck >= -0.5 && two.deckBottomVsVh >= 0 && cardsInside(await cardFit(m)),
-    JSON.stringify({ x: two.chips.map((c) => [c.xW, c.xH, c.xLabel]), gaps: [two.mapBottomToLegend, two.legendToDeck, two.deckBottomVsVh] }),
-  );
-  await shot(m, '05-two-chips-mobile');
+  await shot(m, '05b-reserve-full-mobile');
+  await closeSheet(m);
 
-  // 내 차례 도래 → 1번 예약 자동 실행
+  // 내 차례 도래 → 예약 자동 실행
   const tRun = Date.now();
   await m.waitForFunction(() => {
     const n = document.querySelector('.v113-note');
@@ -482,28 +489,25 @@ const m = await mk(390, 844);
     JSON.stringify({ text: runNote.textContent, cls: runNote.cls, icons: runNote.icons, dur: runNote.animDur }),
   );
   check(
-    'M390 자동 실행 — 실제로 발전 Lv.1→2 적용(자금·에너지·기술 차감 · 별 +1) · 예약 1개만 소비(칩 1개 남음)',
-    runMe.dev === initMe.dev + 1 && runMe.stars === initMe.stars + 1 && runMe.res.money < initMe.res.money && runMe.res.energy < initMe.res.energy && runMe.res.tech < initMe.res.tech && runLayout.chipCount === 1 && /예약 1: 발전 Lv\.2/.test(runLayout.chips[0].text),
-    JSON.stringify({ dev: [initMe.dev, runMe.dev], stars: [initMe.stars, runMe.stars], res: [initMe.res, runMe.res], chips: runLayout.chips.map((c) => c.text), ms: runMs }),
+    'M390 자동 실행 — 실제로 발전 Lv.1→2 적용(자금·에너지·기술 차감 · 별 +1) · 예약 소비(칩 0개)',
+    runMe.dev === initMe.dev + 1 && runMe.stars === initMe.stars + 1 && runMe.res.money < initMe.res.money && runMe.res.energy < initMe.res.energy && runMe.res.tech < initMe.res.tech && runLayout.chipCount === 0,
+    JSON.stringify({ dev: [initMe.dev, runMe.dev], stars: [initMe.stars, runMe.stars], res: [initMe.res, runMe.res], chips: runLayout.chipCount, ms: runMs }),
   );
   await shot(m, '06-reserve-exec-mobile');
 
-  // 다음 내 차례(두 번째) → 남은 예약은 목표 레벨이 달라져 자동 취소
+  // 다음 내 차례(마지막 행동) → 예약 없음, 🎯 내 차례! (행동 1회)
   await m.waitForFunction(() => {
     const n = document.querySelector('.v113-note');
-    return !!n && /조건 변동으로 예약이 취소됐어요/.test(n.textContent);
+    return !!n && /내 차례!/.test(n.textContent);
   }, { timeout: 9000 });
-  await m.waitForTimeout(180);
-  const cancelNote = await noteInfo(m);
-  const cancelLayout = await layoutInfo(m);
-  const cancelState = await savedState(m);
-  const cancelMe = cancelState.players.find((p) => p.id === cancelState.myId);
+  await m.waitForTimeout(300);
+  const turnNote = await noteInfo(m);
   check(
-    'M390 자동 취소 — "⚠️ 조건 변동으로 예약이 취소됐어요" 경고(bad) 톤 · 대기열 비움 · 두 번째 발전은 실행 안 됨',
-    /is-bad/.test(cancelNote.cls) && /조건 변동으로 예약이 취소됐어요/.test(cancelNote.textContent) && cancelLayout.chipCount === 0 && cancelMe.dev === initMe.dev + 1 && cancelMe.res.money === runMe.res.money,
-    JSON.stringify({ text: cancelNote.textContent, cls: cancelNote.cls, chips: cancelLayout.chipCount, dev: cancelMe.dev }),
+    'M390 다음 내 차례 — 🎯 내 차례! (행동 1회) · 예약 없음(칩 0) · 발전은 한 번만(Lv.2)',
+    /^🎯 내 차례! \(행동 1회\)$/.test(turnNote.textContent) && runLayout.chipCount === 0,
+    JSON.stringify({ note: turnNote.textContent }),
   );
-  await shot(m, '07-reserve-cancel-mobile');
+  await shot(m, '07-next-turn-mobile');
   await m.waitForTimeout(2600);
 }
 
@@ -524,7 +528,7 @@ const m = await mk(390, 844);
   await m.locator('.overlay .sheet-cta button', { hasText: '예약하기' }).click();
   await m.waitForTimeout(160);
   const chip = await layoutInfo(m);
-  check('M390 시장 예약 — 칩 "📌 예약 1: 식량 1 매수 ✕"', chip.chipCount === 1 && /예약 1: 식량 1 매수/.test(chip.chips[0].text), JSON.stringify(chip.chips.map((c) => c.text)));
+  check('M390 시장 예약 — 칩 "📌 예약: 식량 1 매수 ✕"', chip.chipCount === 1 && chip.chips[0].text === '📌 예약: 식량 1 매수 ✕', JSON.stringify(chip.chips.map((c) => c.text)));
   await m.waitForFunction(() => {
     const n = document.querySelector('.v113-note');
     return !!n && /예약 실행/.test(n.textContent);
@@ -589,28 +593,25 @@ const m = await mk(390, 844);
   await shot(m360, '11-360-my-turn-note-mobile');
   await m360.waitForTimeout(2800);
 
-  // 360에서 예약 칩 2개(발전 ×2)
+  // 360에서 예약 칩 1개(발전) — v11.7 최대 1개
   await loadState(m360, 'state-opp-turn');
   await m360.locator('.v10-dock button', { hasText: '발전' }).first().click();
   await m360.waitForTimeout(140);
   await m360.locator('.overlay .sheet-cta button', { hasText: '예약하기' }).click();
-  await m360.locator('.v10-dock button', { hasText: '발전' }).first().click();
-  await m360.waitForTimeout(120);
-  await m360.locator('.overlay .sheet-cta button', { hasText: '예약하기' }).click();
   await m360.waitForTimeout(140);
-  const two = await layoutInfo(m360);
+  const one = await layoutInfo(m360);
   const CF = await cardFit(m360);
   check(
-    'M360 예약 칩 2개 — 한 줄 · 잘림 없음 · 겹침 없음 · 지도·범례·버튼 비가림 · 가로 넘침 없음',
-    two.chipCount === 2 && two.chips.every((c) => c.clipSelf === false && c.clipLabel === false) && two.chipsInsideStageRow && !two.chipOverlapEach && two.slotOverlapsMap === false && two.slotOverlapsLegend === false && two.slotOverlapsDock === false && two.ov <= 1,
-    JSON.stringify({ slotH: two.slotH, clip: two.chips.map((c) => [c.clipSelf, c.clipLabel]), ov: two.ov }),
+    'M360 예약 칩 1개 — 한 줄 · 잘림 없음 · 지도·범례·버튼 비가림 · 가로 넘침 없음',
+    one.chipCount === 1 && one.chips.every((c) => c.clipSelf === false && c.clipLabel === false) && one.chipsInsideStageRow && one.slotOverlapsMap === false && one.slotOverlapsLegend === false && one.slotOverlapsDock === false && one.ov <= 1,
+    JSON.stringify({ slotH: one.slotH, clip: one.chips.map((c) => [c.clipSelf, c.clipLabel]), ov: one.ov }),
   );
   check(
-    'M360 예약 칩 2개 — 카드 프레임 안 여백 유지 · 도크·범례 겹침 없음 · 화면 안',
-    cardsInside(CF) && two.mapBottomToLegend >= -0.5 && two.legendToDeck >= -0.5 && two.deckBottomVsVh >= 0,
+    'M360 예약 칩 1개 — 카드 프레임 안 여백 유지 · 도크·범례 겹침 없음 · 화면 안',
+    cardsInside(CF) && one.mapBottomToLegend >= -0.5 && one.legendToDeck >= -0.5 && one.deckBottomVsVh >= 0,
     cardsBrief(CF),
   );
-  await shot(m360, '12-360-two-chips-mobile');
+  await shot(m360, '12-360-reserve-chip-mobile');
   await m360.context().close();
 }
 
@@ -631,26 +632,23 @@ const m = await mk(390, 844);
   await shot(pc, '13-pc-my-turn-mobile');
   await pc.waitForTimeout(2800);
 
-  // PC에서 예약 시트·칩 2개
+  // PC에서 예약 시트·칩 1개(v11.7 최대 1)
   await loadState(pc, 'state-opp-turn');
   await pc.locator('.v10-dock button', { hasText: '발전' }).first().click();
   await pc.waitForTimeout(180);
   const dev = await sheetInfo(pc);
-  check('PC 예약 시트 — "발전 Lv.2 예약하기" · 예약 안내', dev.open && dev.cta.some((b) => b.t === '발전 Lv.2 예약하기' && !b.disabled) && dev.reserveNote, JSON.stringify(dev.cta));
+  check('PC 예약 시트 — "발전 Lv.2 예약하기" · 예약 안내(최대 1개)', dev.open && dev.cta.some((b) => b.t === '발전 Lv.2 예약하기' && !b.disabled) && dev.reserveNote, JSON.stringify(dev.cta));
   await shot(pc, '14-pc-dev-reserve-sheet-mobile');
   await pc.locator('.overlay .sheet-cta button', { hasText: '예약하기' }).click();
-  await pc.locator('.v10-dock button', { hasText: '발전' }).first().click();
-  await pc.waitForTimeout(140);
-  await pc.locator('.overlay .sheet-cta button', { hasText: '예약하기' }).click();
   await pc.waitForTimeout(160);
-  const two = await layoutInfo(pc);
+  const one = await layoutInfo(pc);
   const CF = await cardFit(pc);
   check(
-    'PC 예약 칩 2개 — 한 줄 · 잘림 없음 · 겹침 없음 · 지도·범례·버튼 비가림 · 카드 프레임 안 여백 · 가로 넘침 없음',
-    two.chipCount === 2 && two.chips.every((c) => c.clipSelf === false && c.clipLabel === false) && two.chipsInsideStageRow && !two.chipOverlapEach && two.slotOverlapsMap === false && two.slotOverlapsLegend === false && two.slotOverlapsDock === false && two.ov <= 1 && cardsInside(CF) && two.deckBottomVsVh >= 0,
+    'PC 예약 칩 1개 — 한 줄 · 잘림 없음 · 지도·범례·버튼 비가림 · 카드 프레임 안 여백 · 가로 넘침 없음',
+    one.chipCount === 1 && one.chips.every((c) => c.clipSelf === false && c.clipLabel === false) && one.chipsInsideStageRow && one.slotOverlapsMap === false && one.slotOverlapsLegend === false && one.slotOverlapsDock === false && one.ov <= 1 && cardsInside(CF) && one.deckBottomVsVh >= 0,
     cardsBrief(CF),
   );
-  await shot(pc, '15-pc-two-chips-mobile');
+  await shot(pc, '15-pc-reserve-chip-mobile');
   await pc.context().close();
 }
 

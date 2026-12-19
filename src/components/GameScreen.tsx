@@ -33,9 +33,10 @@ import {
 import { isGoldenPair } from '../engine/golden';
 import {
   MAX_RESERVED,
-  RESERVE_CANCEL_TEXT,
   actionsLeftInRound,
+  hasTurnLeftInRound,
   reservationProblem,
+  reserveCancelText,
   reserveRunText,
   snapshotMeta,
   turnNoteText,
@@ -185,11 +186,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   const [note, setNote] = useState<{ id: number; text: string; tone: NoteTone; ms: number } | null>(null);
   const noteTimer = useRef<number | null>(null);
   const noteKey = useRef(0);
-  /** v11.6 — 상대 턴 예약 대기열(최대 2) — 내 차례가 되면 1개씩 자동 실행 */
+  /** v11.7 — 지금 알림 바에 띄운 문구(롤백 경고가 와도 예약 저장 실패 안내는 지우지 않게) */
+  const noteTextRef = useRef('');
+  /** v11.6 — 상대 턴 예약 대기열 — v11.7부터 같은 라운드의 다음 1턴만(최대 1개) 자동 실행 */
   const [reserved, setReserved] = useState<ReservedAction[]>([]);
   const reserveId = useRef(0);
   /** 같은 상태(turnSerial)에서 같은 예약을 두 번 실행하지 않게 */
   const reserveExec = useRef('');
+  /** v11.7 — 온라인 예약 실행의 서버 저장 확인 대기(상태 — 저장 확정 전에는 예약을 비우지 않는다) */
+  const [reserveAwait, setReserveAwait] = useState<{ id: number; fromSerial: number } | null>(null);
   const [tradeFx, setTradeFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [betrayFx, setBetrayFx] = useState<{ key: number; a: string; b: string } | null>(null);
   const [starFloat, setStarFloat] = useState<number | null>(null);
@@ -232,9 +237,13 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   /** v11.3 — 통합 결과 알림 표시(한 번에 1줄) */
   const showNote = useCallback((text: string, tone: NoteTone, ms: number) => {
     noteKey.current += 1;
+    noteTextRef.current = text;
     setNote({ id: noteKey.current, text, tone, ms });
     if (noteTimer.current) window.clearTimeout(noteTimer.current);
-    noteTimer.current = window.setTimeout(() => setNote(null), ms);
+    noteTimer.current = window.setTimeout(() => {
+      noteTextRef.current = '';
+      setNote(null);
+    }, ms);
   }, []);
   const prevStars = useRef(me.stars);
   const prevRound = useRef(game.round);
@@ -594,20 +603,37 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     return () => window.clearTimeout(t);
   }, [online, game, sheet, activeEvent, setGame, briefOpen]);
 
-  /* ── v11.6: 상대 턴 예약 자동 실행 — 내 차례가 되면 1개씩 순차 실행, 조건이 바뀌었으면 자동 취소 ──
-     · 내 차례(myTurnNow) + 응답 대기(pendingDeal) 없음 + 확인 팝업 없음 + 온라인 저장 중 아님 + 연결 정상일 때만.
-     · 온라인에서는 online.busy(저장)가 끝난 뒤 다음 예약을 실행해 동시 덮어쓰기/경합을 막는다.
-     · applyAction이 실패하거나 실행 직전 조건(reservationProblem)이 어긋나면 실행하지 않고
-       대기열을 비우며 경고 알림을 띄운다. */
+  /* ── v11.6: 상대 턴 예약 자동 실행 — 내 차례가 되면 실행, 조건이 바뀌었으면 자동 취소 ──
+     v11.7 — 같은 라운드의 다음 1턴만(최대 1개) · 중요 사건 대기열(queue)도 비울 때까지 멈춤
+     · 내 차례(myTurnNow) + 응답 대기(pendingDeal) 없음 + 확인 팝업·중요 사건 큐 없음 + 온라인 저장 중 아님 + 연결 정상일 때만.
+     · 방금 들어온 사건은 이 페인트 뒤 큐에 들어가므로, 아직 화면에 뜨지 않은 중요 사건(game.events의 새 사건)도
+       바로 확인한다(unreadMajor) — 사건이 먼저 보이기 전에 예약이 앞질러 실행되지 않는다.
+     · 실행 직전 조건(reservationProblem)이 어긋나거나 applyAction이 실패하면 실행하지 않고
+       대기열을 비우며 구체적 사유(`⚠️ 예약 취소 — {사유}`)를 경고 알림으로 띄운다.
+     · 온라인은 setGame 직후 예약을 비우지 않고, 서버 저장이 확정되어 turnSerial이 전진했을 때 비운다. */
+  const unreadMajor = collectEvents(game.events ?? [], processedCursor.current, game.myId).fresh.some((e) => !BANNER_KINDS.includes(e.kind));
   const reserveCanRun =
     game.phase === 'play' &&
     myTurnNow &&
     !game.pendingDeal &&
     !(activeEvent && !BANNER_KINDS.includes(activeEvent.kind)) &&
+    !queue.some((e) => !BANNER_KINDS.includes(e.kind)) &&
+    !unreadMajor &&
     !online?.busy &&
     !online?.offline;
+
+  /** v11.7 — 라운드가 바뀌면 이전 라운드에 예약한 항목은 자동 취소·초기화 */
+  useEffect(() => {
+    if (!reserved.length) return;
+    if (!reserved.some((r) => r.meta.round !== game.round)) return;
+    setReserved((q) => q.filter((r) => r.meta.round === game.round));
+    sfx.fail();
+    showNote(reserveCancelText('라운드가 바뀌어 예약이 취소됐어요'), 'bad', RESERVE_NOTE_MS);
+  }, [game.round, reserved, showNote]);
+
   useEffect(() => {
     if (!reserveCanRun || !reserved.length) return;
+    if (reserveAwait) return; // v11.7 — 온라인 저장 확정을 기다리는 중
     const head = reserved[0];
     const key = `${game.turnSerial}:${head.id}`;
     if (reserveExec.current === key) return;
@@ -616,7 +642,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       reserveExec.current = key;
       setReserved([]);
       sfx.fail();
-      showNote(RESERVE_CANCEL_TEXT, 'bad', RESERVE_NOTE_MS);
+      showNote(reserveCancelText(problem), 'bad', RESERVE_NOTE_MS);
       return;
     }
     const result = applyAction(game, head.action, game.myId, !paced);
@@ -624,17 +650,34 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       reserveExec.current = key;
       setReserved([]);
       sfx.fail();
-      showNote(RESERVE_CANCEL_TEXT, 'bad', RESERVE_NOTE_MS);
+      showNote(reserveCancelText(result.message), 'bad', RESERVE_NOTE_MS);
       return;
     }
     reserveExec.current = key;
-    if (online) sendGate.current = true;
+    if (online) {
+      // v11.7 — 온라인은 서버 저장 확정(turnSerial 전진)까지 예약을 보류한다(조기 삭제 방지)
+      sendGate.current = true;
+      setReserveAwait({ id: head.id, fromSerial: game.turnSerial });
+    }
     if (result.state.activeId !== game.activeId || result.state.round !== game.round) aiFirst.current = true;
-    setReserved((q) => q.slice(1));
+    if (!online) setReserved((q) => q.filter((r) => r.id !== head.id));
     setGame(result.state);
     setSheet(null);
     showNote(reserveRunText(head.label), 'turn', RESERVE_NOTE_MS);
-  }, [reserveCanRun, reserved, game, paced, online, setGame, showNote]);
+  }, [reserveCanRun, reserved, reserveAwait, game, paced, online, setGame, showNote]);
+
+  /** v11.7 — 온라인 예약 실행 저장 확인: 저장이 끝났을 때 turnSerial이 전진했으면 예약을 비우고,
+     저장 실패·롤백(onlineNotice warn 또는 전진 없음)이면 중복 재실행 루프에 빠지지 않게
+     자동 실행을 멈추고 예약을 해제한다. */
+  useEffect(() => {
+    if (!reserveAwait || !online) return;
+    if (online.busy) return; // 저장 중
+    setReserveAwait(null);
+    setReserved((q) => q.filter((r) => r.id !== reserveAwait.id));
+    if (game.turnSerial > reserveAwait.fromSerial && onlineNotice?.tone !== 'warn') return;
+    sfx.fail();
+    showNote(reserveCancelText('저장 실패로 예약을 해제했어요'), 'bad', RESERVE_NOTE_MS);
+  }, [reserveAwait, game.turnSerial, online, onlineNotice?.tone, showNote]);
 
   /**
    * v9.4 — 첫 플레이 미니 팁: 지금 조건이 맞는, 아직 안 본 팁 하나만.
@@ -703,7 +746,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
      ("차례를 넘겼습니다"가 남아 있으면 화면(내 차례)과 모순된다) */
   useEffect(() => {
     if (onlineNotice?.tone === 'warn') {
+      // v11.7 — 예약 저장 실패 안내(`⚠️ 예약 취소 — …`)는 롤백 경고와 함께 와도 지우지 않는다
+      if (noteTextRef.current.startsWith('⚠️ 예약 취소')) return;
       if (noteTimer.current) window.clearTimeout(noteTimer.current);
+      noteTextRef.current = '';
       setNote(null);
     }
   }, [onlineNotice?.text, onlineNotice?.tone]);
@@ -763,11 +809,15 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
   //        서버에 못 쓴 행동이 기기에만 쌓여 판이 어긋나는 것을 막는다.
   const offlineLock = !!online?.offline;
   const canAct = myTurn && !deal && !awaitingConfirm && !online?.busy && !offlineLock;
-  /** v11.6 — 상대 턴 예약 가능: !myTurn && phase play && 응답 대기 없음 && 확인 팝업 없음 && 연결 정상 */
-  const canBook = !myTurn && game.phase === 'play' && !deal && !awaitingConfirm && !offlineLock;
+  /** v11.7 — 같은 라운드 제한: 이번 라운드에 내 차례가 남아 있을 때만 예약할 수 있다 */
+  const turnLeftThisRound = hasTurnLeftInRound(game);
+  /** v11.6 — 상대 턴 예약 가능: !myTurn && phase play && 응답 대기 없음 && 확인 팝업 없음 && 연결 정상 (+ v11.7 같은 라운드 차례 남음) */
+  const canBook = !myTurn && game.phase === 'play' && !deal && !awaitingConfirm && !offlineLock && turnLeftThisRound;
+  /** v11.7 — 이번 라운드 차례를 다 써 다음 내 차례가 다음 라운드: 예약 대신 다음 라운드 안내 */
+  const reserveNextRound = !myTurn && game.phase === 'play' && !deal && !awaitingConfirm && !offlineLock && !turnLeftThisRound;
   /** v11.6 — 행동 버튼·시트 열기 가능(내 차례엔 실행, 상대 턴엔 예약) */
   const canOpen = canAct || canBook;
-  /** v11.6 — 예약 대기열이 가득 참(2/2) */
+  /** v11.6 — 예약 대기열이 가득 참(v11.7: 1/1) */
   const reserveFull = reserved.length >= MAX_RESERVED;
   const dealTarget = dealElsewhere ? playerOf(game, deal!.toId) : null;
   const actionNo = game.turnOrder.slice(0, game.turnIndex + 1).filter((id) => id === game.myId).length;
@@ -873,7 +923,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     if (turnChanged && sheet === 'trade') setSheet(null);
   };
 
-  /** v11.6 — 상대 턴 예약 추가: 즉시 실행하지 않고 대기열(최대 2개)에 넣는다 */
+  /** v11.6 — 상대 턴 예약 추가: 즉시 실행하지 않고 대기열(최대 1개)에 넣는다 */
   const book = (a: Action, label: string) => {
     if (!canBook) return;
     if (reserved.length >= MAX_RESERVED) {
@@ -884,7 +934,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
     const item: ReservedAction = { id: (reserveId.current += 1), action: a, label, meta: snapshotMeta(game, a) };
     setReserved((q) => (q.length >= MAX_RESERVED ? q : [...q, item]));
     sfx.select();
-    showNote(`📌 예약 ${reserved.length + 1}/${MAX_RESERVED}: ${label}`, 'turn', BOOK_NOTE_MS);
+    showNote(`📌 예약: ${label}`, 'turn', BOOK_NOTE_MS);
     setSheet(null);
     setTradeLock(null);
     setTradeTarget(null);
@@ -1406,23 +1456,29 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
       {/* v10.1 — 하단 도크 6개(3열×2행): 발전·무역·동맹 / 원조·턴 넘김·정보 */}
       <div className="v51-deck v10-deck">
         {/* v11.6 — 예약 칩 전용 슬롯(액션 버튼 바로 위 · 흐름 안이라 지도·버튼을 가리지 않는다).
-            예약이 없으면 DOM 자체를 그리지 않아 기존 화면 높이가 그대로다. */}
+            예약이 없으면 DOM 자체를 그리지 않아 기존 화면 높이가 그대로다.
+            v11.7 — 1개 전용 칩(`📌 예약: {라벨} ✕`) · 이번 라운드 차례를 다 썼으면 next 라운드 안내를 같은 자리에 보여 준다. */}
         {reserved.length > 0 && (
           <div className="v116-reserve-slot" role="status" aria-live="polite" aria-label="예약 대기열">
-            {reserved.map((r, i) => (
+            {reserved.map((r) => (
               <div key={r.id} className="v116-reserve-chip">
-                <span className="vrc-no">📌 예약 {i + 1}:</span>
+                <span className="vrc-no">📌 예약:</span>
                 <b className="vrc-label">{r.label}</b>
                 <button
                   type="button"
                   className="vrc-x"
                   onClick={() => cancelReserve(r.id)}
-                  aria-label={`예약 ${i + 1} ${r.label} 취소`}
+                  aria-label={`예약 ${r.label} 취소`}
                 >
                   ✕
                 </button>
               </div>
             ))}
+          </div>
+        )}
+        {reserved.length === 0 && reserveNextRound && (
+          <div className="v116-reserve-slot" role="status" aria-live="polite" aria-label="예약 안내">
+            <span className="v117-reserve-wait">다음 라운드 시작 후 예약 가능</span>
           </div>
         )}
         <div className="bd-actions v10-dock">
@@ -1529,7 +1585,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
             </span>
             <span className="bact-tx">
               <b>턴 넘김</b>
-              <em>{myTurn ? `${actionNo}/2 남음` : canBook ? '예약 가능' : '대기'}</em>
+              <em>{myTurn ? `${actionNo}/2 남음` : canBook ? '예약 가능' : reserveNextRound ? '다음 라운드' : '대기'}</em>
             </span>
           </button>
           <button type="button" className="bact act-info v10-act" onClick={() => setSheet('info')} aria-label="정보 메뉴">
@@ -1635,6 +1691,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           myTurn={canOpen}
           booking={canBook}
           reserveFull={reserveFull}
+          reserveNextRound={reserveNextRound}
           onReserve={book}
           onAction={run}
           onClose={() => {
@@ -1647,10 +1704,10 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         />
       )}
       {sheet === 'dev' && (
-        <DevSheet game={game} me={me} myTurn={canOpen} booking={canBook} reserveFull={reserveFull} onReserve={book} onAction={run} onClose={() => setSheet(null)} />
+        <DevSheet game={game} me={me} myTurn={canOpen} booking={canBook} reserveFull={reserveFull} reserveNextRound={reserveNextRound} onReserve={book} onAction={run} onClose={() => setSheet(null)} />
       )}
       {sheet === 'bid' && (
-        <BidSheet game={game} me={me} myTurn={canOpen} booking={canBook} reserveFull={reserveFull} onReserve={book} onAction={run} onClose={() => setSheet(null)} />
+        <BidSheet game={game} me={me} myTurn={canOpen} booking={canBook} reserveFull={reserveFull} reserveNextRound={reserveNextRound} onReserve={book} onAction={run} onClose={() => setSheet(null)} />
       )}
       {sheet === 'alliance' && (
         <AllianceSheet
@@ -1659,6 +1716,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
           myTurn={canOpen}
           booking={canBook}
           reserveFull={reserveFull}
+          reserveNextRound={reserveNextRound}
           onReserve={book}
           onAction={run}
           onClose={() => {
@@ -1669,7 +1727,7 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
         />
       )}
       {sheet === 'aid' && (
-        <AidSheet game={game} me={me} myTurn={canOpen} booking={canBook} reserveFull={reserveFull} onReserve={book} onAction={run} onClose={() => { setSheet(null); setAidTarget(null); }} lockedTarget={aidTarget} />
+        <AidSheet game={game} me={me} myTurn={canOpen} booking={canBook} reserveFull={reserveFull} reserveNextRound={reserveNextRound} onReserve={book} onAction={run} onClose={() => { setSheet(null); setAidTarget(null); }} lockedTarget={aidTarget} />
       )}
       {sheet === 'res' && <ResourceSheet game={game} me={me} onClose={() => setSheet(null)} />}
       {sheet === 'goal' && <GoalSheet game={game} me={me} onClose={() => setSheet(null)} />}
