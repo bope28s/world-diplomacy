@@ -46,7 +46,9 @@
 | `node scripts/v111-preview.mjs` (로컬 회귀) | **40/40** — v11.1 지도·성능·입찰·미니 국기 회귀 없음(360×700 하단 띠 비겹침 포함) |
 | `node scripts/v112-preview.mjs` (로컬 회귀) | **23/23** — v11.2 황금 항로·난이도·순위 회귀 없음 |
 | `npm run build` | 통과 — 로컬 `index-BwbI3wYV.js` · `index-B7-a9_ep.css` |
-| 라이브 | (배포 후 갱신) |
+| `WD_URL=https://world-diplomacy.vercel.app/ node scripts/v113-preview.mjs` (라이브) | **29/29** — 라이브 번들 **`index-BwbI3wYV.js`**(로컬 빌드와 SHA-256 일치) · `screens/v113-live/`(`01-r1-next-mobile` · `02-bid-prep-mobile` · `03-r2-event-next-mobile` · `04-r4-next-mobile` · `05-r7-warn-next-mobile` · `06-deal-short-mobile` · `07-note-mobile` · `08-r2-event-next-360x700` · `09-r2-event-next-pc` · `10-r4-next-pc` · `11-deal-short-pc`) · 콘솔 오류 0 |
+| 라이브 번들 | `assets/index-BwbI3wYV.js` 789,399B(gzip 243,241B) · `assets/index-B7-a9_ep.css` 186,993B(gzip 36,072B) |
+| Git | 커밋 `81e6e4e` — `bope28s/world-diplomacy` `main` 푸시 · Vercel 자동 배포(2026-12-19 11:07 KST 라이브 반영 확인) |
 
 ### 다시 돌리기
 - 검증 상태·화면: `npm run states:v113` → `npm run preview:v113` (로컬 `screens/v113-preview/` · 라이브 `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v113-live npm run preview:v113`)
