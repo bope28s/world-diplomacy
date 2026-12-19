@@ -5,7 +5,7 @@
 **조기 종료 없이 항상 10라운드를 완주**한 뒤 **최다 별**이 승리하며, **비밀임무(⭐+1~3)**와
 **공개상 3종(경제·무역·원조 1위, 각 ⭐+1)**까지 합산합니다. 최종 별이 같으면 **경제력(자원 환산)이 높은 나라**가 단독 우승합니다.
 
-## v11.2 — 안정화(황금 항로 원 제안자·순위 일치·동맹 💰+3·기억·정세·AI 유지비) + 황금 항로 직통 UX + 3단계 난이도 (2026-12-19)
+## v11.2 — 안정화(황금 항로 원 제안자·순위 일치·동맹 💰+3·기억·정세·AI 유지비) + 황금 항로 직통 UX + 3단계 난이도 (2026-12-19 라이브 배포)
 
 **v11.1 규칙·밸런스(2,800판×2시드 8/8 밴드)는 그대로**이면서, 안정화 버그 6건과 황금 항로 UX를 고치고 **3단계 난이도(쉬움·보통·어려움)**를 핵심 기능으로 더했습니다. 세이브 형식은 **v17**로 올렸습니다(예전 세이브의 `support`는 `support ? 'easy' : 'normal'`로 이어합니다).
 
@@ -41,6 +41,9 @@
 | `node scripts/v112-preview.mjs` (로컬) | **23/23** — 홈 390·PC 난이도 3칸 카드(문구·한 줄·잘림 없음·선택·어려움 시작 E2E) · 온라인 입장 390 난이도 3칸 카드·선택 · 지도 순위=HUD(별 동점→경제력, 독일 1·브라질 2·미국 3·한국 4) · 브라질(나) 미국 동맹 💰+3 · 내가 낀 황금 배지 버튼→미국 1:1 무역 창+금빛 배너 · AI끼리 황금 점선만(배지 0) · 360/390/PC 배지 카드·동맹 줄 비가림·넘침 0 · 콘솔 오류 0 |
 | `node scripts/v111-preview.mjs` (로컬 회귀) | **40/40** — v11.1 지도·성능·입찰·미니 국기 회귀 없음 |
 | `npm run build` | 통과 — 로컬 `index-GKhpM4wE.js` · `index-7-TYCU-F.css` |
+| `WD_URL=https://world-diplomacy.vercel.app/ node scripts/v112-preview.mjs` (라이브) | **23/23** — 라이브 번들 **`index-GKhpM4wE.js`**(로컬 빌드와 일치) · `screens/v112-live/`(`01-golden-me-mobile` · `02-golden-trade-mobile` · `03-golden-ai-mobile` · `04-golden-me-390` · `05-golden-me-pc` · `06-golden-trade-pc` · `07-online-difficulty-mobile` · `home-difficulty-mobile` · `home-difficulty-pc`) · 콘솔 오류 0 |
+
+- **커밋**: `05c9efb`(v11.2 본 반영) → GitHub `bope28s/world-diplomacy` `main` 푸시 · Vercel 라이브 `https://world-diplomacy.vercel.app` 자동 배포(2026-12-19 09:01 KST).
 
 ### 다시 돌리기
 - 검증 상태·화면: `npm run states:v112` → `npm run preview:v112` (로컬 `screens/v112-preview/` · 라이브 `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v112-live npm run preview:v112`)
