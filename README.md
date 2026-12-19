@@ -37,7 +37,10 @@
 | `node scripts/v115-preview.mjs` (로컬 회귀) | **41/41** — v11.5 입찰 준비·2.5초 알림 회귀 없음 |
 | `node scripts/v114-preview.mjs` (로컬 회귀) | **37/37** — v11.4 배너·카드 여백 회귀 없음 |
 | `npm run build` | 통과 — 로컬 `index-DikktXuB.js` 799,091B(gzip 246,809B) · `index-Vk1yBuPm.css` 190,433B(gzip 37,325B) |
-| 라이브 검증 | (배포 후 기입) |
+| `WD_URL=https://world-diplomacy.vercel.app/ node scripts/v117-preview.mjs` (라이브) | **27/27** — 라이브 번들 **`index-DikktXuB.js`**(로컬 빌드와 SHA-256 일치 `6660174d…` JS · `8dcf997e…` CSS) · `screens/v117-live/`(`01-reserve-chip-mobile` · `02-full-sheet-mobile` · `03-reserve-exec-mobile` · `04-round-done-dock-mobile` · `05-round-done-sheet-mobile` · `06-360-round-done-dock-mobile` · `07-360-round-done-sheet-mobile` · `08-360-chip-mobile` · `09-pc-chip-mobile` · `10-pc-full-sheet-mobile` · `11-pc-round-done-dock-mobile` · `12-pc-round-done-sheet-mobile` · `13-online-major-event-wait-mobile` · `14-online-reserve-exec-mobile` · `15-online-dev-cost-cancel-mobile` · `16-online-save-fail-release-mobile`) · 홈 버전 표기 `v11.7` · 콘솔 오류 0 |
+| 라이브 회귀 (`screens/v117-live/regress-v*`) | 원격 v11.7에 v11.7 규칙으로 갱신한 `v116-preview.mjs` **33/33** · `v115-preview.mjs` **41/41** · `v114-preview.mjs` **37/37** |
+| 라이브 번들 | `assets/index-DikktXuB.js` 799,091B(gzip 246,809B) · `assets/index-Vk1yBuPm.css` 190,433B(gzip 37,325B) |
+| Git | 커밋 `ab09903` — `bope28s/world-diplomacy` `main` 푸시 · Vercel 자동 배포(2026-12-19 20:09 KST 라이브 반영 확인 · 로컬·라이브 번들 SHA-256 일치) |
 
 ### 다시 돌리기
 - 검증 상태·화면: `npm run states:v117` → `npm run preview:v117` (로컬 `screens/v117-preview/` · 라이브 `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v117-live npm run preview:v117`)
