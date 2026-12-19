@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CountryId, GameState } from '../types';
+import type { CountryId, Difficulty, GameState } from '../types';
 import { COUNTRIES, DEFAULT_POOL, country } from '../data/countries';
+import { DIFFICULTY_LABEL, resolveDifficulty } from '../data/rules';
 import { createGame, runAITurns } from '../engine/game';
 import { mergeOnlineState, setStandIn } from '../engine/online';
 import {
@@ -66,7 +67,8 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
   const [phase, setPhase] = useState<'entry' | 'lobby' | 'playing'>('entry');
   const [name, setName] = useState('나');
   const [countryId, setCountryId] = useState<CountryId>('KR');
-  const [support, setSupport] = useState(false);
+  // v11.2 — 3단계 난이도(쉬움·보통·어려움). 내 좌석에만 적용되는 대칭 핸디캡이다
+  const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [code, setCode] = useState(initialJoin ?? '');
   /** 초대 링크 확인 결과 — 없는 방·이미 시작·가득 참을 미리 알린다 */
   const [invite, setInvite] = useState<{ issue: JoinIssue; taken: CountryId[] } | null>(
@@ -394,7 +396,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
     setBusy(true);
     setError(null);
     try {
-      const mySeat = newSeat(name, countryId, support, true);
+      const mySeat = newSeat(name, countryId, difficulty, true);
       const r = await createRoom(mySeat, Date.now());
       attach(r, mySeat);
       sfx.success();
@@ -414,7 +416,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
     setBusy(true);
     setError(null);
     try {
-      const mySeat = newSeat(name, countryId, support, true);
+      const mySeat = newSeat(name, countryId, difficulty, true);
       const r = await joinRoom(code, mySeat);
       attach(r, mySeat);
       sfx.success();
@@ -442,6 +444,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
           name: s.name,
           country: s.country,
           support: s.support,
+          difficulty: resolveDifficulty(s.difficulty, s.support),
           advisor: s.advisor,
         }));
         const g = createGame({ myCountry: seat.country, seats, seed, myId: seat.id });
@@ -480,6 +483,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
           name: x.name,
           country: x.country,
           support: x.support,
+          difficulty: resolveDifficulty(x.difficulty, x.support),
           advisor: x.advisor,
         }));
         const g = createGame({ myCountry: seat.country, seats, seed: Date.now(), myId: seat.id });
@@ -830,10 +834,31 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
                 })}
               </div>
             </div>
-            <label className="toggle-line">
-              <input type="checkbox" checked={support} onChange={(e) => setSupport(e.target.checked)} />
-              <span>지원 모드(초보·어린이)로 참가</span>
-            </label>
+            <div className="field">
+              <label>난이도</label>
+              <div className="support-row is-three is-op" role="radiogroup" aria-label="난이도 선택">
+                {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    role="radio"
+                    aria-checked={difficulty === d}
+                    data-diff={d}
+                    className={`support-card ${difficulty === d ? 'is-on' : ''}`}
+                    onClick={() => { sfx.tap(); setDifficulty(d); }}
+                  >
+                    <b>{DIFFICULTY_LABEL[d]}</b>
+                    <em>
+                      {d === 'easy'
+                        ? '초보·어린이 · 자금 +30% · 매 R 식량 +1 · 발전비 −20%'
+                        : d === 'normal'
+                          ? '기본 규칙'
+                          : '고수 도전 · 시작 자금 −30% · 초기 식량 −1 · 발전비 +20%'}
+                    </em>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={handleCreate}>
@@ -910,7 +935,7 @@ export default function OnlinePlay({ onExit, muted, onToggleMute, initialJoin }:
                         {s.name} {s.id === room.hostId ? '· 방장' : ''}
                       </b>
                       <span>
-                        {c.name} · {s.support ? '지원' : '일반'}
+                        {c.name} · {DIFFICULTY_LABEL[resolveDifficulty(s.difficulty, s.support)]}
                       </span>
                     </span>
                     {s.id === seat?.id && (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { CountryId, GameState } from './types';
+import type { CountryId, Difficulty, GameState } from './types';
 import Home from './components/Home';
 import GameScreen from './components/GameScreen';
 import OnlinePlay from './components/OnlinePlay';
@@ -54,8 +54,8 @@ export default function App() {
     };
   }, []);
 
-  const start = useCallback((c: CountryId, rivals: CountryId[], support: boolean, advisor: boolean) => {
-    const g = createGame({ myCountry: c, aiCountries: rivals, support, advisor });
+  const start = useCallback((c: CountryId, rivals: CountryId[], difficulty: Difficulty, advisor: boolean) => {
+    const g = createGame({ myCountry: c, aiCountries: rivals, difficulty, support: difficulty === 'easy', advisor });
     setGame(g);
     setSaved(g);
   }, []);
@@ -69,9 +69,12 @@ export default function App() {
     const me = game.players.find((p) => p.id === game.myId);
     if (!me) return;
     const rivals = game.players.filter((p) => p.id !== game.myId).map((p) => p.country);
+    // v11.2 — 같은 난이도로 재대전(구버전 세이브는 support로 판정)
+    const difficulty: Difficulty = me.difficulty ?? (me.support ? 'easy' : 'normal');
     const g = createGame({
       myCountry: me.country,
       aiCountries: rivals,
+      difficulty,
       support: me.support,
       advisor: me.advisor,
     });

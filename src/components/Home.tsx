@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import type { CountryId } from '../types';
+import type { CountryId, Difficulty } from '../types';
 import { COUNTRIES, DEFAULT_POOL, MATCH_SIZE, country } from '../data/countries';
 import { createGame } from '../engine/game';
-import { RULES } from '../data/rules';
+import { DIFFICULTY_LABEL, RULES, parseDifficulty } from '../data/rules';
 import WorldMap from './WorldMap';
 import Modal from './Modal';
 import CountryFlag from './CountryFlag';
@@ -13,7 +13,7 @@ import { clearSetup, loadSetup, saveSetup } from '../lib/settings';
 import { clearMatches, formatMatchDate, loadMatches, type MatchRecord } from '../lib/matchLog';
 
 interface Props {
-  onStart: (my: CountryId, rivals: CountryId[], support: boolean, advisor: boolean) => void;
+  onStart: (my: CountryId, rivals: CountryId[], difficulty: Difficulty, advisor: boolean) => void;
   onOnline: () => void;
   onResume?: () => void;
   hasSave: boolean;
@@ -51,7 +51,8 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
   );
   const [mode, setMode] = useState<'ai' | 'online'>(last?.mode ?? 'ai');
   const [help, setHelp] = useState(false);
-  const [support, setSupport] = useState(last?.support ?? false);
+  // v11.2 — 3단계 난이도. 예전 설정에 difficulty가 없으면 support ? easy : normal
+  const [difficulty, setDifficulty] = useState<Difficulty>(() => parseDifficulty(last?.difficulty) ?? (last?.support ? 'easy' : 'normal'));
   /** 최근 20경기 모달 */
   const [matches, setMatches] = useState<MatchRecord[] | null>(null);
 
@@ -61,7 +62,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
     clearSetup();
     setSelected('KR');
     setRivals(pickRivals('KR'));
-    setSupport(false);
+    setDifficulty('normal');
     setMode('ai');
   };
 
@@ -260,22 +261,50 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
         <div className="section-head">
           <h2>난이도</h2>
         </div>
-        <div className="support-row">
-          <button type="button" className={`support-card ${!support ? 'is-on' : ''}`} onClick={() => { sfx.tap(); setSupport(false); }}>
+        <div className="support-row is-three" role="radiogroup" aria-label="난이도 선택">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={difficulty === 'easy'}
+            data-diff="easy"
+            className={`support-card ${difficulty === 'easy' ? 'is-on' : ''}`}
+            onClick={() => { sfx.tap(); setDifficulty('easy'); }}
+          >
+            <UIIcon k="aid" size={18} />
+            <b>쉬움</b>
+            <i className="sc-sub">초보·어린이</i>
+            <em>자금 +30% · 매 R 식량 +1 · 발전비 −20%</em>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={difficulty === 'normal'}
+            data-diff="normal"
+            className={`support-card ${difficulty === 'normal' ? 'is-on' : ''}`}
+            onClick={() => { sfx.tap(); setDifficulty('normal'); }}
+          >
             <UIIcon k="trophy" size={18} />
-            <b>일반</b>
+            <b>보통</b>
             <em>기본 규칙</em>
           </button>
-          <button type="button" className={`support-card ${support ? 'is-on' : ''}`} onClick={() => { sfx.tap(); setSupport(true); }}>
-            <UIIcon k="aid" size={18} />
-            <b>지원 (초보·어린이)</b>
-            <em>자금 +30% · 식량 +1 · 발전비 −20%</em>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={difficulty === 'hard'}
+            data-diff="hard"
+            className={`support-card ${difficulty === 'hard' ? 'is-on' : ''}`}
+            onClick={() => { sfx.tap(); setDifficulty('hard'); }}
+          >
+            <UIIcon k="goal" size={18} />
+            <b>어려움</b>
+            <i className="sc-sub">고수 도전</i>
+            <em>시작 자금 −30% · 초기 식량 −1 · 발전비 +20%</em>
           </button>
         </div>
       </section>
 
       <div className="home-foot">
-        <span>v11.1 · {RULES.maxRounds}라운드 · 1턴 1행동 · 최다 별</span>
+        <span>v11.2 · {RULES.maxRounds}라운드 · 1턴 1행동 · 최다 별</span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button type="button" className="btn-quiet" onClick={onToggleMute} aria-label="소리 전환">
             <UIIcon k={muted ? 'mute' : 'sound'} size={16} title={muted ? '소리 꺼짐' : '소리 켜짐'} />
@@ -290,7 +319,8 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
       </div>
       {last && (
         <p className="home-last">
-          지난 설정: {COUNTRIES[last.country].short} · {last.rivals.length}개국 · {last.support ? '지원' : '일반'} ·{' '}
+          지난 설정: {COUNTRIES[last.country].short} · {last.rivals.length}개국 ·{' '}
+          {DIFFICULTY_LABEL[parseDifficulty(last.difficulty) ?? (last.support ? 'easy' : 'normal')]} ·{' '}
           {last.mode === 'online' ? '온라인' : 'AI'}{' '}
           <button type="button" onClick={resetSetup}>
             초기화
@@ -311,9 +341,9 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
           onClick={() => {
             sfx.success();
             // v9.4 — 이번 선택을 다음에도 되살린다
-            saveSetup({ mode, country: selected, rivals, support });
+            saveSetup({ mode, country: selected, rivals, difficulty, support: difficulty === 'easy' });
             if (mode === 'online') onOnline();
-            else onStart(selected, rivals, support, true);
+            else onStart(selected, rivals, difficulty, true);
           }}
         >
           {mode === 'online' ? (
@@ -426,7 +456,7 @@ export default function Home({ onStart, onOnline, onResume, hasSave, muted, onTo
               <b>🎲 이벤트</b> — R2·5·8 · R마다 판 바뀜
             </li>
             <li>
-              <b>지원 모드</b> — <RichText text="💰+30% 🌾+1 · 발전 −20%" size={14} />
+              <b>난이도</b> — <RichText text="쉬움 💰+30% 🌾+1 · 발전 −20% / 어려움 💰−30% 🌾−1 · 발전 +20%" size={14} />
             </li>
           </ul>
           <button type="button" className="btn btn-ghost btn-block" onClick={() => setHelp(false)}>

@@ -1,4 +1,4 @@
-import type { ResourceKey } from '../types';
+import type { Difficulty, ResourceKey } from '../types';
 
 /** 자원별 유지비 — v6.4는 4자원 모두 라운드마다 조금씩 오른다 */
 export interface UpkeepCost {
@@ -203,7 +203,7 @@ export const RULES = {
     bonus: 1,
   },
 
-  /** 지원 모드(어린이·초보) */
+  /** 지원 모드(어린이·초보) — v11.2 난이도 easy와 같은 값(하위 호환용으로 남긴다) */
   support: { startMoney: 1.3, food: 1, devCost: 0.8 },
 
   /** 무역 한 거래 최대 역제안 */
@@ -212,6 +212,51 @@ export const RULES = {
   /** 세계 이벤트는 입찰 라운드와 겹치지 않는 2·5·8라운드에만 */
   eventRounds: [2, 5, 8],
 } as const;
+
+/**
+ * v11.2 — 3단계 난이도 규칙(대칭 핸디캡).
+ *  · startMoney  시작 자금 배율
+ *  · startFood   초기 식량 가감(어려움 −1, 최소 1)
+ *  · foodPerRound 매 라운드 생산 식량 가감(쉬움 +1)
+ *  · devCost     발전 자금 비용 배율
+ */
+export interface DifficultyRule {
+  startMoney: number;
+  startFood: number;
+  foodPerRound: number;
+  devCost: number;
+}
+
+export const DIFFICULTY_RULES: Record<Difficulty, DifficultyRule> = {
+  easy: { startMoney: 1.3, startFood: 0, foodPerRound: 1, devCost: 0.8 },
+  normal: { startMoney: 1, startFood: 0, foodPerRound: 0, devCost: 1 },
+  hard: { startMoney: 0.7, startFood: -1, foodPerRound: 0, devCost: 1.2 },
+};
+
+/** 화면 표기 — 쉬움 / 보통 / 어려움 */
+export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
+  easy: '쉬움',
+  normal: '보통',
+  hard: '어려움',
+};
+
+/** 난이도 값 검증 — 모르는 값이면 null */
+export function parseDifficulty(v: unknown): Difficulty | null {
+  return v === 'easy' || v === 'normal' || v === 'hard' ? v : null;
+}
+
+/**
+ * 예전 `support: boolean`과 새 `difficulty`를 하나로 합친다.
+ * difficulty가 있으면 그것을 쓰고, 없으면 support ? 'easy' : 'normal' (v11.2 하위 호환).
+ */
+export function resolveDifficulty(difficulty: Difficulty | null | undefined, support?: boolean): Difficulty {
+  return difficulty ?? (support ? 'easy' : 'normal');
+}
+
+/** 플레이어의 난이도 — difficulty가 없으면 support로 판정 */
+export function difficultyOf(p: { difficulty?: Difficulty | null; support?: boolean }): Difficulty {
+  return resolveDifficulty(p.difficulty, p.support);
+}
 
 export const RESOURCE_LABEL: Record<ResourceKey, { icon: string; name: string }> = {
   money: { icon: '💰', name: '자금' },

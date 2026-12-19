@@ -1,8 +1,15 @@
 import type { GameState, Player } from '../types';
+import { EVENT_POOL } from '../data/events';
 import { goalDefs } from '../data/goals';
+import { resolveDifficulty } from '../data/rules';
 import { goldenRouteFor } from './golden';
 
 /**
+ * 세이브 형식 v11.2 — version 17.
+ *  · version 17에서 늘어난 필드: `Player.difficulty`(3단계 난이도)·`PendingDeal.originId`(최초 제안자)·
+ *    `GameState.lastEventId`(직전 정세 — R3·R4처럼 이벤트 없는 라운드에도 보존).
+ *    예전 세이브의 `support`는 `support ? 'easy' : 'normal'`로 바꿔 이어한다.
+ *
  * 세이브 형식 v11.1 — version 16.
  *  · version 16에서 늘어난 필드: `Player.routeCounts`(지도 단골 항로 표시용 누적 교역).
  *    예전 세이브의 `tradeCounts`가 있으면 `routeCounts` 초기값으로 복사한다(항로 표시 유지).
@@ -19,7 +26,7 @@ import { goldenRouteFor } from './golden';
  *    version 10: `marketSold`·`tradeCounts`.
  * 그보다 오래된 형식은 규칙이 달라 초기화한다(화면에서 '이어하기'가 사라진다).
  */
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 
 export const SAVE_KEY = 'wd.game.v7';
 /** v6.x 시절 키 — 마이그레이션 뒤 지운다 */
@@ -31,8 +38,11 @@ function zero() {
 
 /** 플레이어 필드 기본값 — v6.x 세이브에 없는 v6.4/v7.0 필드를 채운다 */
 function fillPlayer(p: Player): Player {
+  const difficulty = resolveDifficulty(p.difficulty, p.support);
   return {
     ...p,
+    difficulty,
+    support: difficulty === 'easy',
     res: { ...zero(), ...p.res },
     locked: { ...zero(), ...(p.locked ?? {}) },
     pendingBonus: p.pendingBonus ?? {},
@@ -89,6 +99,18 @@ function fillPlayer(p: Player): Player {
   };
 }
 
+/** v11.2 — 예전 세이브에서 직전 정세 id를 찾는다: 이벤트 중이면 그 id, 아니면 최근 속보에서 제목으로. */
+function lastEventFromNews(raw: GameState): string | undefined {
+  for (let i = (raw.news ?? []).length - 1; i >= 0; i -= 1) {
+    const n = raw.news[i];
+    if (typeof n.round !== 'number' || n.round >= raw.round) continue;
+    for (const e of EVENT_POOL) {
+      if (n.text.includes(`R${n.round} ${e.title}`)) return e.id;
+    }
+  }
+  return undefined;
+}
+
 /** 저장된 값을 현재 형식으로 올린다 — 이어할 수 없으면 null */
 export function migrateSave(raw: unknown): GameState | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -108,7 +130,9 @@ export function migrateSave(raw: unknown): GameState | null {
       return filled;
     }),
     proposals: parsed.proposals ?? [],
-    pendingDeal: parsed.pendingDeal ?? null,
+    pendingDeal: parsed.pendingDeal
+      ? { ...parsed.pendingDeal, originId: parsed.pendingDeal.originId ?? parsed.pendingDeal.fromId }
+      : null,
     news: parsed.news ?? [],
     log: parsed.log ?? [],
     starLog: parsed.starLog ?? [],
@@ -125,6 +149,8 @@ export function migrateSave(raw: unknown): GameState | null {
     history: parsed.history ?? [],
     // v10.0 — 예전 세이브에는 황금 항로가 없다. 지금 라운드 기준으로 시드·순서에서 다시 계산한다
     goldenRoute: parsed.goldenRoute ?? goldenRouteFor(parsed.seed, parsed.round, parsed.players.map((p) => p.id)),
+    // v11.2 — 직전 정세 id(연속 중복 제외). 예전 세이브는 이벤트/속보에서 살린다
+    lastEventId: parsed.lastEventId ?? parsed.event?.id ?? lastEventFromNews(parsed),
     // v11.0 — 예전 세이브는 집계·기억 없이 시작한다
     flow: parsed.flow ?? { trades: 0, upkeepFails: 0, betrayals: 0, spec: {
       money: { dev: 0, trade: 0, aid: 0, alliance: 0 },

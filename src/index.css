@@ -13169,3 +13169,89 @@ button {
     animation: none !important;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v11.2 — 3단계 난이도 카드 · 황금 항로 배지 버튼 · 무역 창 금빛 배너
+   ═══════════════════════════════════════════════════════════ */
+.support-row.is-three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  align-items: stretch;
+}
+.support-row.is-three .support-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 9px;
+  border-radius: 14px;
+  border: 2px solid #fff;
+  background: var(--card);
+  box-shadow: 0 3px 0 rgba(35, 55, 75, 0.07), var(--shadow-sm);
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.support-row.is-three .support-card.is-on {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #fff8e6, var(--card-2));
+}
+.support-row.is-three .support-card b {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--ink);
+}
+.support-row.is-three .support-card .sc-sub {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #9a6b14;
+}
+.support-row.is-three .support-card em {
+  font-style: normal;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+/* 지도 위 황금 항로 배지 — 내가 낀 쌍일 때 누를 수 있는 금빛 버튼 */
+.worldmap-labels .line-pill.is-golden.is-action {
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  appearance: none;
+  -webkit-appearance: none;
+  color: #5a3d00;
+}
+.worldmap-labels .line-pill.is-golden.is-action:active {
+  filter: brightness(0.95);
+}
+.worldmap-labels .line-pill.is-golden.is-wait {
+  opacity: 0.94;
+}
+
+/* 무역 창 상단 — 이번 라운드 황금 항로 상대와 거래할 때의 금빛 배너 */
+.golden-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 2px 0 8px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #ffe88f, #f6c542);
+  border: 1.5px solid #b37a10;
+  color: #5a3d00;
+  font-weight: 900;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(160, 105, 10, 0.35);
+}
+

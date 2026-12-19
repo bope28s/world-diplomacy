@@ -46,6 +46,7 @@ import CountryFlag from './CountryFlag';
 import ResourceIcon, { ResText, UIIcon } from './ResourceIcon';
 import RichText from './RichText';
 import { buildingAsset } from '../lib/buildings';
+import { isGoldenPair } from '../engine/golden';
 import { sfx } from '../audio/sound';
 
 interface BaseProps {
@@ -231,6 +232,9 @@ export function TradeSheet({
 
   const target = game.players.find((p) => p.id === targetId) ?? others[0];
   const simpleTarget = simple ? game.players.find((p) => p.id === simple.targetId) ?? null : null;
+  /* v11.2 — 지금 무역 창이 보고 있는 상대가 이번 라운드 내 황금 항로 상대인가 */
+  const goldenPartner = mode === 'simple' && simpleTarget ? simpleTarget : target;
+  const goldenActive = !!goldenPartner && goldenPartner.id !== me.id && isGoldenPair(game.goldenRoute, me.id, goldenPartner.id);
 
   const pickRec = (r: { targetId: string; give: Partial<Resources>; want: Partial<Resources> }) => {
     sfx.tap();
@@ -343,6 +347,13 @@ export function TradeSheet({
           ✕
         </button>
       </div>
+
+      {/* v11.2 — 상대가 이번 라운드 황금 항로 대상이면 상단에 금빛 배너로 혜택을 알린다 */}
+      {goldenActive && tab === 'deal' && (
+        <div className="golden-banner" role="status" aria-label="황금 항로 혜택">
+          <RichText text="✨ 황금 항로 · 내가 먼저 제안해 성사 시 💰+1" size={14} />
+        </div>
+      )}
 
       {!locked && (
         <div className="tabs v101-tabs">

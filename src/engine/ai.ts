@@ -19,6 +19,7 @@ import {
   alliesOf,
   bidOpen,
   canPay,
+  clearMemoryUse,
   devCost,
   foodGap,
   aidPairAllowed,
@@ -1214,6 +1215,8 @@ export function aiTradeVerdict(
   give: Partial<Resources>,
   want: Partial<Resources>,
 ): TradeVerdict {
+  // v11.2 — 새 판정 시작: 지난 판정의 외교 기억 대사 근거를 지운다(같은 라운드 재사용 방지)
+  clearMemoryUse(state);
   const rel = relationOf(state, ai.id, proposer.id);
   const leader = starRank(state)[0];
   const thresholdByStyle: Record<Strategy, number> = {
@@ -1254,14 +1257,25 @@ export function aiTradeVerdict(
     return { verdict: 'counter', give: out, want: give, note: '지금은 그만큼 없습니다. 이만큼이면 어떠실까요?' };
   }
 
-  // 굶게 되는 거래는 거절
+  /* v11.2 — 유지비를 깨뜨리는 거래는 거절하되, 식량·자금뿐 아니라 4종 자원 모두를
+   * 거래 후 순변화량(+(give) - (want))으로 본다. 다만 '내주는 쪽이 더 커서(net < 0)
+   * 거래 전에는 버틸 수 있었거나 부족을 악화시키는' 경우만 막는다 — 모든 부족을
+   * 기계적으로 거절해 전략 선택지(예: 부족한 자원은 받고 다른 자원을 주는 거래)를
+   * 닫아 버리지 않도록 한다. */
   const upNeed = upkeepFor(state, ai);
-  const foodAfter = ai.res.food - (want.food ?? 0);
-  if (foodAfter < upNeed.food && (give.food ?? 0) === 0) {
-    return { verdict: 'reject', reason: '식량을 내주면 유지비를 못 냅니다.' };
-  }
-  if (upNeed.money > 0 && ai.res.money - (want.money ?? 0) < upNeed.money && (give.money ?? 0) === 0) {
-    return { verdict: 'reject', reason: '자금 유지비가 남지 않습니다.' };
+  const upkeepShortReason: Record<ResourceKey, string> = {
+    food: '식량을 내주면 유지비를 못 냅니다.',
+    money: '자금 유지비가 남지 않습니다.',
+    energy: '에너지를 내주면 유지비를 못 냅니다.',
+    tech: '기술을 내주면 유지비를 못 냅니다.',
+  };
+  for (const k of RES_ORDER) {
+    const need = upNeed[k];
+    if (need <= 0) continue;
+    const net = (give[k] ?? 0) - (want[k] ?? 0);
+    if (net < 0 && ai.res[k] + net < need) {
+      return { verdict: 'reject', reason: upkeepShortReason[k] };
+    }
   }
 
   const inValue = valueOfRes(state, ai, give);
@@ -1341,6 +1355,8 @@ export function aiAidVerdict(
   give: Partial<Resources>,
   want: Partial<Resources>,
 ): AidVerdict {
+  // v11.2 — 새 판정 시작: 지난 판정의 외교 기억 대사 근거를 지운다
+  clearMemoryUse(state);
   const ranks = starRank(state);
   const leader = ranks[0];
   const gap = (leader?.stars ?? 0) - ai.stars;

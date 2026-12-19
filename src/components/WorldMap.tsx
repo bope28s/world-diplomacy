@@ -5,8 +5,8 @@ import ResourceIcon, { UIIcon } from './ResourceIcon';
 import CountryFlag from './CountryFlag';
 import RichText from './RichText';
 import { COUNTRY_PATHS, projectLonLat } from '../data/worldGeo';
-import { bidOpen, isAllied, relationOf, upkeepGap } from '../engine/game';
-import { RULES } from '../data/rules';
+import { bidOpen, isAllied, rankOf, relationOf, upkeepGap } from '../engine/game';
+import { RULES, allianceBonusFor } from '../data/rules';
 import { buildingAsset } from '../lib/buildings';
 
 export { BUILDING_H, buildingStage, buildingAsset } from '../lib/buildings';
@@ -63,6 +63,10 @@ export interface WorldMapProps {
   overlay?: ReactNode;
   tradeFx?: { key: number; a: string; b: string } | null;
   betrayFx?: { key: number; a: string; b: string } | null;
+  /** v11.2 — 내가 낀 황금 항로 배지를 누르면 그 상대와의 무역 제안 창을 연다 */
+  onGoldenOffer?: (targetId: string) => void;
+  /** v11.2 — 지금 내가 행동할 수 있는가(내 차례·대기 없음). 황금 항로 배지 버튼 활성 조건 */
+  goldenActionable?: boolean;
   /** v6.5 행동 연출 — 국가 id별 강조 종류(dev·trade·aid·alliance·betray·market·star·res·leader) */
   pulse?: Record<string, string>;
   /** 방금 맺은 동맹 — 연결선이 그어지는 연출 */
@@ -307,6 +311,8 @@ export default function WorldMap({
   pulse,
   allyFx,
   fx,
+  onGoldenOffer,
+  goldenActionable = false,
 }: WorldMapProps) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
@@ -557,16 +563,17 @@ export default function WorldMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, popup, size.w, size.h, view.vx, view.vy, view.vw, view.vh]);
 
-  const rankIdx = (id: string) => {
-    const sorted = [...state.players].sort((a, b) => b.stars - a.stars || a.id.localeCompare(b.id));
-    return sorted.findIndex((p) => p.id === id) + 1;
-  };
+  /**
+   * v11.2 — 순위는 상단 HUD(rankInfo → starRank)와 같은 함수(rankOf)로 계산한다.
+   * 예전에는 별만 보고 id 사전순으로 정렬해, 별이 같을 때 경제력·발전·계약 수로 가리는
+   * HUD 순위와 지도 카드 순위가 어긋났다.
+   */
   /**
    * v11.1 최종 — 동맹·배신 여부는 카드·영토 색과 미니 국기·배신 아이콘 칩으로 드러나고,
    * 차례는 `.mn-turn` 배지가 보여 주므로 부제('.mn-sub')는 모든 나라가 같은 형식으로 통일한다.
    * (나·동맹·배신·AI 차례 불문) 항상 `Lv.4 · 2위` — 레벨과 순위만 보여 준다.
    */
-  const nodeSub = (p: Player): string => `Lv.${p.dev} · ${rankIdx(p.id)}위`;
+  const nodeSub = (p: Player): string => `Lv.${p.dev} · ${rankOf(state, p.id)}위`;
 
   /**
    * v11.1 최종 — 배신 고립 중인 나라의 해제 라운드(noAllyUntil+1). 고립이 아니면 0.
@@ -594,6 +601,10 @@ export default function WorldMap({
     return out;
   };
 
+  // v11.2 — 지도 위 황금 항로 배지는 내가 그 두 나라 중 하나일 때만 띄운다(AI끼리는 금빛 점선만)
+  const goldenWithMe = !!golden && (golden.a.player.id === state.myId || golden.b.player.id === state.myId);
+  const goldenTargetId = golden && goldenWithMe ? (golden.a.player.id === state.myId ? golden.b.player.id : golden.a.player.id) : null;
+
   // 황금 항로 핀은 가장 중요한 이름표 — 곡선 위 자리를 골라 잡되, 나라 이름 카드·건물과 겹치면 선 옆으로 띄운다
   const goldenMid = (() => {
     if (!golden || !goldenA || !goldenB) return null;
@@ -616,7 +627,10 @@ export default function WorldMap({
       const ay = ((m.y - vy) / vh) * stageH;
       const halfB = bh * 0.62 + 6 + (pl?.branchChoice ? 22 : 0);
       keepOut.push({ x1: ax - halfB, y1: ay - 9 - bh - 4, x2: ax + halfB, y2: ay + 2 });
-      keepOut.push({ x1: ax - 54, y1: ay + 2, x2: ax + 54, y2: ay + 48 });
+      // v11.2 — 카드 세 번째 줄(동맹 미니 국기·배신 칩·특화 칩)까지 여유 높이를 늘려
+      //   브라질 등 다른 나라 카드의 동맹 칩 줄을 배지가 가리지 않게 한다.
+      const cardBottom = ay + 2 + (pl?.allyIds?.length || (pl?.noAllyUntil ?? 0) >= state.round ? 74 : 56);
+      keepOut.push({ x1: ax - 56, y1: ay + 2, x2: ax + 56, y2: cardBottom });
     }
     const halfPillW = stageW >= 900 ? 86 : 74;
     const halfPillH = 15;
@@ -942,11 +956,18 @@ export default function WorldMap({
                         </span>
                         {isMe && allies.length > 0 && (
                           <span className="mn-allyspec" aria-hidden>
-                            {allies.map((a) => (
-                              <span key={`spec-${a.id}`} className="mas-item">
-                                <ResourceIcon k={country(a.country).specialty} size={11} />+1
-                              </span>
-                            ))}
+                            {allies.map((a) => {
+                              // v11.2 — 엔진 productionOf와 같은 슬롯 순서(player.allyIds 인덱스)로 실제 보너스를 계산
+                              //   (자금 특화 미국·중국 동맹은 +3, 나머지는 +1)
+                              const spec = country(a.country).specialty;
+                              const slot = (player.allyIds ?? []).indexOf(a.id);
+                              const bonus = allianceBonusFor(spec, Math.max(0, slot));
+                              return (
+                                <span key={`spec-${a.id}`} className="mas-item">
+                                  <ResourceIcon k={spec} size={11} />+{bonus}
+                                </span>
+                              );
+                            })}
                           </span>
                         )}
                       </span>
@@ -962,14 +983,36 @@ export default function WorldMap({
         </div>
 
         {golden &&
+          goldenWithMe &&
           goldenMid &&
           (() => {
             const [mx, my] = goldenMid;
+            const target = goldenTargetId ? state.players.find((p) => p.id === goldenTargetId) : null;
+            const canTap = !!goldenActionable && !!onGoldenOffer && !!goldenTargetId;
             return (
-              <div className="worldmap-labels is-top" aria-hidden>
-                <span className="line-pill is-golden" style={{ left: pctX(mx), top: pctY(my) }}>
-                  <RichText text="황금 항로 · 제안 💰+1" size={13} />
-                </span>
+              <div className="worldmap-labels is-top">
+                {canTap ? (
+                  <button
+                    type="button"
+                    className="line-pill is-golden is-action"
+                    style={{ left: pctX(mx), top: pctY(my) }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onGoldenOffer?.(goldenTargetId as string);
+                    }}
+                    aria-label={`황금 항로 — ${target ? country(target.country).short : '상대'}에게 무역 제안 창 열기`}
+                  >
+                    <RichText text="황금 항로 · 제안 💰+1" size={13} />
+                  </button>
+                ) : (
+                  <span
+                    className="line-pill is-golden is-wait"
+                    style={{ left: pctX(mx), top: pctY(my) }}
+                    aria-label="황금 항로 — 내 차례에 제안 가능"
+                  >
+                    <RichText text="황금 항로 · 제안 💰+1" size={13} />
+                  </span>
+                )}
               </div>
             );
           })()}

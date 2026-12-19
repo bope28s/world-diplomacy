@@ -1151,6 +1151,12 @@ export default function GameScreen({ game, setGame, onExit, muted, onToggleMute,
               selectedId={selectedId}
               onSelect={(id) => setSelectedId((cur) => (cur === id ? null : id))}
               onDeselect={() => setSelectedId(null)}
+              // v11.2 — 지도 위 황금 항로 배지(내가 낀 경우만)를 누르면 그 상대와의 무역 제안 창을 바로 연다
+              goldenActionable={canAct}
+              onGoldenOffer={(id) => {
+                setSelectedId(null);
+                openTrade(id, true);
+              }}
               tradeFx={tradeFx}
               betrayFx={betrayFx}
               pulse={pulse}

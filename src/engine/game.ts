@@ -3,6 +3,7 @@ import type {
   ActionResult,
   ContractState,
   CountryId,
+  Difficulty,
   DipMemoryKind,
   DiploMemory,
   FlowStats,
@@ -27,9 +28,12 @@ import { EVENT_POOL } from '../data/events';
 import { goalBonus, goalDef, goalDefs, goalProgress } from '../data/goals';
 import {
   AWARD_STAR,
+  DIFFICULTY_RULES,
   RULES,
   RES_ORDER,
   aidEligible,
+  difficultyOf,
+  resolveDifficulty,
   allianceBonusFor,
   allianceSignBonus,
   betrayCapFor,
@@ -165,16 +169,25 @@ export function memoryEffect(s: GameState, ai: Player, otherId: string): MemoryE
   return { threshold, priority, strongest: threshold === 0 ? null : strongest, kinds };
 }
 
+/** v11.2 — 새 판정을 시작할 때 지난 판정의 대사 근거를 지운다(같은 라운드·같은 상대의 재사용 방지) */
+export function clearMemoryUse(s: GameState) {
+  s.memoryUse = null;
+}
+
 /** AI 판정에서 기억 보정이 실제로 쓰였음을 남긴다 — 협상 대사가 이것만 보고 말한다 */
 export function recordMemoryUse(s: GameState, ai: Player, otherId: string, kind: DipMemoryKind | null) {
   if (!kind) return;
   s.memoryUse = { aiId: ai.id, otherId, kind, round: s.round, serial: s.turnSerial };
 }
 
-/** 방금 판정에서 기억 보정이 쓰였다면 그 종류 — 대사·배너 근거. 두 나라 짝이 맞을 때만 */
+/**
+ * 방금 판정에서 기억 보정이 쓰였다면 그 종류 — 대사·배너 근거. 두 나라 짝이 맞을 때만.
+ * v11.2 — 같은 라운드여도 판정이 있던 그 상태(serial)와 지금 상태가 같아야 한다.
+ *   그래야 같은 라운드 두 번째 협상·이전 대기 협상 수락에서 지난 판정의 기억이 재사용되지 않는다.
+ */
 export function memoryNote(s: GameState, aId: string, bId: string): DipMemoryKind | undefined {
   const m = s.memoryUse;
-  if (!m || m.round !== s.round) return undefined;
+  if (!m || m.round !== s.round || m.serial !== s.turnSerial) return undefined;
   const match = (m.aiId === aId && m.otherId === bId) || (m.aiId === bId && m.otherId === aId);
   return match ? m.kind : undefined;
 }
@@ -567,7 +580,8 @@ export function devCost(state: GameState, p: Player): DevCost {
   const base = RULES.dev.cost[level] ?? RULES.dev.cost[5];
   let money = base.money;
   if (p.country === 'CN') money -= 1;
-  if (p.support) money = Math.ceil(money * RULES.support.devCost);
+  const diffRule = DIFFICULTY_RULES[difficultyOf(p)];
+  if (diffRule.devCost !== 1) money = Math.ceil(money * diffRule.devCost);
   if (state.event?.devCostRate) money = Math.ceil(money * state.event.devCostRate);
   // DE: v8.0부터 발전 기술 할인은 폐지 — 대신 라운드 유지비 기술 −1(upkeepFor)
   const tech = base.tech;
@@ -643,7 +657,8 @@ export function productionOf(state: GameState, p: Player): Resources {
       out[k] += add;
     }
   }
-  if (p.support) out.food += RULES.support.food;
+  const diffRule = DIFFICULTY_RULES[difficultyOf(p)];
+  if (diffRule.foodPerRound) out.food += diffRule.foodPerRound;
 
   if (p.retaliationPenalty && p.retaliationPenalty.round === state.round) {
     out[p.retaliationPenalty.resource] -= p.retaliationPenalty.amount;
@@ -669,7 +684,8 @@ export function nextProductionOf(state: GameState, p: Player): Resources {
     const spec = country(ally.country).specialty;
     out[spec] += allianceBonusFor(spec, slot);
   });
-  if (p.support) out.food += RULES.support.food;
+  const diffRule = DIFFICULTY_RULES[difficultyOf(p)];
+  if (diffRule.foodPerRound) out.food += diffRule.foodPerRound;
   for (const k of RES_KEYS) out[k] = Math.max(0, out[k]);
   return out;
 }
@@ -711,6 +727,8 @@ export interface HumanSeat {
   id: string;
   name: string;
   country: CountryId;
+  /** v11.2 — 3단계 난이도. 없으면 support로 판정한다 */
+  difficulty?: Difficulty;
   support?: boolean;
   advisor?: boolean;
 }
@@ -721,6 +739,8 @@ export interface CreateOptions {
   seed?: number;
   aiCountries?: CountryId[];
   maxRounds?: number;
+  /** v11.2 — 3단계 난이도. 없으면 support ? 'easy' : 'normal' */
+  difficulty?: Difficulty;
   support?: boolean;
   advisor?: boolean;
   seats?: HumanSeat[];
@@ -739,10 +759,15 @@ export function createPlayer(
   isAI: boolean,
   style: Strategy,
   support = false,
+  difficulty?: Difficulty,
 ): Player {
   const def = country(countryId);
   const start = { ...def.start };
-  if (support) start.money = Math.round(start.money * RULES.support.startMoney);
+  // v11.2 — 3단계 난이도(대칭 핸디캡). difficulty가 없으면 예전 support로 판정한다
+  const diff = resolveDifficulty(difficulty, support);
+  const rule = DIFFICULTY_RULES[diff];
+  if (rule.startMoney !== 1) start.money = Math.round(start.money * rule.startMoney);
+  if (rule.startFood) start.food = Math.max(1, start.food + rule.startFood);
   return {
     id,
     country: countryId,
@@ -757,8 +782,9 @@ export function createPlayer(
     stars: 0,
     starBreak: { dev: 0, trade: 0, contract: 0, upkeep: 0, goal: 0, economy: 0, alliance: 0, betray: 0, aid: 0 },
     stats: { devs: 0, trades: 0, tradeOffers: 0, tradeSuccess: 0, contracts: 0, alliances: 0, betrayals: 0, bids: 0 },
-    support,
-    advisor: support,
+    difficulty: diff,
+    support: diff === 'easy',
+    advisor: diff === 'easy',
     partners: [],
     goals: [],
     goal: null,
@@ -799,7 +825,7 @@ export function createGame(opts: CreateOptions): GameState {
     });
   } else if (opts.seats?.length) {
     for (const s of opts.seats) {
-      const p = createPlayer(s.id, s.country, s.name, false, 'economy', !!s.support);
+      const p = createPlayer(s.id, s.country, s.name, false, 'economy', !!s.support, s.difficulty);
       p.advisor = s.advisor ?? true;
       players.push(p);
     }
@@ -814,7 +840,7 @@ export function createGame(opts: CreateOptions): GameState {
   } else {
     const aiCountries =
       opts.aiCountries ?? DEFAULT_POOL.filter((c) => c !== opts.myCountry).slice(0, RULES.matchSize - 1);
-    const me = createPlayer('me', opts.myCountry, opts.myName?.trim() || '나', false, 'economy', !!opts.support);
+    const me = createPlayer('me', opts.myCountry, opts.myName?.trim() || '나', false, 'economy', !!opts.support, opts.difficulty);
     me.advisor = opts.advisor === undefined ? true : opts.advisor;
     players.push(me);
     aiCountries.forEach((c, i) => {
@@ -1000,19 +1026,31 @@ export function flowSignals(s: GameState): FlowSignal[] {
     );
   if (actions === 0) return [];
 
+  /* v11.2 — v11.1에서 flow.trades가 '실질 교역 1건당 1'로 바뀐 뒤 실제 판 분포(2,100창 표본)로
+   * 기준선을 다시 맞췄다. 창마다 행동 밀도가 달라(R2 1라운드 창 vs R5·R8 3라운드 창) 다가올 추첨
+   * 라운드 기준으로 기준선을 고르고, 기준선을 넘은 만큼만 가중치(+2~10)로 더한다.
+   *  · 이벤트별 평균 가중치가 비슷해 10종 분포가 고르게 유지된다(자연 변수 2종은 기준 가중치 10 그대로). */
+  const nextEvent = RULES.eventRounds.find((r) => r >= s.round) ?? s.round;
+  const byRound = (r2: number, r5: number, r8: number) => (nextEvent <= 2 ? r2 : nextEvent <= 5 ? r5 : r8);
+
   // ① 참가 4개국 전체 흐름
-  if (trades > 6.5) out.push({ id: 'boom', add: clampAdd((trades - 6.5) * 2.2), trend: "교역이 활발해져 '세계 호황' 기류가 강해졌습니다." });
-  if (upkeepFails > 0.3 || trades < 4.5) {
+  const boomTh = byRound(3.2, 3.5, 4.4);
+  if (trades > boomTh) out.push({ id: 'boom', add: clampAdd((trades - boomTh) * 3.8), trend: "교역이 활발해져 '세계 호황' 기류가 강해졌습니다." });
+  const recTrades = byRound(2.8, 3.15, 3.9);
+  const recUpkeep = byRound(0.15, 0.15, 0.2);
+  if (upkeepFails > recUpkeep || trades < recTrades) {
     out.push({
       id: 'recession',
-      add: clampAdd((upkeepFails - 0.25) * 9 + Math.max(0, 4.5 - trades) * 2),
+      // 두 요인 모두 0 이상만 더한다(교역이 적어도 유지비 실패가 없으면 그 항은 0)
+      add: clampAdd(Math.max(0, upkeepFails - recUpkeep) * 10 + Math.max(0, recTrades - trades) * 2.6),
       trend: "유지비 부담과 교역 위축으로 '세계 불황' 기류가 강해졌습니다.",
     });
   }
-  if (betrayals > 0.04) {
+  const betrayTh = byRound(0.1, 0.1, 0.1);
+  if (betrayals > betrayTh) {
     out.push({
       id: 'protection',
-      add: clampAdd(4 + (betrayals - 0.04) * 30),
+      add: clampAdd(2 + (betrayals - betrayTh) * 7),
       trend: "배신과 갈등이 늘어 '보호무역' 기류가 강해졌습니다.",
     });
   }
@@ -1020,22 +1058,29 @@ export function flowSignals(s: GameState): FlowSignal[] {
   // ② 특화국별 흐름 — 그 특화국이 판에 있을 때만
   if (specCount('money') > 0) {
     const a = act('money');
-    if (a > 1.6) out.push({ id: 'rate-hike', add: clampAdd((a - 1.6) * 3), trend: "자금국이 시장을 키워 '금리 인상' 기류가 강해졌습니다." });
+    const th = byRound(4.6, 3.0, 3.0);
+    if (a > th) out.push({ id: 'rate-hike', add: clampAdd((a - th) * 1.5), trend: "자금국이 시장을 키워 '금리 인상' 기류가 강해졌습니다." });
   }
   if (specCount('energy') > 0) {
     const a = act('energy');
-    if (a > 1.4) out.push({ id: 'energy-rev', add: clampAdd((a - 1.4) * 3), trend: "에너지 교역이 활발해 '에너지 혁명' 기류가 강해졌습니다." });
-    else if (a < 1.0 || betrayals > 0.04) {
-      out.push({ id: 'oil-shock', add: clampAdd(3 + (1.0 - a) * 3 + betrayals * 20), trend: "에너지를 쥔 채 움직임이 줄어 '유가 충격' 기류가 강해졌습니다." });
+    const th = byRound(3.8, 3.1, 2.8);
+    if (a > th) out.push({ id: 'energy-rev', add: clampAdd((a - th) * 1.4), trend: "에너지 교역이 활발해 '에너지 혁명' 기류가 강해졌습니다." });
+    else {
+      const thLow = byRound(2.6, 2.4, 2.0);
+      if (a < thLow || betrayals > betrayTh) {
+        out.push({ id: 'oil-shock', add: clampAdd(2 + (thLow - a) * 2 + Math.max(0, betrayals - betrayTh) * 4), trend: "에너지를 쥔 채 움직임이 줄어 '유가 충격' 기류가 강해졌습니다." });
+      }
     }
   }
   if (specCount('tech') > 0) {
     const a = act('tech');
-    if (a > 1.6) out.push({ id: 'tech-rev', add: clampAdd((a - 1.6) * 3), trend: "기술 교역·발전이 활발해 '기술 혁명' 기류가 강해졌습니다." });
+    const th = byRound(4.8, 3.8, 3.3);
+    if (a > th) out.push({ id: 'tech-rev', add: clampAdd((a - th) * 1.3), trend: "기술 교역·발전이 활발해 '기술 혁명' 기류가 강해졌습니다." });
   }
   if (specCount('food') > 0) {
     const a = act('food');
-    if (a > 1.6) out.push({ id: 'tourism', add: clampAdd((a - 1.6) * 3), trend: "식량국 교류가 늘어 '관광 특수' 기류가 강해졌습니다." });
+    const th = byRound(3.8, 3.1, 3.0);
+    if (a > th) out.push({ id: 'tourism', add: clampAdd((a - th) * 1.4), trend: "식량국 교류가 늘어 '관광 특수' 기류가 강해졌습니다." });
   }
   return out.filter((x) => x.add >= 2);
 }
@@ -1092,9 +1137,15 @@ export function startRound(state: GameState, round: number): GameState {
   next.activeId = next.turnOrder[0];
   next.roundReport = state.roundReport;
 
-  next.event = isEventRound(round) ? pickEventFlow(next, round, next.event?.id ?? null) : null;
+  /* v11.2 — 직전 정세 id를 이벤트 없는 라운드에도 보존한다.
+   * 예전에는 R3·R4에 next.event = null로 비워 R5 추첨이 직전 이벤트를 몰랐다(연속 중복 가능).
+   * 이제 R2→R5→R8 추첨이 모두 lastEventId로 직전 이벤트를 제외한다. */
+  next.event = isEventRound(round) ? pickEventFlow(next, round, next.lastEventId ?? null) : null;
   // v11.0 — 이벤트 추첨 창의 기준점을 지금 집계로 옮긴다(다음 추첨은 이 이후 행동만 본다)
-  if (isEventRound(round)) next.flowBase = structuredClone(next.flow ?? emptyFlow());
+  if (isEventRound(round)) {
+    next.flowBase = structuredClone(next.flow ?? emptyFlow());
+    if (next.event?.id) next.lastEventId = next.event.id;
+  }
   // v10.0 — 이번 라운드 황금 항로(무작위 1쌍). 시드+라운드로만 정해 모든 기기가 같은 쌍을 본다
   next.goldenRoute = goldenRouteFor(next.seed, round, next.players.map((p) => p.id));
 
@@ -1611,7 +1662,9 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
             return { ok: true, state: s, message: `${target.name}의 역제안 거절 — 이번 턴은 소모됩니다.`, major: true };
           }
           // 사람 플레이어에게는 그 자리에서 역제안 확인 창 — 수락/거절은 턴 무료
+          // v11.2 — 최초 제안자(actor)의 originId를 보존해 수락 시 황금 항로 보너스가 제안자에게 가게 한다
           s.pendingDeal = {
+            originId: actor.id,
             fromId: target.id,
             toId: actor.id,
             kind: 'trade',
@@ -1655,6 +1708,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
 
       // 사람에게도 편지함에 쌓지 않고 그 자리에서 협상 창을 띄운다 — AI·사람 같은 즉시 협상 방식
       s.pendingDeal = {
+        originId: actor.id,
         fromId: actor.id,
         toId: target.id,
         kind: 'trade',
@@ -2170,7 +2224,8 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         return { ok: true, state: s, message: '자원이 부족해 성사되지 않았습니다.', major: false };
       }
       s.pendingDeal = null;
-      const fresh = finalizeTrade(s, from, actor, d.give, d.want, d.fromId);
+      // v11.2 — 역제안으로 fromId가 바뀌어도 보너스·통계는 최초 제안자(originId)에게
+      const fresh = finalizeTrade(s, from, actor, d.give, d.want, d.originId ?? d.fromId);
       return { ok: true, state: s, message: `무역 성사!${fresh.length ? ' 신규 교역 ⭐+2' : ''}`, major: false };
     }
 
@@ -2222,6 +2277,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       // 사람 상대 — 역제안을 뒤집어 넘기고 상대에게 [거절 / 수락] 최종 창을 띄운다(역제안 재교환 없음)
       if (!ai.isAI) {
         s.pendingDeal = {
+          originId: d.originId ?? d.fromId,
           fromId: actor.id,
           toId: ai.id,
           kind: 'trade',
@@ -2247,7 +2303,8 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
       // AI는 역제안을 그 자리에서 판정 — 수락하면 바로 성사, 아니면 결렬
       const verdict = aiTradeVerdict(s, ai, actor, give, want);
       if (verdict.verdict === 'accept') {
-        const fresh = finalizeTrade(s, actor, ai, give, want, actor.id);
+        // v11.2 — AI가 먼저 제안한 협상을 내가 역제안해 성사돼도 최초 제안자의 originId를 지킨다
+        const fresh = finalizeTrade(s, actor, ai, give, want, d.originId ?? d.fromId);
         return {
           ok: true,
           state: s,
@@ -2265,6 +2322,7 @@ function performAction(state: GameState, action: Action, actorId: string): Step 
         give,
         want,
         reason: '역제안 조건이 맞지 않습니다.',
+        memory: memoryNote(s, actor.id, ai.id),
       });
       return { ok: true, state: s, message: `${ai.name} 거절 — 협상이 결렬됐습니다.`, major: false };
     }

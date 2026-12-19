@@ -1,6 +1,11 @@
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
-import type { CountryId, GameState } from '../types';
+import type { GameState } from '../types';
+import type { Seat } from './seat';
+import { normalizeSeat } from './seat';
 import { ROOM_STALE_MS, isStaleRoom } from './cleanup';
+
+export type { Seat } from './seat';
+export { newSeat, normalizeSeat } from './seat';
 import { newInstanceId } from './instance';
 
 const SUPABASE_URL =
@@ -11,15 +16,6 @@ const SUPABASE_KEY =
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   realtime: { params: { eventsPerSecond: 10 } },
 });
-
-export interface Seat {
-  id: string;
-  name: string;
-  country: CountryId;
-  support: boolean;
-  advisor: boolean;
-  joinedAt: number;
-}
 
 export interface RoomData {
   code: string;
@@ -67,17 +63,6 @@ export function isDuplicateCodeError(error: { code?: string | null; message?: st
   return /duplicate|violat|23505/i.test(error.message ?? '');
 }
 
-export function newSeat(name: string, country: CountryId, support: boolean, advisor: boolean): Seat {
-  return {
-    id: `p-${Math.random().toString(36).slice(2, 8)}`,
-    name: name.trim().slice(0, 10) || '플레이어',
-    country,
-    support,
-    advisor,
-    joinedAt: Date.now(),
-  };
-}
-
 export async function fetchRoom(code: string, signal?: AbortSignal): Promise<RoomData | null> {
   const query = supabase.from('diplomacy_rooms').select('*').eq('code', code);
   // v8.5 — 폴링이 응답 없는 요청을 끊을 수 있게 신호를 받는다
@@ -89,7 +74,11 @@ export async function fetchRoom(code: string, signal?: AbortSignal): Promise<Roo
 
 /** 구버전 방(state에 instanceId 없음)은 '모름'(빈 문자열)으로 채워 읽는다 */
 function normalizeRoom(state: RoomData): RoomData {
-  return { ...state, instanceId: state.instanceId ?? '' };
+  return {
+    ...state,
+    instanceId: state.instanceId ?? '',
+    seats: (state.seats ?? []).map(normalizeSeat),
+  };
 }
 
 function emptyRoom(code: string, seat: Seat): RoomData {

@@ -1,5 +1,6 @@
-import type { CountryId } from '../types';
+import type { CountryId, Difficulty } from '../types';
 import { COUNTRIES, DEFAULT_POOL, MATCH_SIZE } from '../data/countries';
+import { parseDifficulty } from '../data/rules';
 
 /**
  * v9.4 — 마지막으로 고른 대전 설정을 기억한다.
@@ -18,7 +19,9 @@ export interface LastSetup {
   country: CountryId;
   /** 상대 3개국 */
   rivals: CountryId[];
-  /** 지원 모드(초보·어린이) */
+  /** v11.2 — 3단계 난이도(쉬움·보통·어려움) */
+  difficulty: Difficulty;
+  /** v11.2 이전 이름 — difficulty === 'easy'와 같다(하위 호환) */
   support: boolean;
 }
 
@@ -35,7 +38,7 @@ function isCountryId(v: unknown): v is CountryId {
 export function parseSetup(raw: string | null): LastSetup | null {
   if (!raw) return null;
   try {
-    const v = JSON.parse(raw) as Partial<LastSetup> | null;
+    const v = JSON.parse(raw) as (Partial<LastSetup> & { difficulty?: unknown }) | null;
     if (!v || typeof v !== 'object') return null;
     if (!isCountryId(v.country)) return null;
     const mode: LastSetup['mode'] = v.mode === 'online' ? 'online' : 'ai';
@@ -45,7 +48,9 @@ export function parseSetup(raw: string | null): LastSetup | null {
       rivals.push(r);
       if (rivals.length >= MATCH_SIZE - 1) break;
     }
-    return { mode, country: v.country, rivals, support: !!v.support };
+    // v11.2 — 예전 설정에 support만 있으면 difficulty가 없으니 support ? easy : normal로 바꾼다
+    const difficulty: Difficulty = parseDifficulty(v.difficulty) ?? (v.support ? 'easy' : 'normal');
+    return { mode, country: v.country, rivals, difficulty, support: difficulty === 'easy' };
   } catch {
     return null;
   }
@@ -59,13 +64,15 @@ export function loadSetup(): LastSetup | null {
   }
 }
 
-export function saveSetup(s: LastSetup): void {
+export function saveSetup(s: Omit<LastSetup, 'difficulty' | 'support'> & { difficulty?: Difficulty; support?: boolean }): void {
   try {
+    const difficulty: Difficulty = parseDifficulty(s.difficulty) ?? (s.support ? 'easy' : 'normal');
     const clean: LastSetup = {
       mode: s.mode === 'online' ? 'online' : 'ai',
       country: isCountryId(s.country) ? s.country : POOL[0],
       rivals: s.rivals.filter(isCountryId).filter((r) => r !== s.country).slice(0, MATCH_SIZE - 1),
-      support: !!s.support,
+      difficulty,
+      support: difficulty === 'easy',
     };
     localStorage.setItem(SETUP_KEY, JSON.stringify(clean));
   } catch {

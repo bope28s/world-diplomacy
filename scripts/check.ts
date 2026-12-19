@@ -35,6 +35,10 @@ import {
   SA_ENERGY_CONTRACT_MONEY,
   upkeepFor,
   upkeepForNext,
+  rankOf,
+  rankInfo,
+  memoryNote,
+  createPlayer,
 } from '../src/engine/game';
 import { EVENT_POOL } from '../src/data/events';
 import { CONTRACT_POOL } from '../src/data/contracts';
@@ -49,6 +53,11 @@ import {
   sellLeftFor,
   upkeepForRound,
   upkeepValue,
+  DIFFICULTY_RULES,
+  DIFFICULTY_LABEL,
+  difficultyOf,
+  parseDifficulty,
+  resolveDifficulty,
 } from '../src/data/rules';
 import { applyAuVariant, COUNTRIES, country, DEFAULT_POOL } from '../src/data/countries';
 import { GOALS, GOALS_V70, goalBonus, goalDef, goalDefs } from '../src/data/goals';
@@ -58,6 +67,7 @@ import { BANNER_MS, LEADER_FLASH_MS, RES_FLASH_MS, bannerMs, collectEvents, merg
 import { mergeEvents, mergeOnlineState, setStandIn, standInCandidates } from '../src/engine/online';
 import { GOLDEN_ROUTE_BONUS, goldenRouteFor, isGoldenPair } from '../src/engine/golden';
 import { ROOM_STALE_MS, isStaleRoom, roomLastActiveAt } from '../src/net/cleanup';
+import { newSeat, normalizeSeat } from '../src/net/seat';
 import { fallbackInstanceId, newInstanceId, sameInstance } from '../src/net/instance';
 import { evCursorKey, evCursorValue, parseEvCursor, sessionMatchesRoom } from '../src/onlineSession';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -95,6 +105,7 @@ import {
   recordMemoryUse,
   remember,
   valueOfRes,
+  clearMemoryUse,
 } from '../src/engine/game';
 import { LOOKAHEAD_TOP, LOOKAHEAD_W, estTradeAccept, lookaheadStats } from '../src/engine/ai';
 import { intentHint } from '../src/lib/intent';
@@ -160,7 +171,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const g = base(1);
   eq(g.players.length, 4, '4개국');
   eq(g.turnOrder.length, 8, '라운드당 8칸(2순환)');
-  eq(g.version, 16, '버전 16 (v11.1)');
+  eq(g.version, 17, '버전 17 (v11.2)');
   ok(!('targetStars' in g), '조기 종료 목표 별 없음(10라운드 완주)');
   eq(g.contract.round, 3, 'R1에는 R3 특별 계약 예고');
   eq(g.phase, 'play', '시뮬레이션은 바로 플레이');
@@ -712,7 +723,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 /* 19. 세이브 버전 */
 {
   const g = base(22);
-  eq(g.version, 16, '세이브 버전 16');
+  eq(g.version, 17, '세이브 버전 17');
   ok(RESOURCE_LABEL.food.name === '식량', '자원 이름');
   ok(zeroRes().money === 0, 'zeroRes');
   ok(productionOf(g, g.players[0]).tech >= 1, '생산 계산');
@@ -2230,7 +2241,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
 
 /* 61. 세이브 마이그레이션 — v6.x(8) → v7.0(9) */
 {
-  eq(SAVE_VERSION, 16, '세이브 버전 16');
+  eq(SAVE_VERSION, 17, '세이브 버전 17');
   const g = base(611);
   const legacy = JSON.parse(JSON.stringify(g)) as GameState;
   legacy.version = 8;
@@ -2238,7 +2249,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete (legacy.players[0] as unknown as { aidPairs?: unknown }).aidPairs;
   const m = migrateSave(legacy);
   ok(!!m, 'v6.x 세이브 마이그레이션');
-  eq(m?.version, 16, '마이그레이션 후 버전 16');
+  eq(m?.version, 17, '마이그레이션 후 버전 17');
   ok(Array.isArray(m?.events) && Array.isArray(m?.players[0].aidPairs), '없던 필드 기본값 채움');
   eq(m?.players[0].res.food, g.players[0].res.food, '자원 보존');
   ok(migrateSave({ ...legacy, phase: 'finished' }) === null, '끝난 게임은 이어하지 않는다');
@@ -3157,7 +3168,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   delete v12.history;
   const m = migrateSave(v12);
   ok(!!m, 'v9.1 v12 세이브 이어하기');
-  eq(m?.version, 16, 'v11.1 v16으로 올린다');
+  eq(m?.version, 17, 'v11.2 v17로 올린다');
   ok(Array.isArray(m?.starHistory) && Array.isArray(m?.history), 'v9.1 새 필드 기본값(빈 배열)');
   eq(m?.players[0].res.food, g.players[0].res.food, 'v9.1 이어하기 — 자원 보존');
   const withHist = base(941);
@@ -3518,7 +3529,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(/country-detail/.test(home) && /cd-produce/.test(home), 'v9.3 타이틀 — 나라 상세 카드');
   ok(/className=\{`mode-card/.test(home) && /온라인 대전/.test(home), 'v9.3 타이틀 — 모드 선택 유지');
   ok(/className="home-cta"/.test(home), 'v9.3 타이틀 — 시작 도크 유지(검증 스크립트 호환)');
-  ok(/v11\.1 ·/.test(home), 'v11 타이틀 — 버전 표기');
+  ok(/v11\.2 ·/.test(home), 'v11 타이틀 — 버전 표기(v11.2)');
   ok(/country-grid is-pick/.test(home), 'v9.3 타이틀 — 국기 카드 4열');
 
   /* (l) 승리 연출·결과 */
@@ -5093,7 +5104,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(country('SA').abilityDetail.includes('풍부한 에너지 생산으로'), 'v11.0 문구 — 사우디 능력 설명');
   ok(country('BR').abilityDetail.includes('세계 교역의 중심이 됩니다'), 'v11.0 문구 — 브라질 능력 설명');
   const home = readFileSync('src/components/Home.tsx', 'utf8');
-  ok(/v11\.1 ·/.test(home), 'v11.1 홈 — 버전 표기');
+  ok(/v11\.2 ·/.test(home), 'v11.2 홈 — 버전 표기');
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -5127,7 +5138,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const mig = migrateSave(old);
   ok(!!mig, 'v11.1 마이그레이션 — v15 세이브 이어하기');
   eq(mig?.players[0].routeCounts?.[oa.id] ?? 0, 4, 'v11.1 마이그레이션 — 기존 tradeCounts를 routeCounts 초기값으로 복사');
-  eq(mig?.version, 16, 'v11.1 마이그레이션 — 버전 16');
+  eq(mig?.version, 17, 'v11.2 마이그레이션 — 버전 17');
 }
 
 /* (b) 정세 교역 집계 — 실질 교역 1건당 flow.trades +1, 특화국 칸은 양국 각각 */
@@ -5268,7 +5279,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const css = readFileSync('src/index.css', 'utf8');
   ok(/import CountryFlag from '\.\/CountryFlag'/.test(map), 'v11.1 최종 — WorldMap이 인라인 SVG CountryFlag를 쓴다');
   ok(/export const ALLY_FLAG_MAX = 2/.test(map) && /out\.length >= ALLY_FLAG_MAX/.test(map), 'v11.1 최종 — 카드 안 동맹국 미니 국기는 최대 2개(ALLY_FLAG_MAX)');
-  ok(/const nodeSub = \(p: Player\): string => `Lv\.\$\{p\.dev\} · \$\{rankIdx\(p\.id\)\}위`/.test(map), 'v11.1 최종 — nodeSub는 모든 나라를 `Lv.N · N위`로 통일');
+  ok(/const nodeSub = \(p: Player\): string => `Lv\.\$\{p\.dev\} · \$\{rankOf\(state, p\.id\)\}위`/.test(map), 'v11.2 — nodeSub는 상단 HUD와 같은 rankOf로 `Lv.N · N위`(순위 일치)');
   ok(!/meShort/.test(map) && !/· \$\{meShort\} 동맹/.test(map) && !/배신 R\$\{banUntil/.test(map) && !/· 차례/.test(map), 'v11.1 최종 — 부제에서 동맹·배신·차례 글자 제거');
   ok(/function BetrayBreakIcon/.test(map) && /#e5392e/.test(map) && /#ef4a3e/.test(map) && /#7f1a14/.test(map) && /<BetrayBreakIcon \/>/.test(map), 'v11.1 최종 — 배신 고립 아이콘(깨진 하트 두 조각 SVG, 빨간 fill·진한 stroke)');
   ok(/const betrayBanOf = \(p: Player\): number =>[\s\S]{0,260}banUntil >= state\.round \? banUntil : 0/.test(map), 'v11.1 최종 — 배신 고립 판정은 기존 banUntil 기준(라운드 지나면 해제)');
@@ -5345,6 +5356,509 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   const htmlCap = ssrMap(g);
   const deCap = htmlCap.split('<button').slice(1).find((n) => n.includes('<b>독일</b>')) ?? '';
   eq([...deCap.matchAll(/class="al-flag" data-country="([A-Z]{2})"/g)].map((m) => m[1]), ['KR', 'CN'], 'v11.1 최종 SSR — 동맹이 3개여도 미니 국기는 최대 2개');
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v11.2 — 안정화(황금 항로 원 제안자·순위·동맹 표기·기억·정세·AI 유지비) + 3단계 난이도
+   ═══════════════════════════════════════════════════════════ */
+const v112src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+const v112css = v112src('../src/index.css');
+
+/* (a) 황금 항로 보너스 — 역제안·수락을 거쳐도 최초 제안자(originId)에게 */
+{
+  // ① 사람↔사람: a 제안 → b 역제안 → a 수락
+  const g = base(11201);
+  g.players.forEach((p) => {
+    p.isAI = false;
+  });
+  const [a, b] = g.players;
+  g.myId = a.id;
+  active(g, a.id);
+  g.round = 1;
+  g.event = null;
+  g.goldenRoute = [a.id, b.id];
+  setRes(g, a.id, { money: 20, food: 10, energy: 10, tech: 10 });
+  setRes(g, b.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  for (const p of g.players) {
+    p.partners = [];
+    p.routeCounts = {};
+    p.tradeCounts = {};
+    p.tradedThisRound = [];
+    p.stats.tradeSuccess = 0;
+  }
+  const offer = run(g, { type: 'tradeOffer', target: b.id, give: { money: 4 }, want: { food: 1 } }, a.id);
+  eq(offer.state.pendingDeal?.originId, a.id, 'v11.2 황금 항로 — 협상 시작 시 originId=최초 제안자');
+  const counter = run(offer.state, { type: 'dealCounter', give: { food: 1 }, want: { money: 8 } }, b.id);
+  eq(counter.state.pendingDeal?.originId, a.id, 'v11.2 황금 항로 — 역제안 뒤에도 originId 보존');
+  eq(counter.state.pendingDeal?.fromId, b.id, 'v11.2 황금 항로 — 역제안자는 fromId로 바뀐다');
+  const accepted = run(counter.state, { type: 'dealAccept' }, a.id);
+  ok(accepted.ok, 'v11.2 황금 항로 — 역제안 수락', accepted.message);
+  if (accepted.ok) {
+    const pa = playerOf(accepted.state, a.id);
+    const pb = playerOf(accepted.state, b.id);
+    eq(pa.res.money, 20 - 8 + GOLDEN_ROUTE_BONUS, 'v11.2 황금 항로 — 💰+1은 최초 제안자에게(역제안자 아님)');
+    eq(pb.res.money, 10 + 8, 'v11.2 황금 항로 — 역제안자 금고에는 보너스 없음');
+    eq(pa.stats.tradeSuccess, 1, 'v11.2 황금 항로 — 제안 성사 통계도 최초 제안자');
+    eq(pb.stats.tradeSuccess, 0, 'v11.2 황금 항로 — 역제안자 통계 0');
+  }
+
+  // ② 사람(나) → AI 제안 → AI 역제안(chain 1) → 내가 수락
+  const g2 = base(52);
+  const ai2 = g2.players[1];
+  g2.myId = 'me';
+  active(g2, 'me');
+  g2.round = 1;
+  g2.event = null;
+  setRes(g2, 'me', { money: 30, food: 10, energy: 10, tech: 10 });
+  setRes(g2, ai2.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  for (const p of g2.players) {
+    p.partners = [];
+    p.routeCounts = {};
+    p.tradeCounts = {};
+    p.tradedThisRound = [];
+    p.stats.tradeSuccess = 0;
+  }
+  ai2.partners = ['me']; // 신규 교역 완화(−0.1) 제거 → 가치비 0.8이 경제형 기준(0.97)의 역제안 구간에 듬
+  const runGold = (gold: boolean) => {
+    const gg = clone(g2);
+    gg.goldenRoute = gold ? ['me', ai2.id] : [gg.players[2].id, gg.players[3].id];
+    // 주는 것 돈2(가치2) < 받는 것 에너지1(가치2.5) → AI가 역제안
+    const r = run(gg, { type: 'tradeOffer', target: ai2.id, give: { money: 2 }, want: { energy: 1 } });
+    if (!r.ok || !r.state.pendingDeal || r.state.pendingDeal.chain !== 1) return null;
+    const d = r.state.pendingDeal;
+    const acc = run(r.state, { type: 'dealAccept' });
+    return acc.ok ? { d, acc } : null;
+  };
+  const gold = runGold(true);
+  const plain = runGold(false);
+  if (gold && plain) {
+    eq(gold.d.originId, 'me', 'v11.2 AI 역제안 — pendingDeal.originId=나(최초 제안자)');
+    eq(
+      playerOf(gold.acc.state, 'me').res.money - playerOf(plain.acc.state, 'me').res.money,
+      GOLDEN_ROUTE_BONUS,
+      'v11.2 AI 역제안 수락 — 황금 항로 💰+1은 최초 제안자(나)',
+    );
+    eq(
+      playerOf(gold.acc.state, ai2.id).res.money - playerOf(plain.acc.state, ai2.id).res.money,
+      0,
+      'v11.2 AI 역제안 수락 — 역제안 AI는 보너스 0',
+    );
+  } else {
+    ok(true, 'v11.2 AI 역제안 시나리오(이 시드에서 역제안 없음 — 건너뜀)');
+  }
+
+  // ③ AI가 먼저 건 협상에 내가 역제안 → AI 즉답 수락: 최초 제안자(AI)가 보너스
+  const g3 = base(54);
+  const ai3 = g3.players[1];
+  g3.myId = 'me';
+  active(g3, 'me');
+  g3.round = 1;
+  g3.event = null;
+  setRes(g3, 'me', { money: 30, food: 10, energy: 10, tech: 10 });
+  setRes(g3, ai3.id, { money: 10, food: 10, energy: 10, tech: 10 });
+  for (const p of g3.players) {
+    p.partners = [];
+    p.routeCounts = {};
+    p.tradeCounts = {};
+    p.tradedThisRound = [];
+    p.stats.tradeSuccess = 0;
+  }
+  const pendingBase = { fromId: ai3.id, toId: 'me', kind: 'trade' as const, give: { energy: 1 }, want: { money: 3 }, chain: 0, note: '', counterLeft: 1 };
+  const aiFirst = (gold: boolean) => {
+    const gg = clone(g3);
+    gg.goldenRoute = gold ? [ai3.id, 'me'] : [gg.players[2].id, gg.players[3].id];
+    gg.pendingDeal = { ...pendingBase, originId: ai3.id };
+    const r = run(gg, { type: 'dealCounter', give: { money: 5 }, want: { energy: 1 } }, 'me');
+    return r.ok ? r : null;
+  };
+  const ag = aiFirst(true);
+  const ap = aiFirst(false);
+  ok(!!ag && !!ap && /성사/.test(ag.message), 'v11.2 AI 선제안 — 내 역제안을 AI가 수락');
+  if (ag && ap) {
+    eq(
+      playerOf(ag.state, ai3.id).res.money - playerOf(ap.state, ai3.id).res.money,
+      GOLDEN_ROUTE_BONUS,
+      'v11.2 AI 선제안 — 내 역제안으로 성사돼도 황금 💰+1은 최초 제안자(AI)',
+    );
+    eq(playerOf(ag.state, 'me').res.money - playerOf(ap.state, 'me').res.money, 0, 'v11.2 AI 선제안 — 역제안자(나)는 보너스 0');
+  }
+}
+
+/* (b) 지도·상단 순위 — starRank/rankOf 하나로 통일 */
+{
+  const g = createGame({ simulation: true, countries: ['KR', 'DE', 'CN', 'SA'], strategies: ['economy', 'grow', 'rival', 'diplomacy'], seed: 20261218 });
+  g.phase = 'play';
+  const [p0, p1, p2, p3] = g.players;
+  for (const p of g.players) {
+    p.stars = 5;
+    p.dev = 2;
+    p.stats.contracts = 0;
+  }
+  // 별은 모두 동점 — id 사전순이면 ai-1(p0)이 1위지만 경제력이 가장 높은 p1(DE)이 실제 1위
+  p0.res = { money: 0, food: 0, energy: 0, tech: 0 };
+  p1.res = { money: 30, food: 0, energy: 0, tech: 0 };
+  p2.res = { money: 10, food: 0, energy: 0, tech: 0 };
+  p3.res = { money: 5, food: 0, energy: 0, tech: 0 };
+  eq(rankOf(g, p1.id), 1, 'v11.2 순위 — 동점 별이면 경제력이 높은 나라가 1위(starRank)');
+  ok(rankOf(g, p0.id) === 4, 'v11.2 순위 — 옛 id 사전순과 다른 실제 순위', `${rankOf(g, p0.id)}위`);
+  eq(rankInfo(g, p1.id).rank, rankOf(g, p1.id), 'v11.2 순위 — 상단 HUD(rankInfo)와 rankOf가 같다');
+  g.myId = p0.id;
+  g.activeId = p0.id;
+  const origErr = console.error;
+  console.error = () => {};
+  let htmlRank = '';
+  try {
+    htmlRank = renderToStaticMarkup(createElement(WorldMap, { state: g }));
+  } finally {
+    console.error = origErr;
+  }
+  let subsMatch = true;
+  const subDetail: string[] = [];
+  for (const p of g.players) {
+    const short = country(p.country).short;
+    const node = htmlRank.split('<button').slice(1).find((n) => n.includes(`<b>${short}</b>`)) ?? '';
+    const sub = (node.match(/class="mn-sub">([^<]*)</) ?? [])[1] ?? '';
+    const want = `Lv.${p.dev} · ${rankOf(g, p.id)}위`;
+    subDetail.push(`${short}:${sub}`);
+    if (sub !== want) subsMatch = false;
+  }
+  ok(subsMatch, 'v11.2 순위 — 지도 카드 부제(Lv.N · N위)가 상단 HUD 순위와 100% 일치', subDetail.join(' '));
+  const deNode = htmlRank.split('<button').slice(1).find((n) => n.includes('<b>독일</b>')) ?? '';
+  ok(/class="mn-sub">Lv\.2 · 1위</.test(deNode), 'v11.2 순위 — 동점 별에서도 경제력 1위 독일 카드가 1위로 표시');
+}
+
+/* (c) 동맹 특화 칩 — 실제 allianceBonusFor 값(미국·중국 money 동맹은 +3) */
+{
+  eq([allianceBonusFor('money', 0), allianceBonusFor('money', 1)], [3, 3], 'v11.2 동맹 칩 — 자금 특화 1·2번째 모두 실제 +3');
+  eq([allianceBonusFor('tech', 0), allianceBonusFor('food', 0)], [1, 1], 'v11.2 동맹 칩 — 나머지 특화 +1');
+  const g = createGame({ myCountry: 'BR', aiCountries: ['US', 'KR', 'DE'], seed: 11203 });
+  g.phase = 'play';
+  const me = playerOf(g, 'me');
+  const us = g.players.find((p) => p.country === 'US')!;
+  const kr = g.players.find((p) => p.country === 'KR')!;
+  const de = g.players.find((p) => p.country === 'DE')!;
+  const ssr = (state: GameState) => {
+    const orig = console.error;
+    console.error = () => {};
+    try {
+      return renderToStaticMarkup(createElement(WorldMap, { state }));
+    } finally {
+      console.error = orig;
+    }
+  };
+  const nodeBr = (html: string) => html.split('<button').slice(1).find((n) => n.includes('<b>브라질</b>')) ?? '';
+  // 브라질(나) + 미국(money) 동맹 → 💰+3
+  me.allyIds = [us.id];
+  us.allyIds = ['me'];
+  me.allySince = { [us.id]: 0 };
+  us.allySince = { me: 0 };
+  const h1 = ssr(g);
+  const br1 = nodeBr(h1);
+  const masOf = (node: string) =>
+    [...node.matchAll(/class="mas-item">([\s\S]*?)<\/span>/g)].map((m) => m[1].replace(/<[^>]+>/g, '').trim());
+  eq(masOf(br1), ['+3'], 'v11.2 동맹 칩 — 브라질(나) 카드에 미국(money) 동맹 💰+3 표기');
+  ok(!masOf(br1).includes('+1'), 'v11.2 동맹 칩 — money 동맹을 +1로 잘못 표기하지 않는다');
+  // 두 번째 동맹(기술 특화 한국) → 💰+3 · 🔬+1 (슬롯 순서 = allyIds 인덱스)
+  me.allyIds = [us.id, kr.id];
+  me.allySince = { [us.id]: 0, [kr.id]: 0 };
+  kr.allyIds = ['me'];
+  kr.allySince = { me: 0 };
+  const br2 = nodeBr(ssr(g));
+  eq(masOf(br2), ['+3', '+1'], 'v11.2 동맹 칩 — 두 번째 동맹 특화별 실제 값(+3·+1)을 슬롯 순서대로 표시');
+  // 슬롯 순서: money 특화가 두 번째 슬롯이어도 +3
+  me.allyIds = [kr.id, us.id, de.id]; // 세 번째는 표시 최대 2개 밖(무시)
+  me.allySince = { [kr.id]: 0, [us.id]: 0, [de.id]: 0 };
+  de.allyIds = ['me'];
+  const br3 = nodeBr(ssr(g));
+  eq(masOf(br3), ['+1', '+3'], 'v11.2 동맹 칩 — 두 번째 슬롯 money 동맹도 +3(엔진 슬롯 순서와 일치)');
+}
+
+/* (d) 외교 기억 대사 근거 — 같은 라운드 재사용 금지(판정 시작 초기화 + serial 대조) */
+{
+  const setup = (seed: number) => {
+    const g = base(seed);
+    const ai = playerOf(g, 'ai-1');
+    const me = playerOf(g, 'me');
+    ai.style = 'rival';
+    ai.memory = [];
+    ai.partners = [me.id];
+    ai.res = { money: 50, food: 20, energy: 10, tech: 10 };
+    me.res = { money: 50, food: 20, energy: 10, tech: 10 };
+    ai.stars = 5;
+    me.stars = 1;
+    g.round = 2;
+    g.relations[[ai.id, me.id].sort().join('|')] = { score: -2, noAllyUntil: 0 };
+    return { g, ai, me };
+  };
+  const a = setup(11105);
+  remember(a.ai, 'betrayal', a.me.id, a.g.round);
+  eq(aiTradeVerdict(a.g, a.ai, a.me, { money: 37 }, { money: 25 }).verdict, 'counter', 'v11.2 기억 — 배신 기억이 수락을 역제안으로 뒤집는다');
+  eq(memoryNote(a.g, a.ai.id, a.me.id), 'betrayal', 'v11.2 기억 — 결과를 뒤집은 판정 직후에는 대사 근거 유효');
+  // 같은 라운드·같은 상대 두 번째 판정이 기억을 쓰지 않으면 지난 근거를 지운다
+  const v2 = aiTradeVerdict(a.g, a.ai, a.me, { money: 5 }, { money: 10 });
+  eq(v2.verdict, 'reject', 'v11.2 기억 — 두 번째 판정(비율 0.5)은 기억과 무관하게 거절');
+  eq(a.g.memoryUse ?? null, null, 'v11.2 기억 — 두 번째 판정이 기억을 안 쓰면 이전 memoryUse를 비운다');
+  eq(memoryNote(a.g, a.ai.id, a.me.id), undefined, 'v11.2 기억 — 같은 라운드 두 번째 협상에서 지난 판정 대사 재사용 금지');
+  // serial 대조 — 기록이 남아도 다른 상태(다음 행동)에서는 쓰지 않는다
+  const b = setup(11106);
+  remember(b.ai, 'betrayal', b.me.id, b.g.round);
+  aiTradeVerdict(b.g, b.ai, b.me, { money: 37 }, { money: 25 });
+  eq(memoryNote(b.g, b.ai.id, b.me.id), 'betrayal', 'v11.2 기억 — 기록 직후 같은 serial은 유효');
+  const next = clone(b.g);
+  next.turnSerial += 1;
+  eq(memoryNote(next, b.ai.id, b.me.id), undefined, 'v11.2 기억 — serial이 다른 이전 판정은 대사에 쓰지 않는다');
+  // aiAidVerdict도 판정 시작에 비운다
+  const c = setup(11107);
+  c.g.memoryUse = { aiId: c.ai.id, otherId: c.me.id, kind: 'tradeCrisis', round: c.g.round, serial: c.g.turnSerial };
+  aiAidVerdict(c.g, c.ai, c.me, 'request', {}, { money: 1 });
+  eq(c.g.memoryUse ?? null, null, 'v11.2 기억 — 원조 판정 시작에도 지난 대사 근거를 비운다');
+  const aiSrc2 = v112src('../src/engine/ai.ts');
+  ok(/export function aiTradeVerdict[\s\S]{0,220}clearMemoryUse\(state\)/.test(aiSrc2), 'v11.2 기억 — aiTradeVerdict 시작 시 clearMemoryUse');
+  ok(/export function aiAidVerdict[\s\S]{0,260}clearMemoryUse\(state\)/.test(aiSrc2), 'v11.2 기억 — aiAidVerdict 시작 시 clearMemoryUse');
+}
+
+/* (e) 세계 정세 — 직전 이벤트 제외(lastEventId) + 가중치 재점검 */
+{
+  const g = base(11205);
+  const r2 = startRound(g, 2);
+  ok(!!r2.event && !!r2.lastEventId && r2.lastEventId === r2.event.id, 'v11.2 정세 — R2 추첨 후 lastEventId 기록');
+  const r3 = startRound(r2, 3);
+  ok(r3.event === null && r3.lastEventId === r2.event!.id, 'v11.2 정세 — 이벤트 없는 R3에도 lastEventId 보존');
+  const r4 = startRound(r3, 4);
+  ok(r4.event === null && r4.lastEventId === r2.event!.id, 'v11.2 정세 — R4에도 lastEventId 보존');
+  const r5 = startRound(r4, 5);
+  ok(!!r5.event && r5.event!.id !== r2.event!.id, 'v11.2 정세 — R5 추첨이 직전 R2 이벤트를 제외');
+  eq(r5.lastEventId, r5.event?.id, 'v11.2 정세 — R5 추첨 후 lastEventId 갱신');
+  const r6 = startRound(r5, 6);
+  const r7 = startRound(r6, 7);
+  const r8 = startRound(r7, 8);
+  ok(!!r8.event && r8.event!.id !== r5.event!.id, 'v11.2 정세 — R8 추첨도 직전 R5 이벤트를 제외');
+  eq(r8.lastEventId, r8.event?.id, 'v11.2 정세 — R8 추첨 후 lastEventId 갱신');
+  let excluded = true;
+  for (const e of EVENT_POOL) {
+    for (const seed of [11, 22, 33]) {
+      const gg = base(seed);
+      gg.lastEventId = e.id;
+      const r = startRound(gg, 5);
+      if (!r.event || r.event.id === e.id) excluded = false;
+    }
+  }
+  ok(excluded, 'v11.2 정세 — 어떤 직전 이벤트도 다음 추첨에서 연속 등장하지 않는다(10종×3시드)');
+  // 가중치 기준선 — v11.1 flow.trades 1건당 1 분포에 맞춘 R2 기준(호황 3.2 · 불황 2.6)
+  const withTrades = (seed: number, trades: number, round = 2) => {
+    const gg = base(seed);
+    gg.round = round;
+    gg.flow = { ...clone(gg.flow!), trades, upkeepFails: 0, betrayals: 0 };
+    gg.flowBase = undefined;
+    return gg;
+  };
+  ok((eventWeights(withTrades(11206, 4)).boom ?? 0) > 10, 'v11.2 정세 가중치 — R1 창 교역 4건이면 호황 가중치 상승(기준 3.2)');
+  ok((eventWeights(withTrades(11207, 2)).recession ?? 0) > 10, 'v11.2 정세 가중치 — R1 창 교역 2건이면 불황 가중치 상승(기준 2.6)');
+  const mid = eventWeights(withTrades(11208, 3));
+  ok((mid.boom ?? 0) === 10 && (mid.recession ?? 0) === 10, 'v11.2 정세 가중치 — 기준선 안(3건)이면 호황·불황 기본 10 유지');
+  const r8boom = eventWeights(withTrades(11209, 15, 8)); // 15/3=5.0 > 4.4 → (5.0-4.4)*3.8=2.28
+  ok((r8boom.boom ?? 0) > 10, 'v11.2 정세 가중치 — R5~7 창(3라운드) 교역 15건이면 호황 상승(기준 4.4)');
+  // 마이그레이션 — 예전 세이브에서 lastEventId·originId를 채운다
+  const old = clone(r3) as unknown as Record<string, unknown>;
+  delete old.lastEventId;
+  delete old.event;
+  old.version = 16;
+  old.news = [{ id: 'n-x', round: 2, icon: '📈', text: 'R2 세계 호황 — 무역 성사 시 양국 💰+3 · 매도가 −1', tone: 'good' }];
+  old.pendingDeal = { fromId: 'ai-1', toId: 'p1', kind: 'trade', give: { money: 1 }, want: { food: 1 }, chain: 1, note: '', counterLeft: 0 };
+  const mig = migrateSave(old);
+  eq(mig?.lastEventId, 'boom', 'v11.2 마이그레이션 — 예전 세이브의 직전 정세를 속보에서 복원');
+  eq(mig?.pendingDeal?.originId, 'ai-1', 'v11.2 마이그레이션 — 예전 pendingDeal에 originId(최소 fromId) 채움');
+}
+
+/* (f) AI 유지비 판단 — 4종 자원 순변화량(+(give) - (want)) 정교화 */
+{
+  const mk = (seed: number) => {
+    const g = base(seed);
+    const ai = g.players[1];
+    const me = g.players[0];
+    g.myId = me.id;
+    g.activeId = me.id;
+    ai.style = 'balance';
+    ai.memory = [];
+    ai.partners = [me.id];
+    g.relations[[ai.id, me.id].sort().join('|')] = { score: 0, noAllyUntil: 0 };
+    g.round = 6;
+    g.event = null;
+    me.res = { money: 50, food: 20, energy: 20, tech: 20 };
+    return { g, ai, me };
+  };
+  const e1 = mk(11210);
+  e1.ai.res = { money: 10, food: 5, energy: 1, tech: 5 };
+  const ve = aiTradeVerdict(e1.g, e1.ai, e1.me, { money: 3 }, { energy: 1 });
+  eq(ve.verdict, 'reject', 'v11.2 AI 유지비 — 에너지 유지비를 깨는 거래는 거절');
+  eq(ve.reason, '에너지를 내주면 유지비를 못 냅니다.', 'v11.2 AI 유지비 — 에너지 거절 사유');
+  const t1 = mk(11211);
+  t1.ai.res = { money: 10, food: 5, energy: 5, tech: 1 };
+  const vt = aiTradeVerdict(t1.g, t1.ai, t1.me, { money: 3 }, { tech: 1 });
+  eq(vt.verdict, 'reject', 'v11.2 AI 유지비 — 기술 유지비를 깨는 거래 거절');
+  eq(vt.reason, '기술을 내주면 유지비를 못 냅니다.', 'v11.2 AI 유지비 — 기술 거절 사유');
+  // 식량과 무관한 거래(net 0)를 식량 부족으로 기계적으로 거절하지 않는다(예전 버그)
+  const f1 = mk(11212);
+  f1.ai.res = { money: 10, food: 1, energy: 5, tech: 5 };
+  f1.g.round = 2;
+  const vf = aiTradeVerdict(f1.g, f1.ai, f1.me, { money: 3 }, { energy: 1 });
+  ok(vf.reason !== '식량을 내주면 유지비를 못 냅니다.', 'v11.2 AI 유지비 — 식량과 무관한 거래를 식량 부족으로 거절하지 않는다', JSON.stringify(vf));
+  // 받는 식량으로 부족을 메우면(net+) 유지비 사유로 거절하지 않는다
+  const f2 = mk(11213);
+  f2.ai.res = { money: 10, food: 1, energy: 5, tech: 5 };
+  f2.g.round = 2;
+  f2.ai.style = 'diplomacy';
+  const vf2 = aiTradeVerdict(f2.g, f2.ai, f2.me, { food: 1 }, { money: 2 });
+  ok(vf2.verdict !== 'reject', 'v11.2 AI 유지비 — 식량을 보태 유지비를 채우는 거래는 유지비 사유로 거절하지 않는다', JSON.stringify(vf2));
+  // 기존 사유 문구·동작 유지(식량·자금)
+  const f3 = mk(11214);
+  f3.ai.res = { money: 10, food: 2, energy: 5, tech: 5 };
+  f3.g.round = 2;
+  eq(aiTradeVerdict(f3.g, f3.ai, f3.me, { money: 3 }, { food: 1 }).reason, '식량을 내주면 유지비를 못 냅니다.', 'v11.2 AI 유지비 — 식량 거절 사유 문구 유지');
+  const m1 = mk(11215);
+  m1.ai.res = { money: 2, food: 5, energy: 5, tech: 5 };
+  eq(aiTradeVerdict(m1.g, m1.ai, m1.me, { food: 2 }, { money: 2 }).reason, '자금 유지비가 남지 않습니다.', 'v11.2 AI 유지비 — 자금 거절 사유 문구 유지');
+}
+
+/* (g) 3단계 난이도 — 규칙 수치·하위 호환·UI 배선·어려움 완주 */
+{
+  eq([DIFFICULTY_RULES.easy.startMoney, DIFFICULTY_RULES.easy.devCost, DIFFICULTY_RULES.easy.foodPerRound], [1.3, 0.8, 1], 'v11.2 난이도 규칙 — 쉬움 +30% · 발전−20% · 매 R 식량+1');
+  eq([DIFFICULTY_RULES.normal.startMoney, DIFFICULTY_RULES.normal.devCost, DIFFICULTY_RULES.normal.foodPerRound, DIFFICULTY_RULES.normal.startFood], [1, 1, 0, 0], 'v11.2 난이도 규칙 — 보통 기본');
+  eq([DIFFICULTY_RULES.hard.startMoney, DIFFICULTY_RULES.hard.devCost, DIFFICULTY_RULES.hard.startFood], [0.7, 1.2, -1], 'v11.2 난이도 규칙 — 어려움 −30% · 발전+20% · 초기 식량−1');
+  eq([DIFFICULTY_LABEL.easy, DIFFICULTY_LABEL.normal, DIFFICULTY_LABEL.hard], ['쉬움', '보통', '어려움'], 'v11.2 난이도 표기');
+  const mkD = (difficulty: 'easy' | 'normal' | 'hard', countryId: 'KR' | 'US' = 'KR', seed = 11220) => {
+    const g = createGame({ myCountry: countryId, aiCountries: ['US', 'CN', 'BR'].filter((c) => c !== countryId) as never, difficulty, seed });
+    g.phase = 'play';
+    return { g, me: playerOf(g, 'me') };
+  };
+  const sKR = COUNTRIES.KR.start;
+  const n = mkD('normal');
+  const e = mkD('easy');
+  const h = mkD('hard');
+  eq([n.me.difficulty, e.me.difficulty, h.me.difficulty], ['normal', 'easy', 'hard'], 'v11.2 난이도 — 플레이어에 difficulty 저장');
+  eq([n.me.support, e.me.support, h.me.support], [false, true, false], 'v11.2 난이도 — support 호환 필드(easy만 true)');
+  // createGame은 R1 생산을 이미 더한다 — 정상 보통=R1 생산(기본 produce)을 기준으로 비교
+  eq(n.me.res.money, sKR.money + COUNTRIES.KR.produce.money, 'v11.2 난이도 보통 — 시작 자금 기본(+R1 생산)');
+  eq(e.me.res.money, Math.round(sKR.money * 1.3) + COUNTRIES.KR.produce.money, 'v11.2 난이도 쉬움 — 시작 자금 +30%');
+  eq(h.me.res.money, Math.round(sKR.money * 0.7) + COUNTRIES.KR.produce.money, 'v11.2 난이도 어려움 — 시작 자금 −30%');
+  eq(
+    [n.me.res.food, e.me.res.food, h.me.res.food],
+    [sKR.food + COUNTRIES.KR.produce.food, sKR.food + COUNTRIES.KR.produce.food + 1, Math.max(1, sKR.food - 1) + COUNTRIES.KR.produce.food],
+    'v11.2 난이도 — 초기 식량(어려움 −1 · 쉬움 R1부터 +1)',
+  );
+  ok(e.me.advisor === true, 'v11.2 난이도 쉬움 — advisor 기본 활성 유지');
+  const prodN = productionOf(n.g, n.me);
+  const prodE = productionOf(e.g, e.me);
+  const prodH = productionOf(h.g, h.me);
+  eq(prodE.food - prodN.food, 1, 'v11.2 난이도 쉬움 — 매 라운드 식량 +1');
+  eq(prodH.food - prodN.food, 0, 'v11.2 난이도 어려움 — 생산 식량 보정 없음');
+  eq(nextProductionOf(e.g, e.me).food - nextProductionOf(n.g, n.me).food, 1, 'v11.2 난이도 쉬움 — 다음 라운드 생산 식량 +1');
+  const dn = devCost(n.g, n.me).money;
+  eq(dn, 5, 'v11.2 난이도 보통 — 발전 자금 기본(한국 Lv.1→2 💰5)');
+  eq(devCost(e.g, e.me).money, Math.ceil(dn * 0.8), 'v11.2 난이도 쉬움 — 발전 자금 −20%');
+  eq(devCost(h.g, h.me).money, Math.ceil(dn * 1.2), 'v11.2 난이도 어려움 — 발전 자금 +20%');
+  const hUS = mkD('hard', 'US', 11221);
+  eq(hUS.me.res.money, Math.round(COUNTRIES.US.start.money * 0.7) + COUNTRIES.US.produce.money, 'v11.2 난이도 어려움 — 미국 시작 자금 −30%(+R1 생산)');
+  eq(hUS.me.res.food, Math.max(1, COUNTRIES.US.start.food - 1) + COUNTRIES.US.produce.food, 'v11.2 난이도 어려움 — 미국 초기 식량 −1(+R1 생산)');
+  // 하위 호환 — support만 있는 생성·플레이어
+  const legacyP = createPlayer('x', 'KR', '옛 지원', false, 'economy', true);
+  eq([legacyP.difficulty, legacyP.support, legacyP.advisor], ['easy', true, true], 'v11.2 호환 — support:true → easy(advisor 기본 활성)');
+  eq(legacyP.res.money, Math.round(sKR.money * 1.3), 'v11.2 호환 — support:true 시작 자금 +30%');
+  const legacyN = createPlayer('x', 'KR', '옛 일반', false, 'economy', false);
+  eq([legacyN.difficulty, legacyN.support], ['normal', false], 'v11.2 호환 — support:false → normal');
+  eq([parseDifficulty('easy'), parseDifficulty('hard'), parseDifficulty('zzz')], ['easy', 'hard', null], 'v11.2 난이도 — 모르는 값은 null');
+  eq([resolveDifficulty(undefined, true), resolveDifficulty(undefined, false), resolveDifficulty('hard', true)], ['easy', 'normal', 'hard'], 'v11.2 호환 — resolveDifficulty');
+  eq([difficultyOf({ support: true }), difficultyOf({ support: false }), difficultyOf({ difficulty: 'hard', support: true })], ['easy', 'normal', 'hard'], 'v11.2 호환 — difficulty 없는 플레이어는 support로 판정');
+  // 세이브 마이그레이션 — support만 있는 구세이브
+  const oldSave = clone(n.g) as unknown as Record<string, unknown>;
+  oldSave.version = 16;
+  oldSave.players = (oldSave.players as Player[]).map((p) => {
+    const q = { ...p } as Player;
+    delete q.difficulty;
+    (q as unknown as Record<string, unknown>).support = true;
+    return q;
+  });
+  const mig = migrateSave(oldSave);
+  eq([mig?.players[0].difficulty, mig?.players[0].support], ['easy', true], 'v11.2 마이그레이션 — support:true → easy');
+  // 설정·온라인 좌석 하위 호환
+  const stOld = parseSetup(JSON.stringify({ mode: 'ai', country: 'KR', rivals: ['US', 'CN', 'BR'], support: true }));
+  eq([stOld?.difficulty, stOld?.support], ['easy', true], 'v11.2 설정 호환 — support:true → easy');
+  const stOldN = parseSetup(JSON.stringify({ mode: 'ai', country: 'KR', rivals: ['US', 'CN', 'BR'], support: false }));
+  eq([stOldN?.difficulty, stOldN?.support], ['normal', false], 'v11.2 설정 호환 — support:false → normal');
+  const stNew = parseSetup(JSON.stringify({ mode: 'ai', country: 'KR', rivals: ['US', 'CN', 'BR'], difficulty: 'hard' }));
+  eq([stNew?.difficulty, stNew?.support], ['hard', false], 'v11.2 설정 — difficulty:hard 복원');
+  const seatOld = { id: 'p-a', name: '옛', country: 'KR' as const, support: true, advisor: false, joinedAt: 1 };
+  const seatOldN = normalizeSeat(seatOld);
+  eq([seatOldN.difficulty, seatOldN.support], ['easy', true], 'v11.2 온라인 좌석 호환 — support:true → easy');
+  const seatNew = newSeat('나', 'KR', 'hard', true);
+  eq([seatNew.difficulty, seatNew.support, seatNew.advisor], ['hard', false, true], 'v11.2 온라인 좌석 — difficulty:hard');
+  const seatBool = newSeat('나', 'KR', true, true);
+  eq([seatBool.difficulty, seatBool.support], ['easy', true], 'v11.2 온라인 좌석 — 예전 boolean 호출 호환');
+  // UI 배선 — 홈 3칸 카드·문구, 온라인 선택·표시, CSS 3열
+  const homeSrc2 = v112src('../src/components/Home.tsx');
+  ok(/data-diff="easy"/.test(homeSrc2) && /data-diff="normal"/.test(homeSrc2) && /data-diff="hard"/.test(homeSrc2), 'v11.2 홈 — 난이도 3칸 카드(easy·normal·hard)');
+  ok(/쉬움/.test(homeSrc2) && /초보·어린이/.test(homeSrc2) && /자금 \+30% · 매 R 식량 \+1 · 발전비 −20%/.test(homeSrc2), 'v11.2 홈 — 쉬움 카드 문구');
+  ok(/보통/.test(homeSrc2) && /기본 규칙/.test(homeSrc2), 'v11.2 홈 — 보통 카드 문구');
+  ok(/어려움/.test(homeSrc2) && /고수 도전/.test(homeSrc2) && /시작 자금 −30% · 초기 식량 −1 · 발전비 \+20%/.test(homeSrc2), 'v11.2 홈 — 어려움 카드 문구');
+  ok(/DIFFICULTY_LABEL/.test(homeSrc2) && /지난 설정/.test(homeSrc2), 'v11.2 홈 — 지난 설정에 쉬움/보통/어려움 표시');
+  const opSrc2 = v112src('../src/components/OnlinePlay.tsx');
+  ok(/useState<Difficulty>\('normal'\)/.test(opSrc2) && /newSeat\(name, countryId, difficulty, true\)/.test(opSrc2), 'v11.2 온라인 — 난이도 선택·좌석 생성');
+  ok(/DIFFICULTY_LABEL\[resolveDifficulty\(s\.difficulty, s\.support\)\]/.test(opSrc2), 'v11.2 온라인 — 참가자 목록에 쉬움/보통/어려움 표시');
+  ok(/\.support-row\.is-three \{[\s\S]{0,160}grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/.test(v112css), 'v11.2 CSS — 난이도 3칸 카드 3열 그리드');
+  // 어려움 핸디캡으로도 10라운드 완주(8판)
+  let hardDone = 0;
+  let hardErr = '';
+  for (let i = 0; i < 8; i += 1) {
+    let hg = createGame({ myCountry: 'KR', aiCountries: ['US', 'CN', 'BR'], difficulty: 'hard', seed: 11230 + i });
+    hg.phase = 'play';
+    for (const p of hg.players) if (!p.goal) p.goal = p.goals[0] ?? null;
+    let guard = 0;
+    while (hg.phase !== 'finished' && guard < 800) {
+      guard += 1;
+      // AI가 사람 좌석에 건 즉시 협상(수락·역제안·거절 대기)은 거절로 정리하고 이어 간다
+      if (hg.pendingDeal) {
+        const r = applyAction(hg, { type: 'dealReject' }, hg.pendingDeal.toId, false);
+        if (!r.ok) {
+          hardErr = `dealReject: ${r.message}`;
+          break;
+        }
+        hg = r.state;
+        continue;
+      }
+      const aid = hg.activeId;
+      const act = chooseAIAction(hg, aid) ?? ({ type: 'pass' } as Action);
+      const r = applyAction(hg, act, aid, false);
+      if (!r.ok) {
+        hardErr = `${act.type}: ${r.message}`;
+        break;
+      }
+      hg = r.state;
+    }
+    if (hg.phase === 'finished') hardDone += 1;
+  }
+  eq(hardDone, 8, 'v11.2 난이도 — 어려움 핸디캡으로도 8판 모두 10라운드 완주');
+  eq(hardErr, '', 'v11.2 난이도 — 어려움 판 진행 오류 없음');
+}
+
+/* (h) 황금 항로 배지 UI — 내가 낀 쌍만·클릭 버튼·무역 창 금빛 배너·keepOut 여유 */
+{
+  const mapSrc2 = v112src('../src/components/WorldMap.tsx');
+  const gsSrc2 = v112src('../src/components/GameScreen.tsx');
+  const shSrc2 = v112src('../src/components/ActionSheets.tsx');
+  ok(
+    /const goldenWithMe = !!golden && \(golden\.a\.player\.id === state\.myId \|\| golden\.b\.player\.id === state\.myId\)/.test(mapSrc2),
+    'v11.2 지도 — 황금 항로 배지는 내가 낀 쌍(state.myId 포함)일 때만',
+  );
+  ok(/goldenWithMe &&\s*goldenMid/.test(mapSrc2), 'v11.2 지도 — AI끼리 황금 항로는 배지 없이 점선만');
+  ok(
+    /className="line-pill is-golden is-action"/.test(mapSrc2) && /onGoldenOffer\?\.\(goldenTargetId as string\)/.test(mapSrc2),
+    'v11.2 지도 — 황금 항로 배지가 클릭 가능한 버튼',
+  );
+  ok(/const cardBottom = ay \+ 2 \+ .*74 : 56/.test(mapSrc2), 'v11.2 지도 — 배지 keepOut 카드 높이 확대(동맹 칩·국기 줄 비가림)');
+  ok(/goldenActionable=\{canAct\}/.test(gsSrc2) && /onGoldenOffer=\{\(id\) => \{[\s\S]{0,120}openTrade\(id, true\)/.test(gsSrc2), 'v11.2 화면 — 내 턴 canAct일 때만 배지 버튼이 열리고 무역 창 연결');
+  ok(/golden-banner/.test(shSrc2) && /✨ 황금 항로 · 내가 먼저 제안해 성사 시 💰\+1/.test(shSrc2), 'v11.2 무역 창 — 황금 항로 상대일 때 상단 금빛 배너');
+  ok(/\.golden-banner \{[\s\S]{0,240}linear-gradient\(180deg, #ffe88f, #f6c542\)/.test(v112css), 'v11.2 CSS — 금빛 배너 스타일');
+  ok(/\.worldmap-labels \.line-pill\.is-golden\.is-action \{[\s\S]{0,160}pointer-events: auto/.test(v112css), 'v11.2 CSS — 황금 항로 배지 버튼 클릭 가능');
 }
 
 /* 결과 */

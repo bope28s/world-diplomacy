@@ -9,6 +9,15 @@ export type Resources = Record<ResourceKey, number>;
 export type Strategy = 'economy' | 'grow' | 'rival' | 'diplomacy' | 'balance';
 export type AIStyle = Strategy;
 
+/**
+ * v11.2 — 3단계 난이도(대칭 핸디캡).
+ *  · easy   쉬움 — 시작 자금 +30% · 매 라운드 식량 +1 · 발전 자금 −20% (= 기존 '지원 모드')
+ *  · normal 보통 — 기본 규칙
+ *  · hard   어려움 — 시작 자금 −30% · 초기 식량 −1 · 발전 자금 +20%
+ * 예전 세이브·방의 `support: true`는 easy로 호환한다.
+ */
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
 export interface CountryDef {
   id: CountryId;
   name: string;
@@ -107,7 +116,9 @@ export interface Player {
   stars: number;
   starBreak: StarBreak;
   stats: PlayerStats;
-  /** 지원 모드(어린이·초보) */
+  /** v11.2 — 난이도. 예전 세이브는 없으면 support로 판정한다(easy/normal) */
+  difficulty?: Difficulty;
+  /** v11.2 이전 이름 — 지원 모드(어린이·초보). difficulty === 'easy'와 같다 */
   support: boolean;
   /** 참모 추천 표시 */
   advisor: boolean;
@@ -356,6 +367,8 @@ export interface Proposal {
 
 /** AI가 나에게 건 즉시 협상 — 응답(수락·역제안 1회·거절)은 턴을 쓰지 않는다 */
 export interface PendingDeal {
+  /** 이 협상의 최초 제안자 — 역제안·수락을 거쳐도 황금 항로 보너스·통계가 이 나라에 남는다(v11.2) */
+  originId?: string;
   fromId: string;
   toId: string;
   /** aid = 🎁 원조(제공 또는 요청) — 응답은 턴 무료, 역제안 없음 */
@@ -462,6 +475,9 @@ export interface GameState {
   /** 이번(또는 다음) 특별 계약 — bids는 비공개 */
   contract: ContractState;
   event: WorldEvent | null;
+  /** v11.2 — 직전 정세 이벤트 id. 이벤트가 없는 라운드(R3·R4·R6·R7)에도 남아
+   *  다음 추첨(R2→R5→R8)에서 직전과 같은 이벤트가 연속으로 나오지 않게 한다. */
+  lastEventId?: string;
   news: NewsItem[];
   log: LogEntry[];
   starLog: { round: number; playerId: string; source: keyof StarBreak; delta: number; note: string }[];
