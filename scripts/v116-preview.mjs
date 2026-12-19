@@ -311,6 +311,10 @@ const expectTurnNote = async (p, label) => {
 
 /* ───────────── 모바일 390×844 ───────────── */
 const m = await mk(390, 844);
+{
+  const home = await m.evaluate(() => document.body.innerText);
+  check('홈 버전 표기 — v11.6', /v11\.6 ·/.test(home), (home.match(/v\d+\.\d+ ·[^\n]{0,30}/) ?? [''])[0]);
+}
 
 /* 1) 상대 턴 → 내 차례 전환: 지도 프레임 파란 강조 · 턴 칩 · 🎯 내 차례! (행동 2회) 2.5초 */
 {

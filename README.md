@@ -36,13 +36,14 @@
 | 항목 | 결과 |
 | --- | --- |
 | `npx tsc --noEmit` | **0오류** |
-| `npm run check` | **2,002개 통과 · 0실패** (v11.6 신규 84: 진동·탭 제목 금지, CSS 강조·턴 칩·turn 톤·예약 칩, 자동 실행 조건·검증·취소, `reserve.ts` 단위(발전·시장 단가·입찰·동맹·원조·배신·pass), 시트 6종 SSR 예약 라벨·가득 참, 소스 점검) |
-| `node scripts/v116-preview.mjs` (로컬) | **33/33** — 390 `01~10`(상대 턴 회색 vs 내 차례 파랑 강조·턴 칩 · 🎯 내 차례!(행동 2회) 2.5초 유지·소멸 · 두 번째 차례 (행동 1회) · 시트 예약 라벨(발전·외교·원조·무역) · 발전 ×2 예약 → 칩 2개 → 자동 실행 Lv.1→2 → 두 번째 예약 조건 변동 취소 · 시장 매수 예약→실행 · ✕ 개별 취소 후 🎯 내 차례!) · 360 `11~12`(알림 1줄·카드 여백·칩 2개 한 줄) · PC `13~15`(16px 알림·칩 2개) · 콘솔 오류 0 |
+| `npm run check` | **2,002개 통과 · 0실패** (v11.6 신규 84: 진동·탭 제목 금지, CSS 강조·턴 칩·turn 톤·예약 칩, 자동 실행 조건·검증·취소, `reserve.ts` 단위(발전·시장 단가·입찰·동맹·원조·배신·pass), 시트 5종(발전·무역·입찰·외교·원조) SSR 예약 라벨·가득 참 + ResourceSheet 정보 시트, 소스 점검) |
+| `node scripts/v116-preview.mjs` (로컬) | **34/34** — 홈 버전 표기 `v11.6` · 390 `01~10`(상대 턴 회색 vs 내 차례 파랑 강조·턴 칩 · 🎯 내 차례!(행동 2회) 2.5초 유지·소멸 · 두 번째 차례 (행동 1회) · 시트 예약 라벨(발전·외교·원조·무역) · 발전 ×2 예약 → 칩 2개 → 자동 실행 Lv.1→2 → 두 번째 예약 조건 변동 취소 · 시장 매수 예약→실행 · ✕ 개별 취소 후 🎯 내 차례!) · 360 `11~12`(알림 1줄·카드 여백·칩 2개 한 줄) · PC `13~15`(16px 알림·칩 2개) · 콘솔 오류 0 |
 | `node scripts/v115-preview.mjs` (로컬 회귀) | **41/41** — v11.5 입찰 준비·2.5초 알림 회귀 없음 |
 | `node scripts/v114-preview.mjs` (로컬 회귀) | **37/37** — v11.4 배너·카드 여백 회귀 없음 |
 | `npm run build` | 통과 — 로컬 `index-CCRopRQT.js` 797,058B(gzip 246,248B) · `index-Ew2lvLl7.css` 190,006B(gzip 37,259B) |
-| 라이브 검증 | (배포 후 기입) |
-| Git | (배포 후 기입) |
+| `WD_URL=https://world-diplomacy.vercel.app/ node scripts/v116-preview.mjs` (라이브) | **34/34** — 라이브 번들 **`index-CCRopRQT.js`**(로컬 빌드와 SHA-256 일치 `bf953890…` JS · `a15b9458…` CSS) · `screens/v116-live/`(`01-opp-turn-mobile` · `02-my-turn-note-mobile` · `03-my-turn2-note-mobile` · `04-dev-reserve-sheet-mobile` · `05-two-chips-mobile` · `06-reserve-exec-mobile` · `07-reserve-cancel-mobile` · `08-market-reserve-sheet-mobile` · `09-market-exec-mobile` · `10-reserve-removed-my-turn-mobile` · `11-360-my-turn-note-mobile` · `12-360-two-chips-mobile` · `13-pc-my-turn-mobile` · `14-pc-dev-reserve-sheet-mobile` · `15-pc-two-chips-mobile`) · 홈 버전 표기 `v11.6` · 콘솔 오류 0 |
+| 라이브 번들 | `assets/index-CCRopRQT.js` 797,058B(gzip 246,248B) · `assets/index-Ew2lvLl7.css` 190,006B(gzip 37,259B) |
+| Git | 커밋 `0f16729` — `bope28s/world-diplomacy` `main` 푸시 · Vercel 자동 배포(2026-12-19 17:46 KST 라이브 반영 확인 · 로컬·라이브 번들 SHA-256 일치) |
 
 ### 다시 돌리기
 - 검증 상태·화면: `npm run states:v116` → `npm run preview:v116` (로컬 `screens/v116-preview/` · 라이브 `WD_URL=https://world-diplomacy.vercel.app/ OUT=screens/v116-live npm run preview:v116`)
