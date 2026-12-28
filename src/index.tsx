@@ -2,7 +2,11 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { registerPwaUpdate } from './pwa';
+import { initPwaAnalytics } from './pwaAnalytics';
 import './index.css';
+
+// PWA 설치·독립 실행 GA4 추적 (게임 로직과 무관, 실패해도 조용히 넘어감)
+initPwaAnalytics();
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
