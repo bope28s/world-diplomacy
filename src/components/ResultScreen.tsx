@@ -170,7 +170,7 @@ export default function ResultScreen({ game, onRestart, onRematch, onRematchNewC
       `🥇 우승: ${winNames} ⭐${winStars}`,
       `내 결과: ${country(meRow.country).short} ⭐${meRow.total} · ${myRank}위 / ${total}개국`,
       beats.length ? `📜 ${beats.slice(0, 3).map((b) => `R${b.round} ${b.text}`).join(' / ')}` : '',
-      'world-diplomacy.vercel.app',
+      'world-diplomacy.jake82.com',
     ]
       .filter(Boolean)
       .join('\n');

@@ -90,7 +90,7 @@ export function resultCardModel(game: GameState, rows: Standing[], now = new Dat
     })),
     maxStars,
     rounds: game.maxRounds,
-    url: 'world-diplomacy.vercel.app',
+    url: 'world-diplomacy.jake82.com',
     date: `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`,
   };
 }

@@ -9,7 +9,7 @@ import { DEFAULT_POOL } from '../data/countries';
  * 링크에서 바로 안내한다.
  */
 
-export const SITE_URL = 'https://world-diplomacy.vercel.app';
+export const SITE_URL = 'https://world-diplomacy.jake82.com';
 
 export function inviteUrl(code: string): string {
   return `${SITE_URL}/join/${code}`;

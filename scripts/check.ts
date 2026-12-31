@@ -3466,7 +3466,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(svgCard.includes('라운드별 별 추이'), 'v9.3 카드 — ⭐ 미니 차트');
   eq((svgCard.match(/<polyline/g) ?? []).length, 4, 'v9.3 카드 — 4개국 선');
   ok(!/href=|foreignObject|<image/.test(svgCard), 'v9.3 카드 — 외부 리소스 없음(캔버스 오염 방지)');
-  ok(svgCard.includes('world-diplomacy.vercel.app'), 'v9.3 카드 — 주소');
+  ok(svgCard.includes('world-diplomacy.jake82.com'), 'v9.3 카드 — 주소');
   ok(/export async function saveResultCardPng/.test(src('../src/lib/resultCard.ts')), 'v9.3 카드 — 저장 헬퍼');
   ok(/canvas\.toBlob/.test(src('../src/lib/resultCard.ts')), 'v9.3 카드 — Canvas → PNG');
   ok(/canShare/.test(src('../src/lib/resultCard.ts')) && /navigator/.test(src('../src/lib/resultCard.ts')), 'v9.3 카드 — 공유 시트');
@@ -3857,7 +3857,7 @@ function linkAlly(s: GameState, aId: string, bId: string, round = 1) {
   ok(!/copyShare/.test(res.slice(cancelIdx, failedIdx)), 'v9.4 카드 — 취소 시 복사 폴백 없음');
 
   /* (k) 온라인 초대 링크 */
-  eq(inviteUrl('7284'), 'https://world-diplomacy.vercel.app/join/7284', 'v9.4 초대 — 링크 형식');
+  eq(inviteUrl('7284'), 'https://world-diplomacy.jake82.com/join/7284', 'v9.4 초대 — 링크 형식');
   eq(parseJoinCode('/join/7284'), '7284', 'v9.4 초대 — 경로 해석');
   eq(parseJoinCode('/join/7284/'), '7284', 'v9.4 초대 — 끝 슬래시 허용');
   eq(parseJoinCode('/join/72'), null, 'v9.4 초대 — 4자리 아니면 무시');
